@@ -128,8 +128,8 @@ export function criarKits(ctx) {
     const ls = linhas();
     const cx = caixaAtual();
     const cxPreco = Number(cx?.preco) || 0, cxCusto = Number(cx?.custo) || 0;
-    // Regra dos cafés (regras-kit.js): cafés abaixo do limite → +10% sobre o valor calculado
-    const { base, cafes, acrescimo, preco } = precoDoKit(ls, cxPreco);
+    // Taxa de montagem (regras-kit.js): cafés abaixo do limite → taxa fixa por kit
+    const { base, cafes, taxa, taxaPendente, preco } = precoDoKit(ls, cxPreco);
     const custo = arred(ls.reduce((s, l) => s + l.custo * l.qtd, 0) + cxCusto);
     const n = qtdKits(), d = desconto();
     const porKit = arred(preco * (1 - d / 100));
@@ -139,7 +139,7 @@ export function criarKits(ctx) {
     const lucro = arred(porKit - custo - impValor - carValor);
     const semCusto = ls.filter(l => !l.temCusto).length + (cx && cxPreco && !(cxCusto > 0) ? 1 : 0);
     return {
-      ls, base, cafes, acrescimo, preco, custo, n, d, porKit, total: arred(porKit * n),
+      ls, base, cafes, taxa, taxaPendente, preco, custo, n, d, porKit, total: arred(porKit * n),
       imp, car, impValor, carValor, lucro, semCusto, margem: porKit > 0 ? lucro / porKit : 0,
       cx, semPreco: ls.filter(l => !l.preco).length + (cx && !cxPreco ? 1 : 0),
       custoCompleto: ls.length > 0 && ls.every(l => l.temCusto) && (!cx || !cxPreco || cxCusto > 0),
@@ -332,7 +332,9 @@ export function criarKits(ctx) {
     }
     const detalhe = [];
     if (t.n > 1) detalhe.push(`${t.n} kits × ${dinheiro(t.porKit)}`);
-    if (t.acrescimo) detalhe.push(`+${t.acrescimo}% (cafés < ${dinheiro(LIMITE_CAFES).replace(',00', '')})`);
+    const abaixo = `cafés < ${dinheiro(LIMITE_CAFES).replace(',00', '')}`;
+    if (t.taxa) detalhe.push(`+ montagem ${dinheiro(t.taxa)} (${abaixo})`);
+    else if (t.taxaPendente) detalhe.push(`taxa de montagem a definir (${abaixo})`);
     if (t.d) detalhe.push(`desc. ${String(t.d).replace('.', ',')}%`);
     // só para a equipe: custo, imposto, cartão, lucro e margem (nunca vai para a imagem do cliente)
     const chips = [];

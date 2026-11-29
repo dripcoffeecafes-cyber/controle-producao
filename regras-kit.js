@@ -12,20 +12,23 @@ export const categoriaDe = c => CATEGORIAS.includes(c) ? c : (c === 'Drip' ? 'Ca
 export const ehCaixa = i => categoriaDe(i?.categoria) === CAIXAS;
 export const ordemCategoria = c => CATEGORIAS.indexOf(categoriaDe(c));
 
-// Regra dos cafés: se os cafés do kit somam menos de R$ 120, o valor do kit sobe 10%.
-// Com R$ 120 ou mais em cafés, vale o preço cadastrado de cada item. Kit sem café também leva o acréscimo.
+// Taxa de montagem (Adriano, 29/11; substitui o acréscimo de 10%): se os cafés do kit somam menos de R$ 120
+// (inclusive kit sem café), entra uma taxa fixa por kit. Com R$ 120 ou mais em cafés, vale só o preço de cada item.
+// O valor da taxa é da tabela do Adriano (app/01) e precisa ser o mesmo do componente "Montagem" na Betalabs (app/03).
+// null = valor ainda não definido: a página mostra "a definir" e o valor do kit sai sem a taxa.
 export const LIMITE_CAFES = 120;
-export const ACRESCIMO_CAFES = 10;
+export const TAXA_MONTAGEM = null;
 
 export const arred = n => Math.round(n * 100) / 100;
 
 // linhas: [{ preco, qtd, categoria }]; precoCaixa: número
-// Devolve o valor de um kit (antes de desconto) e o detalhe da regra dos cafés.
+// Devolve o valor de um kit (antes de desconto) e o detalhe da taxa de montagem.
 export function precoDoKit(linhas, precoCaixa) {
   const base = arred(linhas.reduce((s, l) => s + (Number(l.preco) || 0) * l.qtd, 0) + (Number(precoCaixa) || 0));
   const cafes = arred(linhas.filter(l => categoriaDe(l.categoria) === 'Cafés').reduce((s, l) => s + (Number(l.preco) || 0) * l.qtd, 0));
-  const acrescimo = cafes < LIMITE_CAFES ? ACRESCIMO_CAFES : 0;
-  return { base, cafes, acrescimo, preco: arred(base * (1 + acrescimo / 100)) };
+  const comTaxa = cafes < LIMITE_CAFES;
+  const taxa = comTaxa ? (Number(TAXA_MONTAGEM) || 0) : 0;
+  return { base, cafes, comTaxa, taxa, taxaPendente: comTaxa && TAXA_MONTAGEM == null, preco: arred(base + taxa) };
 }
 
 // WhatsApp da equipe: usado pela página do cliente (links wa.me e rodapé) e pelo rodapé da imagem do orçamento (kits.js).
