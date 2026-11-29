@@ -7,11 +7,27 @@ export const LOJA = {
   compraNoSite: false,
   carrinho: 'https://www.bloomingclub.com.br/checkout/cart',
 
-  // Kits prontos: box + itens pelo ID do catálogo. Some da página se algum item sair do catálogo.
+  // Fotos da vitrine (acervo a criar, app/03). Vazio = espaço reservado com a descrição da foto.
+  // Caminho relativo a kit/ (ex.: 'img/capa.webp'). As fotos dos produtos vêm do catálogo.
+  imagens: {
+    capa: { arquivo: '', descricao: 'Capa: box aberta com cafés, xícara e cartão, luz natural (horizontal no computador, vertical no celular)' },
+    historia: { arquivo: '', descricao: 'Equipe montando uma box na bancada' },
+    catProntos: { arquivo: '', descricao: 'Kit pronto fechado, com o cartão por cima' },
+    catMonte: { arquivo: '', descricao: 'Itens soltos na mesa: pacotes, xícaras e acessórios' },
+    catEmpresas: { arquivo: '', descricao: 'Vários kits iguais lado a lado' },
+    banner: { arquivo: '', descricao: 'Mãos entregando o kit de presente' },
+    insta: [
+      { arquivo: '', descricao: 'Post do Instagram 1' }, { arquivo: '', descricao: 'Post do Instagram 2' }, { arquivo: '', descricao: 'Post do Instagram 3' },
+      { arquivo: '', descricao: 'Post do Instagram 4' }, { arquivo: '', descricao: 'Post do Instagram 5' },
+    ],
+  },
+
+  // Kits prontos: box + itens pelo ID do catálogo. Some da página se algum item sair do catálogo. foto = acervo (vazio: espaço reservado).
   kitsProntos: [
     {
       id: 'pausa',
       nome: 'Kit Pausa',
+      foto: '',
       texto: 'Um café de microlote em pacote, Drip Coffees para o dia a dia e a xícara grande.',
       caixa: 'ad726fe6-875b-4478-9bf5-03ef8333cef9',
       itens: [['2964a7d3-a2ea-4385-a4a5-5b973ee570bc', 1], ['81f3bfc5-167d-4ec5-970d-b17f2f41138a', 1], ['6f65a543-6ff1-4433-a1d2-01bc7a55a921', 1]],
@@ -19,6 +35,7 @@ export const LOJA = {
     {
       id: 'prensa',
       nome: 'Kit Prensa Francesa',
+      foto: '',
       texto: 'Dois cafés, a prensa francesa e duas xícaras artesanais: o presente para quem prepara em casa.',
       caixa: 'b1d10325-3d2d-4f37-b303-ed6c64034852',
       itens: [['2964a7d3-a2ea-4385-a4a5-5b973ee570bc', 2], ['740272cf-ae5a-4d4f-af69-b5547b984675', 1], ['ccf753ce-7f49-45c4-900a-6e43ff607ef3', 2]],
@@ -26,6 +43,7 @@ export const LOJA = {
     {
       id: 'coado',
       nome: 'Kit Coado',
+      foto: '',
       texto: 'Dois cafés, o coador V60 e a Presca, a colher que mede a dose certa.',
       caixa: '737bb96f-592a-4fdd-8863-e7f096e744b5',
       itens: [['2964a7d3-a2ea-4385-a4a5-5b973ee570bc', 2], ['43b99159-8be1-4469-89d7-52c52bcdd04a', 1], ['785f766c-0886-480d-a340-18c484a6a745', 1]],
@@ -33,6 +51,7 @@ export const LOJA = {
     {
       id: 'moedor',
       nome: 'Kit Moagem na Hora',
+      foto: '',
       texto: 'Dois cafés em grãos, o moedor manual e a Presca, para moer cada xícara na hora.',
       caixa: 'b1d10325-3d2d-4f37-b303-ed6c64034852',
       itens: [['2964a7d3-a2ea-4385-a4a5-5b973ee570bc', 2], ['e8dfc94c-0644-427f-ace0-8ffadd33c66f', 1], ['785f766c-0886-480d-a340-18c484a6a745', 1]],

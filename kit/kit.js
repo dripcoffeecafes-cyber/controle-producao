@@ -192,6 +192,22 @@ function stepper(id, q, nome, cls = '') {
   </div>`;
 }
 
+// ---------------- Vitrine: fotos (acervo) ----------------
+// Foto definida em loja.js aparece; sem foto, fica o espaço reservado com a descrição (lista do acervo em app/03).
+const ICONE_CAMERA = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+function vaga(arquivo, descricao) {
+  return arquivo
+    ? `<img class="vaga-img" src="${esc(arquivo)}" alt="${esc(descricao)}" loading="lazy" decoding="async">`
+    : `<span class="vaga-vazia">${ICONE_CAMERA}<span>${esc(descricao)}</span></span>`;
+}
+function renderVagas() {
+  $$('[data-vaga]').forEach(el => {
+    const v = LOJA.imagens?.[el.dataset.vaga];
+    if (v) el.innerHTML = vaga(v.arquivo, v.descricao);
+  });
+  $('#insta').innerHTML = (LOJA.imagens?.insta || []).map(v => `<a class="insta-item vaga" href="https://www.instagram.com/bloomingclubcafes" target="_blank" rel="noopener">${vaga(v.arquivo, v.descricao)}</a>`).join('');
+}
+
 // ---------------- Vitrine: kits prontos ----------------
 function resolverKit(k) {
   const cx = acharProduto(k.caixa);
@@ -211,21 +227,18 @@ function renderKitsProntos() {
   el.innerHTML = kits.map(k => `
     <article class="kp">
       <button type="button" class="kp-foto" data-kit="${esc(k.id)}" data-kit-passo="4" aria-label="Escolher o ${esc(k.nome)}">
-        ${foto(fotoKit(k.cx), k.nome, 'kp-img')}
+        ${vaga(k.foto, `Foto do ${k.nome} montado`)}
+        <span class="kp-mais" aria-hidden="true">+</span>
       </button>
-      <div class="kp-corpo">
-        <h3>${esc(k.nome)}</h3>
-        <p class="kp-texto">${esc(k.texto)}</p>
-        <ul class="kp-itens">
-          <li>${esc(k.cx.nome)}</li>
-          ${k.itens.map(i => `<li>${i.q}× ${esc(i.p.nome)}</li>`).join('')}
-        </ul>
-        <p class="kp-preco"><strong>${dinheiro(k.valor.preco)}</strong><span>por kit${k.valor.taxaPendente ? ' + taxa de montagem' : ''}</span></p>
-        <div class="kp-botoes">
-          <button type="button" class="pilula pilula-escura" data-kit="${esc(k.id)}" data-kit-passo="4">Escolher este kit</button>
-          <button type="button" class="btn-texto pequeno" data-kit="${esc(k.id)}" data-kit-passo="2">Trocar itens</button>
-        </div>
-      </div>
+      <h3>${esc(k.nome)}</h3>
+      <p class="kp-preco">${dinheiro(k.valor.preco)}${k.valor.taxaPendente ? '<small> + montagem</small>' : ''}</p>
+      <p class="kp-texto">${esc(k.texto)}</p>
+      <ul class="kp-itens">
+        <li>${esc(k.cx.nome)}</li>
+        ${k.itens.map(i => `<li>${i.q}× ${esc(i.p.nome)}</li>`).join('')}
+      </ul>
+      <button type="button" class="pilula pilula-acento pilula-bloco kp-comprar" data-kit="${esc(k.id)}" data-kit-passo="4">Escolher este kit</button>
+      <button type="button" class="kp-trocar" data-kit="${esc(k.id)}" data-kit-passo="2">Trocar itens</button>
     </article>`).join('');
 }
 function aplicarKit(id, passo) {
@@ -582,7 +595,7 @@ document.addEventListener('click', e => {
   const ancora = e.target.closest('.vitrine a[href^="#"], .menu a[href^="#"]');
   if (ancora && ancora.getAttribute('href').length > 1) {
     const alvo = document.getElementById(ancora.getAttribute('href').slice(1));
-    if (alvo) { e.preventDefault(); window.scrollTo({ top: alvo.getBoundingClientRect().top + scrollY - 64, behavior: 'smooth' }); }
+    if (alvo) { e.preventDefault(); window.scrollTo({ top: alvo.getBoundingClientRect().top + scrollY - ($('.topo-vitrine').offsetHeight + 8), behavior: 'smooth' }); }
   }
 });
 $('#painelAvancar').addEventListener('click', avancar);
@@ -705,6 +718,16 @@ $('#cats').addEventListener('click', e => {
   if (g) window.scrollTo({ top: g.getBoundingClientRect().top + scrollY - 128, behavior: 'smooth' });
 });
 window.addEventListener('scroll', () => { if (s.modo === 'montar' && s.passo === 3) marcarCategoriaAtiva(); atualizarBarraVitrine(); }, { passive: true });
+
+// Menu do celular (vitrine)
+const botaoMenu = $('#abrirMenu');
+function fecharMenu() { $('#menu').classList.remove('aberto'); botaoMenu.setAttribute('aria-expanded', 'false'); }
+botaoMenu.addEventListener('click', () => {
+  const abre = !$('#menu').classList.contains('aberto');
+  $('#menu').classList.toggle('aberto', abre);
+  botaoMenu.setAttribute('aria-expanded', String(abre));
+});
+$('#menu').addEventListener('click', e => { if (e.target.closest('a')) fecharMenu(); });
 
 // Barra da vitrine no celular: aparece depois da primeira tela, some no rodapé
 function atualizarBarraVitrine() {
@@ -926,6 +949,7 @@ async function carregar() {
 }
 $('#tentarDeNovo').addEventListener('click', carregar);
 renderFaq();
+renderVagas();
 lerHash();
 atualizarBarraVitrine();
 carregar();
