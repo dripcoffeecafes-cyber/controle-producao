@@ -59,6 +59,11 @@ export const LOJA = {
     },
   ],
 
+  // Imagem do kit montado na hora (Adriano, 29/11): recortes (fotos sem fundo) dos produtos, pelo ID do catálogo.
+  // Arquivo: kit/img/recortes/<id>.webp. cm = altura real do produto como aparece no recorte; prop = largura ÷ altura do recorte.
+  // Produto sem recorte fica fora da imagem (continua na lista do kit). A box, com recorte, fica de pé atrás dos itens.
+  recortes: {},
+
   // Moagens: os mesmos nomes do clube (clube/01). Drip Coffee já vem moído e não pede moagem.
   moagens: [
     { nome: 'Torrado em Grãos', curto: 'Em grãos' },

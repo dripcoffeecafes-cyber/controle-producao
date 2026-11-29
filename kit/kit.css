@@ -229,6 +229,18 @@ section[id] { scroll-margin-top: 120px; }
 .cartao { background: var(--fundo); border: 1px solid var(--linha); border-radius: var(--r); }
 .sem-foto { display: grid; place-items: center; background: var(--vaga); color: #8C7F75; font-size: 24px; }
 
+/* Imagem do kit montado na hora (recortes dos itens numa bancada) */
+.cena { position: relative; isolation: isolate; aspect-ratio: 16 / 9; border-radius: var(--r-p); overflow: hidden;
+  background: linear-gradient(180deg, #F8F3EE 0%, #F3EAE2 66%, #E8DACC 66.4%, #EFE4D8 100%); }
+.cena .cena-item, .cena .cena-box { position: absolute; height: auto; max-width: none; aspect-ratio: auto; object-fit: contain; filter: drop-shadow(0 7px 6px rgba(70, 45, 25, .24)); }
+.cena-box { z-index: 1; }
+.cena-nota { position: absolute; right: 8px; bottom: 6px; z-index: 99; padding: 2px 9px; border-radius: 99px; background: rgba(255, 255, 255, .85); font-size: 11.5px; color: var(--tinta-2); }
+.cena-vazia { display: grid; place-items: center; padding: 16px 22px; text-align: center; font-size: 13.5px; color: #8C7F75; }
+.cena-celular { margin-top: 14px; }
+.cena-painel { margin: 2px 0 12px; }
+.revisao-cena .cena { border-radius: 0; }
+.revisao-cena figcaption { padding: 8px 18px 0; font-size: 12.5px; color: var(--tinta-2); }
+
 /* Passo 1: boxes */
 .caixas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; margin-top: 18px; }
 .caixa { position: relative; display: flex; flex-direction: column; }
@@ -504,6 +516,7 @@ dialog.amostra::backdrop { background: rgba(40, 40, 40, .55); }
   .cats { margin: 14px 0 0; padding: 10px 0; }
   .dias { margin: 0; padding: 2px 0 4px; flex-wrap: wrap; }
   .passo-cab { padding-top: 32px; }
+  .cena-celular { display: none; }
   .aviso { bottom: 28px; }
   body[data-etapa="enviado"] .painel { display: none; }
   body[data-etapa="enviado"] .montar { grid-template-columns: 1fr; }

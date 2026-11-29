@@ -282,6 +282,56 @@ function renderFaq() {
   $('#passoFechar').textContent = LOJA.compraNoSite ? 'No site, com o frete pelo CEP, ou pelo WhatsApp.' : 'Pelo WhatsApp, com a mensagem pronta para a equipe.';
 }
 
+// ---------------- Imagem do kit montado na hora ----------------
+// Os recortes dos itens ficam de pé numa bancada, no tamanho real de cada um (cm), os mais altos no meio e atrás.
+// A box (se tiver recorte) fica de pé atrás de tudo. Até 3 unidades de cada item aparecem na imagem.
+const PROP_CENA = 16 / 9;
+function cenaKit(t, classe = '') {
+  const rec = LOJA.recortes || {};
+  const src = id => `img/recortes/${id}.webp`;
+  const itens = [];
+  for (const l of t.ls) {
+    const r = rec[l.id];
+    if (!r) continue;
+    for (let i = 0; i < Math.min(l.qtd, 3); i++) itens.push({ id: l.id, nome: l.nome, cm: Number(r.cm) || 10, prop: Number(r.prop) || 1, i });
+  }
+  const rb = t.cx && rec[t.cx.id];
+  const semFoto = t.ls.filter(l => !rec[l.id]).length;
+  if (!itens.length && !rb) {
+    const txt = t.cx || t.ls.length ? 'A imagem do seu kit aparece aqui conforme você escolhe.' : 'Escolha a box e os itens: o seu kit aparece aqui.';
+    return `<div class="cena cena-vazia ${classe}"><span>${esc(txt)}</span></div>`;
+  }
+  // mais alto no meio, os outros alternando para os lados
+  itens.sort((a, b) => b.cm - a.cm || a.id.localeCompare(b.id));
+  const fila = [];
+  itens.forEach((x, n) => (n % 2 ? fila.unshift(x) : fila.push(x)));
+  const maxCm = Math.max(22, ...itens.map(x => x.cm), rb ? Number(rb.cm) || 0 : 0);
+  let k = 0.74 / maxCm;                       // fração da altura da cena por cm
+  const larg = x => x.cm * k * x.prop / PROP_CENA; // fração da largura da cena
+  const sobrepor = 0.16;
+  const total = () => fila.reduce((s, x, n) => s + larg(x) * (n ? 1 - sobrepor : 1), 0);
+  if (total() > 0.92) k *= 0.92 / total();
+  let x0 = (1 - total()) / 2;
+  const pecas = fila.map((x, n) => {
+    const w = larg(x);
+    const esq = x0 - (n ? w * sobrepor : 0);
+    x0 = esq + w;
+    const frente = (maxCm - x.cm) / maxCm;     // os mais baixos vêm um pouco para a frente
+    return `<img class="cena-item" src="${src(x.id)}" alt="" style="left:${(esq * 100).toFixed(2)}%;width:${(w * 100).toFixed(2)}%;bottom:${(10 - frente * 5).toFixed(2)}%;z-index:${Math.round(10 + frente * 50)}" loading="lazy" decoding="async">`;
+  });
+  let caixa = '';
+  if (rb) {
+    const w = (Number(rb.cm) || 20) * (0.74 / maxCm) * (Number(rb.prop) || 1) / PROP_CENA;
+    caixa = `<img class="cena-box" src="${src(t.cx.id)}" alt="" style="left:${((1 - w) / 2 * 100).toFixed(2)}%;width:${(w * 100).toFixed(2)}%;bottom:16%" loading="lazy" decoding="async">`;
+  }
+  const nota = semFoto ? `<span class="cena-nota">+ ${semFoto} ${semFoto === 1 ? 'item' : 'itens'} sem imagem</span>` : '';
+  return `<div class="cena ${classe}" role="img" aria-label="Imagem do seu kit">${caixa}${pecas.join('')}${nota}</div>`;
+}
+function renderCenas() {
+  const t = totais();
+  $$('[data-cena]').forEach(el => { el.innerHTML = cenaKit(t, 'cena-passo'); });
+}
+
 // ---------------- Passo 1: box ----------------
 function renderCaixas() {
   const lista = caixas();
@@ -435,13 +485,22 @@ function linhasValores(t) {
   return `${taxa ? `<div class="valor-linha"><span>Box e itens</span><b>${dinheiro(t.base)}</b></div>${taxa}` : ''}
     <div class="valor-linha valor-total"><span>Valor por kit</span><strong>${dinheiro(t.porKit)}</strong></div>`;
 }
+// Revisão: foto real do kit pronto (sem mudanças); senão a imagem montada; sem recortes, a foto da box montada
+function imagemRevisao(t) {
+  const kp = s.origem && !kitMudou() ? LOJA.kitsProntos.find(k => k.id === s.origem.id) : null;
+  if (kp && caminhoFoto(kp.foto)) return `<figure class="revisao-foto"><img src="${caminhoFoto(kp.foto)}" alt="${esc(kp.nome)}"></figure>`;
+  const rec = LOJA.recortes || {};
+  if (t.ls.some(l => rec[l.id]) || (t.cx && rec[t.cx.id])) return `<figure class="revisao-foto revisao-cena">${cenaKit(t, 'cena-revisao')}<figcaption>Imagem montada com os itens do seu kit</figcaption></figure>`;
+  if (t.cx && t.cx.fotoPrincipal) return `<figure class="revisao-foto"><img src="${esc(t.cx.fotoPrincipal)}" alt="Exemplo de kit com a ${esc(t.cx.nome)}"><figcaption>Imagem ilustrativa · ${esc(t.cx.nome)}</figcaption></figure>`;
+  return '';
+}
 function renderRevisao() {
   const t = totais();
   const cx = t.cx;
   const temPersonalizado = t.ls.some(l => personalizado(l.nome));
   $('#revisao').innerHTML = `
     <div class="cartao cartao-revisao">
-      ${cx && cx.fotoPrincipal ? `<figure class="revisao-foto"><img src="${esc(cx.fotoPrincipal)}" alt="Exemplo de kit com a ${esc(cx.nome)}"><figcaption>Imagem ilustrativa · ${esc(cx.nome)}</figcaption></figure>` : ''}
+      ${imagemRevisao(t)}
       <div class="revisao-corpo">
         <div class="revisao-cab"><h2>${esc(s.origem && !kitMudou() ? s.origem.nome : TITULO_KIT)}</h2><button type="button" class="btn-texto pequeno" data-ir="2">Editar itens</button></div>
         ${blocoKit({ editavel: false })}
@@ -464,7 +523,8 @@ function renderTotais() {
 // ---------------- Painel "Seu kit" e barra do celular ----------------
 function renderPainel() {
   const t = totais();
-  $('#painelConteudo').innerHTML = blocoKit({ editavel: true });
+  $('#painelConteudo').innerHTML = cenaKit(t, 'cena-painel') + blocoKit({ editavel: true });
+  renderCenas();
   $('#painelValores').innerHTML = linhasValores(t);
   const botao = $('#painelAvancar');
   botao.hidden = s.passo === TOTAL_PASSOS;
