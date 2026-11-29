@@ -7,22 +7,22 @@ export const LOJA = {
   compraNoSite: false,
   carrinho: 'https://www.bloomingclub.com.br/checkout/cart',
 
-  // Fotos da vitrine (acervo a criar, app/03). Vazio = espaço reservado com a descrição da foto.
-  // Caminho relativo a kit/ (ex.: 'img/capa.webp'). As fotos dos produtos vêm do catálogo.
+  // Fotos da vitrine pelo número do Banco da Fábrica (F0000, criativos/03): a foto tratada fica em kit/img/F0000.webp.
+  // Vazio = espaço reservado com a descrição da foto. As fotos dos produtos na montagem vêm do catálogo (aba Produtos).
   imagens: {
-    capa: { arquivo: '', descricao: 'Capa: box aberta com cafés, xícara e cartão, luz natural (horizontal no computador, vertical no celular)' },
-    historia: { arquivo: '', descricao: 'Equipe montando uma box na bancada' },
-    catProntos: { arquivo: '', descricao: 'Kit pronto fechado, com o cartão por cima' },
-    catMonte: { arquivo: '', descricao: 'Itens soltos na mesa: pacotes, xícaras e acessórios' },
-    catEmpresas: { arquivo: '', descricao: 'Vários kits iguais lado a lado' },
-    banner: { arquivo: '', descricao: 'Mãos entregando o kit de presente' },
+    capa: { foto: '', descricao: 'Capa: box aberta com cafés, xícara e cartão, luz natural (horizontal no computador, vertical no celular)' },
+    historia: { foto: '', descricao: 'Equipe montando uma box na bancada' },
+    catProntos: { foto: '', descricao: 'Kit pronto fechado, com o cartão por cima' },
+    catMonte: { foto: '', descricao: 'Itens soltos na mesa: pacotes, xícaras e acessórios' },
+    catEmpresas: { foto: '', descricao: 'Vários kits iguais lado a lado' },
+    banner: { foto: '', descricao: 'Mãos entregando o kit de presente' },
     insta: [
-      { arquivo: '', descricao: 'Post do Instagram 1' }, { arquivo: '', descricao: 'Post do Instagram 2' }, { arquivo: '', descricao: 'Post do Instagram 3' },
-      { arquivo: '', descricao: 'Post do Instagram 4' }, { arquivo: '', descricao: 'Post do Instagram 5' },
+      { foto: '', descricao: 'Post do Instagram 1' }, { foto: '', descricao: 'Post do Instagram 2' }, { foto: '', descricao: 'Post do Instagram 3' },
+      { foto: '', descricao: 'Post do Instagram 4' }, { foto: '', descricao: 'Post do Instagram 5' },
     ],
   },
 
-  // Kits prontos: box + itens pelo ID do catálogo. Some da página se algum item sair do catálogo. foto = acervo (vazio: espaço reservado).
+  // Kits prontos: box + itens pelo ID do catálogo. Some da página se algum item sair do catálogo. foto = número do Banco (vazio: espaço reservado).
   kitsProntos: [
     {
       id: 'pausa',

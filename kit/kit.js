@@ -195,17 +195,20 @@ function stepper(id, q, nome, cls = '') {
 // ---------------- Vitrine: fotos (acervo) ----------------
 // Foto definida em loja.js aparece; sem foto, fica o espaço reservado com a descrição (lista do acervo em app/03).
 const ICONE_CAMERA = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
-function vaga(arquivo, descricao) {
-  return arquivo
-    ? `<img class="vaga-img" src="${esc(arquivo)}" alt="${esc(descricao)}" loading="lazy" decoding="async">`
+// foto = número do Banco da Fábrica (F0000): o arquivo tratado é kit/img/F0000.webp
+const caminhoFoto = n => (/^F\d{4}$/.test(n || '') ? `img/${n}.webp` : '');
+function vaga(foto, descricao) {
+  const src = caminhoFoto(foto);
+  return src
+    ? `<img class="vaga-img" src="${src}" alt="${esc(descricao)}" loading="lazy" decoding="async">`
     : `<span class="vaga-vazia">${ICONE_CAMERA}<span>${esc(descricao)}</span></span>`;
 }
 function renderVagas() {
   $$('[data-vaga]').forEach(el => {
     const v = LOJA.imagens?.[el.dataset.vaga];
-    if (v) el.innerHTML = vaga(v.arquivo, v.descricao);
+    if (v) el.innerHTML = vaga(v.foto, v.descricao);
   });
-  $('#insta').innerHTML = (LOJA.imagens?.insta || []).map(v => `<a class="insta-item vaga" href="https://www.instagram.com/bloomingclubcafes" target="_blank" rel="noopener">${vaga(v.arquivo, v.descricao)}</a>`).join('');
+  $('#insta').innerHTML = (LOJA.imagens?.insta || []).map(v => `<a class="insta-item vaga" href="https://www.instagram.com/bloomingclubcafes" target="_blank" rel="noopener">${vaga(v.foto, v.descricao)}</a>`).join('');
 }
 
 // ---------------- Vitrine: kits prontos ----------------
