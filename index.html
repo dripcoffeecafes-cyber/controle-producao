@@ -5,8 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Gestão Blooming Club</title>
   <meta name="description" content="Gestão de produção, pedidos e orçamentos da Blooming Club e da Drip Coffee Label">
-  <meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#1D1D1B">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -14,17 +13,14 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Gestão">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <!-- Inter: a fonte do app (igual ao site). Archivo: usada só na imagem do orçamento para o cliente. -->
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Archivo:wdth,wght@75..100,400..800&display=swap" rel="stylesheet">
+  <!-- Fontes da marca (Newsreader e Archivo) ficam em fontes/ e entram pelo styles.css: o app abre sem internet -->
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <!-- Entrada: e-mail e senha da equipe -->
   <section id="telaEntrar" class="login" hidden>
     <div class="login-card">
-      <img src="icons/icon-192.png" alt="" width="64" height="64" class="login-logo">
+      <img src="marca/logo-blooming-club.svg" alt="Blooming Club" width="120" height="80" class="login-logo">
       <h1>Gestão<br>Blooming Club</h1>
       <p class="muted">Entre com a sua conta Google ou com e-mail e senha. A conta é criada pela administração.</p>
       <button id="entrarGoogle" class="btn btn-google btn-block" type="button">
@@ -54,7 +50,7 @@
   <!-- Entrou, mas a conta não está liberada -->
   <section id="telaSemAcesso" class="login" hidden>
     <div class="login-card">
-      <img src="icons/icon-192.png" alt="" width="64" height="64" class="login-logo">
+      <img src="marca/logo-blooming-club.svg" alt="Blooming Club" width="120" height="80" class="login-logo">
       <h1>Acesso não liberado</h1>
       <p class="muted"><span id="semAcessoEmail"></span> ainda não tem acesso ao app, ou o acesso foi bloqueado. Fale com a administração.</p>
       <button id="sairSemAcesso" class="btn btn-block" type="button">Sair e entrar com outra conta</button>
@@ -63,7 +59,7 @@
 
   <!-- Enquanto confere a conta -->
   <section id="telaCarregando" class="login" aria-busy="true">
-    <img src="icons/icon-192.png" alt="Carregando" width="64" height="64" class="login-logo carregando">
+    <img src="marca/logo-blooming-club.svg" alt="Carregando" width="120" height="80" class="login-logo carregando">
   </section>
 
   <div id="app" hidden>
@@ -71,8 +67,8 @@
       <div class="topo-linha">
         <h1 class="visualmente-oculto">Gestão Blooming Club</h1>
         <div class="marca-lateral" aria-hidden="true">
-          <img src="icons/icon-192.png" alt="" width="40" height="40">
-          <span><b>Gestão</b><small>Blooming Club</small></span>
+          <img src="marca/logo-blooming-horizontal-branco.png" alt="" width="168" height="43">
+          <small>Gestão</small>
         </div>
         <nav class="areas" aria-label="Áreas do app">
           <button data-area="producao" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/></svg><span>Produção</span></button>
