@@ -495,6 +495,8 @@ function aoMudarKit() {
 }
 
 // ---------------- Navegação ----------------
+// Histórico (voltar do celular volta um passo). Num quadro com restrição, segue sem histórico.
+const marcarEndereco = url => { try { history.pushState({}, '', url); } catch {} };
 // Confere o que falta para seguir. mostrar = avisa e leva ao ponto que falta.
 function podeAvancar(mostrar, alvo = s.passo + 1) {
   const t = totais();
@@ -525,7 +527,7 @@ function irPara(passo, { historico = true, rolar = true, checar = true } = {}) {
   if (passo === TOTAL_PASSOS) renderRevisao();
   renderPainel(); renderEtapas();
   guardarRascunho();
-  if (historico && location.hash !== `#montar-${passo}`) history.pushState({ passo }, '', `#montar-${passo}`);
+  if (historico && location.hash !== `#montar-${passo}`) marcarEndereco(`#montar-${passo}`);
   if (rolar) window.scrollTo(0, 0);
   if (passo === 3) marcarCategoriaAtiva();
 }
@@ -555,7 +557,7 @@ function abrirMontar(passo) {
 function voltarVitrine({ historico = true } = {}) {
   mostrarModo('vitrine');
   fecharPainel();
-  if (historico) history.pushState({}, '', location.pathname + location.search);
+  if (historico) marcarEndereco(location.pathname + location.search);
   requestAnimationFrame(() => window.scrollTo({ top: rolagemVitrine }));
 }
 function lerHash() {
