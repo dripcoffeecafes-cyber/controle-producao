@@ -151,6 +151,10 @@ export async function criarAcesso(firebaseConfig) {
     async liberar(uid, chave, quem) {
       await fs.updateDoc(docMembro(uid), { ativo: true, chave, atualizadoEm: new Date().toISOString(), atualizadoPor: quem });
     },
+    // Acesso ao Financeiro (recebíveis): só o administrador liga ou desliga
+    async definirFinanceiro(uid, valor, quem) {
+      await fs.updateDoc(docMembro(uid), { financeiro: !!valor, atualizadoEm: new Date().toISOString(), atualizadoPor: quem });
+    },
     reenviarSenha: email => enviarEmailSenha(email),
   };
 }

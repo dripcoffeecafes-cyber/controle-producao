@@ -1830,3 +1830,32 @@ body.com-estudio .toast button { color: var(--bl-fundo); text-decoration: underl
 @keyframes esCxFaisca { 0% { opacity: 0; transform: rotate(var(--a)) translateX(calc(var(--u) * 10)) scaleX(.3); } 25% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(calc(var(--u) * 27)) scaleX(1); } }
 @keyframes esCxReticencias { from { width: 0; } to { width: 1.2em; } }
 .es-tr-bal[data-eacao="mostrar-dot"] { cursor: pointer; }
+
+/* ---------------- Financeiro (recebíveis) ---------------- */
+.fin-resumo { grid-template-columns: 1fr 1fr 1fr; }
+.fin-resumo strong { font-size: 22px; }
+.fin-fontes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 0 0 16px; }
+.fin-fonte {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+}
+.fin-fonte span { font-size: 12px; letter-spacing: .03em; color: var(--ink-2); }
+.fin-fonte strong { font-size: 22px; line-height: 1.15; }
+.fin-fonte small { font-size: 12.5px; color: var(--ink-2); }
+.fin-fonte small b { color: var(--ink); font-weight: 600; }
+.fin-fonte .fin-alerta { color: var(--vermelho); margin-top: 4px; }
+.fin-titulo { font-size: 18px; margin: 4px 0 8px; }
+.fin-dias { list-style: none; padding: 0; margin: 0 0 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.fin-dias li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line-suave); }
+.fin-dias li:first-child { border-top: 0; }
+.fin-dia { flex: 1 1 auto; min-width: 0; }
+.fin-dia b { display: block; font-weight: 600; font-size: 15px; }
+.fin-dia small { display: block; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.fin-valor { flex: 0 0 132px; text-align: right; }
+.fin-valor strong { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
+.fin-valor i { display: block; height: 4px; margin: 5px 0 0 auto; border-radius: 2px; background: var(--acento); opacity: .75; }
+.fin-nada { color: var(--ink-2); }
+.fin-rodape { font-size: 12.5px; }
+@media (min-width: 1024px) {
+  #areaFinanceiro .pagina-corpo { max-width: 960px; padding: 4px 48px 64px; }
+}

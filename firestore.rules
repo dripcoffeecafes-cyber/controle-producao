@@ -51,6 +51,17 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // Financeiro (recebíveis do Pagar.me e do Mercado Pago): quem grava é o coletor, com a conta de
+    // serviço (que não passa por estas regras). No app, só lê quem tem financeiro: true no perfil.
+    match /financeiro/{doc} {
+      allow read: if membroAtivo() && perfil().financeiro == true;
+      allow write: if false;
+    }
+    // Reservado para o coletor; nenhum aparelho lê nem grava.
+    match /financeiro_privado/{doc=**} {
+      allow read, write: if false;
+    }
+
     match /membros/{uid} {
       // cada um lê o próprio perfil; o administrador lê todos
       allow read: if request.auth != null && (request.auth.uid == uid || admin());

@@ -171,6 +171,14 @@ export async function criarStoreFirebase(firebaseConfig, chave) {
     async excluirPublico(nome, id) {
       await fs.deleteDoc(fs.doc(db, nome, id));
     },
+
+    // Financeiro: um documento só (financeiro/recebiveis), gravado pelo coletor. O app só lê,
+    // e as regras só deixam ler quem tem financeiro: true no perfil.
+    onFinanceiro(cb, onErro) {
+      return fs.onSnapshot(fs.doc(db, 'financeiro', 'recebiveis'),
+        snap => cb(snap.exists() ? snap.data() : null),
+        err => onErro && onErro(err));
+    },
   };
   return store;
 }

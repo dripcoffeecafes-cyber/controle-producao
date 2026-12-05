@@ -83,6 +83,7 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
 | `sw.js` | Funcionamento offline e instalação |
 | `manifest.webmanifest`, `icons/` | Nome e ícone do app instalado |
 | `firestore.rules` | Modelo das regras de acesso (a chave real fica só no Firebase) |
+| `financeiro.js` | Área Financeiro: recebíveis do Pagar.me e do Mercado Pago (só leitura) |
 
 ## Página do cliente (Monte seu kit)
 
@@ -101,3 +102,12 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
   - **Gerar imagem:** cria a imagem para o cliente ("Kit Blooming Club Cafés", caixa, foto principal 4:3 com a legenda de demonstração, itens em cartões com foto e quantidade, valores). Com até 5 itens a imagem tem 1080×1440 (3:4); com mais itens entra mais uma linha de cartões e a imagem cresce em altura, sem mexer na foto principal. Dá para enviar direto pelo compartilhar do celular, baixar ou copiar o texto.
   - **Criar pedido:** abre o pedido já com cliente, descrição e valor.
 - Os dados ficam em `equipes/{chave}/caixas` e `equipes/{chave}/itens`, cobertos pelas mesmas regras do Firestore.
+
+## Financeiro (recebíveis)
+
+Área que mostra o que ainda vai cair na conta, dia a dia, pelo Pagar.me e pelo Mercado Pago (valores líquidos, pela data de liberação, próximos 60 dias).
+
+- **Quem vê:** só quem entra com a conta e tem *Acesso ao Financeiro*. O administrador liga ou desliga em *Ajustes → Equipe*. Pelo link da equipe a área nunca aparece. No computador fica no menu lateral; no celular, em *Ajustes → Financeiro*.
+- **De onde vêm os números:** do coletor, num repositório **privado** separado (`gestao-coletor`), que roda de hora em hora no GitHub Actions e grava o documento `financeiro/recebiveis` no Firestore. As chaves do Pagar.me, do Mercado Pago e a conta de serviço do Firebase ficam só nos Secrets daquele repositório, nunca aqui (este repositório é público).
+- **Só leitura:** o coletor só faz consultas (GET); não cria cobrança nem move dinheiro. O app só lê o documento.
+- **Regras:** `financeiro/{doc}` só pode ser lido por membro ativo com `financeiro: true`; ninguém grava pelo app (o coletor usa a conta de serviço, que não passa pelas regras).

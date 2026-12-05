@@ -5,6 +5,7 @@ import { criarLeads } from './leads.js';
 import { criarCustos } from './custos.js';
 import { criarNotas } from './notas.js';
 import { criarExtracao } from './extracao.js';
+import { criarFinanceiro } from './financeiro.js';
 
 // ---------------- Utilidades ----------------
 const $ = (s, el = document) => el.querySelector(s);
@@ -259,6 +260,17 @@ const extracao = criarExtracao({
   quem: () => quem(),
 });
 
+// ---------------- Financeiro (recebíveis) ----------------
+// Só com a conta e com financeiro: true no perfil (o administrador liga em Ajustes > Equipe).
+// Pelo link da equipe nunca aparece.
+function podeFinanceiro() { return estado.modo === 'conta' && estado.perfil?.financeiro === true; }
+const financeiro = criarFinanceiro({ store: () => estado.store, pode: podeFinanceiro });
+function mostrarFinanceiro() {
+  $('#botaoFinanceiro').hidden = !podeFinanceiro();
+  $('#blocoFinanceiro').hidden = !podeFinanceiro();
+  if (estado.area === 'financeiro' && !podeFinanceiro()) irPara('producao');
+}
+
 // Catálogo e pedidos da página do cliente ficam fora da equipe no Firebase: só quem entrou
 // com a conta pode gravar ali (no modo de teste, tudo fica no aparelho).
 function podePublicar() { return estado.modo === 'conta' || estado.store?.modo === 'local'; }
@@ -266,7 +278,7 @@ const linkCliente = () => new URL('kit/', location.href.split('#')[0]).href;
 
 // ---------------- Áreas do app (cabeçalho): Produção, Orçar kit, Produtos, Leads, Custos, Notas ----------------
 // Extração fica no menu lateral do computador; no celular, entra por Ajustes (a barra de baixo comporta 6)
-const AREAS = ['producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao'];
+const AREAS = ['producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao', 'financeiro'];
 // Título e frase de cada área (aparecem no computador, acima do conteúdo)
 const TITULOS = {
   producao: ['Produção', 'Os pedidos da equipe, do pedido à entrega.'],
@@ -276,10 +288,11 @@ const TITULOS = {
   custos: ['Custos', 'Quanto custa cada produto e por quanto vender em cada canal.'],
   notas: ['Notas', 'Pendências para não esquecer e anotações de como cada coisa foi feita.'],
   extracao: ['Extração', 'Receitas guiadas em tela cheia para gravar: com a balança Timemore ou só pelo método.'],
+  financeiro: ['Financeiro', 'O que ainda vai cair na conta, dia a dia, pelo Pagar.me e pelo Mercado Pago.'],
 };
 function renderProdutos() { $('#areaProdutos').innerHTML = kits.html(); }
 function irPara(area) {
-  if (!AREAS.includes(area)) area = 'producao';
+  if (!AREAS.includes(area) || (area === 'financeiro' && !podeFinanceiro())) area = 'producao';
   const mudou = estado.area !== area;
   estado.area = area;
   document.body.dataset.area = area;
@@ -302,11 +315,13 @@ function irPara(area) {
   $('#areaCustos').hidden = area !== 'custos';
   $('#areaNotas').hidden = area !== 'notas';
   $('#areaExtracao').hidden = area !== 'extracao';
+  $('#areaFinanceiro').hidden = area !== 'financeiro';
   if (area === 'orcar') kits.renderOrcar();
   if (area === 'produtos') renderProdutos();
   if (area === 'leads') leads.render();
   if (area === 'custos') custos.render();
   if (area === 'notas') notas.render();
+  if (area === 'financeiro') financeiro.render();
   if (area === 'extracao') extracao.render(); else extracao.esconder();
   if (mudou) window.scrollTo({ top: 0 });
 }
@@ -591,10 +606,10 @@ function renderEquipe() {
   $('#listaEquipe').innerHTML = lista.length ? lista.map(p => `
     <li class="${p.ativo ? '' : 'inativo'}" data-uid="${esc(p.uid)}">
       <div class="pessoa">
-        <b>${esc(p.nome || p.email)}${p.papel === 'admin' ? '<span class="selo admin">Administrador</span>' : ''}${p.ativo ? '' : '<span class="selo bloqueado">Bloqueado</span>'}</b>
+        <b>${esc(p.nome || p.email)}${p.papel === 'admin' ? '<span class="selo admin">Administrador</span>' : ''}${p.financeiro ? '<span class="selo">Financeiro</span>' : ''}${p.ativo ? '' : '<span class="selo bloqueado">Bloqueado</span>'}</b>
         <small>${esc(p.email)}</small>
       </div>
-      <div class="acoes-pessoa">${p.uid === eu ? '<span class="selo">Você</span>'
+      <div class="acoes-pessoa">${p.ativo ? `<button class="btn-link" type="button" data-equipe="financeiro">${p.financeiro ? 'Tirar do Financeiro' : 'Dar acesso ao Financeiro'}</button>` : ''}${p.uid === eu ? '<span class="selo">Você</span>'
         : p.ativo
           ? '<button class="btn-link" type="button" data-equipe="senha">Reenviar e-mail</button><button class="btn-link perigo" type="button" data-equipe="bloquear">Bloquear</button>'
           : '<button class="btn-link" type="button" data-equipe="liberar">Liberar</button>'}
@@ -615,6 +630,13 @@ $('#listaEquipe').addEventListener('click', async e => {
       if (!confirm(`Bloquear ${nome}? A pessoa deixa de entrar com a conta. Enquanto o link da equipe estiver valendo, quem tiver o link ainda entra por ele.`)) return;
       await estado.acesso.bloquear(p.uid, quem());
       toast(`${nome} bloqueado(a)`);
+    } else if (b.dataset.equipe === 'financeiro') {
+      const dar = !p.financeiro;
+      if (dar && !confirm(`Dar a ${nome} acesso ao Financeiro? A pessoa passa a ver quanto a empresa tem a receber no Pagar.me e no Mercado Pago.`)) return;
+      b.disabled = true;
+      await estado.acesso.definirFinanceiro(p.uid, dar, quem());
+      if (p.uid === estado.usuario?.uid) { estado.perfil = { ...estado.perfil, financeiro: dar }; conectarDados(); }
+      toast(dar ? `${nome} agora vê o Financeiro` : `${nome} não vê mais o Financeiro`);
     } else if (b.dataset.equipe === 'liberar') {
       await estado.acesso.liberar(p.uid, estado.chave, quem());
       toast(`${nome} liberado(a)`);
@@ -722,6 +744,7 @@ $('#copiarLinkCliente').addEventListener('click', async () => {
 });
 $('#abrirPaginaCliente').addEventListener('click', () => window.open(linkCliente(), '_blank', 'noopener'));
 $('#abrirLeads').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('leads'); });
+$('#abrirFinanceiro').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('financeiro'); });
 
 // ---------------- Instalação (PWA) ----------------
 // Funciona no celular e no computador (Chrome e Edge mostram o pedido de instalação).
@@ -785,7 +808,9 @@ function conectarDados() {
     ...custos.conectar(),
     ...notas.conectar(),
     ...extracao.conectar(),
+    ...financeiro.conectar(),
   ];
+  mostrarFinanceiro();
 }
 
 // Telas: carregando, entrar (login), sem acesso, ou o app
