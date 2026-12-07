@@ -78,6 +78,7 @@ export function criarStoreLocal() {
       c.salvar(); c.emitir();
     },
     onFluxoPagarme(cb) { cb(window.__PREVIA?.fluxoPagarme || null); return () => {}; },
+    onFluxoMercadoPago(cb) { cb(window.__PREVIA?.fluxoMercadoPago || null); return () => {}; },
   };
 }
 
@@ -228,6 +229,11 @@ export async function criarStoreFirebase(firebaseConfig, chave) {
     // Recebíveis do Pagar.me linha a linha (financeiro/fluxo_pagarme), gravados pelo coletor: a conciliação automática lê daqui
     onFluxoPagarme(cb, onErro) {
       return fs.onSnapshot(fs.doc(db, 'financeiro', 'fluxo_pagarme'),
+        snap => cb(snap.exists() ? snap.data() : null),
+        err => onErro && onErro(err));
+    },
+    onFluxoMercadoPago(cb, onErro) {
+      return fs.onSnapshot(fs.doc(db, 'financeiro', 'fluxo_mercadopago'),
         snap => cb(snap.exists() ? snap.data() : null),
         err => onErro && onErro(err));
     },

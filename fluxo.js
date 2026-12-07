@@ -99,18 +99,19 @@ export function graficoSaldo(serie, { largura = 640, altura = 220, reserva = 0, 
 export function criarFluxo(ctx) {
   // ctx: { store, pode, toast, quem, hoje? }
   const area = $('#areaFluxo');
-  const S = { col: {}, pg: undefined, receb: null, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, versao: 0 };
+  const S = { col: {}, pg: undefined, mp: undefined, receb: null, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, versao: 0 };
   const hoje = () => (ctx.hoje ? ctx.hoje() : hojeISO());
   const visivel = () => area && !area.hidden;
   let memo = null;
 
   function conectar() {
-    S.col = {}; S.pg = undefined; S.receb = null; S.erro = null; S.imp = null; memo = null;
+    S.col = {}; S.pg = undefined; S.mp = undefined; S.receb = null; S.erro = null; S.imp = null; memo = null;
     const s = ctx.store();
     if (!ctx.pode() || !s?.onFluxo) return [];
     const re = () => { memo = null; S.versao++; if (visivel()) render(); };
     const fins = NOMES_COL.map(n => s.onFluxo(n, m => { S.col[n] = m; re(); }, err => { S.erro = err; re(); }));
     if (s.onFluxoPagarme) fins.push(s.onFluxoPagarme(d => { S.pg = d; re(); }, () => { S.pg = null; re(); }));
+    if (s.onFluxoMercadoPago) fins.push(s.onFluxoMercadoPago(d => { S.mp = d; re(); }, () => { S.mp = null; re(); }));
     if (s.onFinanceiro) fins.push(s.onFinanceiro(d => { S.receb = d; re(); }, () => {}));
     return fins;
   }
@@ -142,37 +143,80 @@ export function criarFluxo(ctx) {
   }
   const erroGravar = e => (e?.code === 'permission-denied' ? 'Sem permissão para gravar no fluxo de caixa.' : 'Não consegui gravar. Confira a internet e tente de novo.');
 
-  // ---------- conciliação automática do Pagar.me ----------
-  // Pagar.me: o coletor grava os recebíveis de hora em hora; quando chega uma leitura nova, o app concilia sozinho
-  const pagarmePendente = () => !S.auto && carregado() && !!S.pg?.itens?.length && S.col.contas.has('pagarme')
-    && !(S.pg.atualizadoEm && S.pg.atualizadoEm <= (cfg('auto').pagarmeEm || ''));
-  async function conciliarPagarme() {
-    if (!pagarmePendente()) return false;
-    S.auto = 'rodando';
+  // ---------- conciliação automática (Pagar.me e Mercado Pago) ----------
+  // O coletor grava de hora em hora o que cada conta tem a liberar e o que já liberou; quando chega uma leitura nova,
+  // o app concilia sozinho com o mesmo motor da importação: linha já conhecida é ignorada, previsto cujo dia chegou vira
+  // realizado, linha nova vira lançamento (no futuro fica previsto) e o que foge do padrão vai para Pendentes.
+  const FONTES = {
+    pagarme: { nome: 'Pagar.me', conta: 'pagarme', dado: () => S.pg,
+      arquivos: d => (d.itens?.length ? [{ formato: 'pagarme-recebiveis', conta: 'pagarme', itens: d.itens }] : []) },
+    mercadopago: { nome: 'Mercado Pago', conta: 'mercado-pago', dado: () => S.mp,
+      // venda com dia de liberação já passado e ainda retida (entrega, mediação) não conta como liberada: espera a liberação
+      arquivos: d => [
+        { formato: 'mp-liberacao', conta: 'mercado-pago', itens: (d.liberacoes || []).filter(r => r.liberado || r.liberacao > hoje()) },
+        { formato: 'mp-conta', conta: 'mercado-pago', itens: d.compras || [] },
+      ].filter(a => a.itens.length),
+      avisos: avisosMercadoPago },
+  };
+  // venda cancelada ou devolvida que ainda está no fluxo (prevista ou já liberada): vai para Pendentes
+  function avisosMercadoPago(d, docs) {
+    const out = [];
+    for (const c of d.canceladas || []) {
+      const achou = [...docs].filter(([, x]) => x && x.conta === 'mercado-pago' && x.tipo === 'entrada' && [x.obs, x.descricao, x.extrato?.id].some(t => String(t || '').includes(c.pagamentoId)));
+      for (const [id, x] of achou) out.push(x.status === 'previsto'
+        ? `Mercado Pago: a venda ${c.pagamentoId} de ${dm(c.dataVenda)} foi ${c.status === 'refunded' ? 'devolvida' : 'cancelada'}, mas ainda está prevista em ${id} (${x.descricao}). Tirar do previsto.`
+        : `Mercado Pago: a venda ${c.pagamentoId} de ${dm(c.dataVenda)} foi ${c.status === 'refunded' ? 'devolvida' : 'cancelada'} depois de entrar em ${id}. Conferir se a devolução saiu do saldo.`);
+    }
+    return out;
+  }
+  const pendenteAuto = k => {
+    const F = FONTES[k], d = F.dado(), auto = cfg('auto');
+    return !S.auto && carregado() && !!d && S.col.contas.has(F.conta) && F.arquivos(d).length > 0
+      && !(d.atualizadoEm && d.atualizadoEm <= (auto[k + 'Em'] || ''));
+  };
+  const algumPendente = () => Object.keys(FONTES).some(pendenteAuto);
+  async function conciliarAuto() {
+    const fila = Object.keys(FONTES).filter(pendenteAuto); if (!fila.length) return false;
+    S.auto = 'rodando'; let feitos = 0;
     try {
       await carregarMotor();
-      const { R, C } = motor(), agora = new Date().toISOString(), data = (S.pg.atualizadoEm || agora).slice(0, 10);
-      const arq = { formato: 'pagarme-recebiveis', conta: 'pagarme', itens: S.pg.itens };
-      // rede de segurança: recebível que já está no fluxo lançado à mão, sem chave (pela transação, como faz o painel), não vira lançamento de novo
-      const docs0 = new Map(S.col.lancamentos), car = C ? C.carimbar(arq, docs0, null).add : new Map();
-      const r = R.processar(arq, { docs: new Map(docs0), contas: new Map(S.col.contas), R: cfg('regras'), planos: cfg('planos'), legado: car.size ? { lancamentos: Object.fromEntries(car) } : null, hoje: hoje(), agora, nome: `Pagar.me pelo coletor (${dm(data)})` });
-      for (const [id, ks] of car) {
-        const x = r.itens.find(i => i.id === id), base = x ? x.depois : docs0.get(id); if (!base) continue;
-        const chaves = [...new Set([...(base.chaves || []), ...ks])];
-        if (x) x.depois = { ...x.depois, chaves }; else r.itens.push({ id, antes: docs0.get(id), depois: { ...base, chaves } });
+      const { R, C } = motor();
+      for (const k of fila) {
+        const F = FONTES[k], d = F.dado(), agora = new Date().toISOString(), data = (d.atualizadoEm || agora).slice(0, 10);
+        const docs0 = new Map(S.col.lancamentos), docs = new Map(docs0), porId = new Map(), analisarTodos = [];
+        let lidas = 0, novas = 0;
+        for (const arq of F.arquivos(d)) {
+          // rede de segurança: linha que já está no fluxo lançada à mão, sem chave (pelo id da transação ou do pagamento,
+          // como faz o painel), não vira lançamento de novo
+          const car = C ? C.carimbar(arq, new Map(docs), null).add : new Map();
+          const antes = new Map(docs);
+          const r = R.processar(arq, { docs, contas: new Map(S.col.contas), R: cfg('regras'), planos: cfg('planos'), legado: car.size ? { lancamentos: Object.fromEntries(car) } : null, hoje: hoje(), agora, nome: `${F.nome} pelo coletor (${dm(data)})` });
+          for (const [id, ks] of car) {
+            const base = docs.get(id); if (!base) continue;
+            const chaves = [...new Set([...(base.chaves || []), ...ks])];
+            if (chaves.length !== (base.chaves || []).length) { docs.set(id, { ...base, chaves }); if (!r.itens.some(i => i.id === id)) r.itens.push({ id, antes: antes.get(id), depois: null }); }
+          }
+          for (const x of r.itens) porId.set(x.id, true);
+          analisarTodos.push(...r.analisar); lidas += r.imp?.lidas || 0; novas += r.imp?.novas || 0;
+        }
+        // um item por lançamento: como estava antes da rodada e como ficou no fim
+        const itens = [...porId.keys()].map(id => ({ id, antes: docs0.get(id) || null, depois: docs.get(id) || null }))
+          .filter(x => JSON.stringify(x.antes) !== JSON.stringify(x.depois));
+        marcarSocios(itens);
+        if (F.avisos) analisarTodos.push(...F.avisos(d, docs));
+        // o coletor relê a mesma janela a cada hora: o que já foi para Pendentes não volta a cada leitura
+        const ja = new Set(); for (const [, g] of S.col.registro) if (g && !g.desfeito) for (const a of g.analisar || []) ja.add(a);
+        const analisar = [...new Set(analisarTodos)].filter(a => !ja.has(a));
+        const resumo = { lidas, novas, gravados: itens.length, analisar: analisar.length };
+        if (itens.length || analisar.length) await gravarLote(`${F.nome} automático (${itens.length} ${itens.length === 1 ? 'lançamento' : 'lançamentos'})`, 'automatico', itens, { analisar: analisar.slice(0, 40), fonte: k });
+        await ctx.store().gravarFluxo('config', [{ id: 'auto', dados: { ...cfg('auto'), [k + 'Em']: d.atualizadoEm || agora, [k + 'RodouEm']: agora, [k]: resumo } }]);
+        if (itens.length && visivel()) ctx.toast?.(`${F.nome}: ${itens.length} ${itens.length === 1 ? 'lançamento conciliado' : 'lançamentos conciliados'}`);
+        feitos++;
       }
-      marcarSocios(r.itens);
-      // o coletor relê a mesma janela a cada hora: o que já foi para Pendentes não volta a cada leitura
-      const ja = new Set(); for (const [, g] of S.col.registro) if (g && !g.desfeito) for (const a of g.analisar || []) ja.add(a);
-      const analisar = r.analisar.filter(a => !ja.has(a));
-      const resumo = { lidas: r.imp?.lidas || 0, novas: r.imp?.novas || 0, gravados: r.itens.length, analisar: analisar.length };
-      if (r.itens.length || analisar.length) await gravarLote(`Pagar.me automático (${r.itens.length} ${r.itens.length === 1 ? 'lançamento' : 'lançamentos'})`, 'automatico', r.itens, { analisar: analisar.slice(0, 40), fonte: 'pagarme' });
-      await ctx.store().gravarFluxo('config', [{ id: 'auto', dados: { ...cfg('auto'), pagarmeEm: S.pg.atualizadoEm || agora, pagarmeRodouEm: agora, pagarme: resumo } }]);
       S.auto = '';
-      if (r.itens.length && visivel()) ctx.toast?.(`Pagar.me: ${r.itens.length} ${r.itens.length === 1 ? 'lançamento conciliado' : 'lançamentos conciliados'}`);
-      return true;
+      return feitos > 0;
     } catch (e) {
-      S.auto = 'erro'; console.warn('conciliação Pagar.me', e); return false;
+      S.auto = 'erro'; console.warn('conciliação automática', e); return false;
     }
   }
 
@@ -307,15 +351,15 @@ export function criarFluxo(ctx) {
       ${res}
       <div class="ge-grade ge-2-1">
         ${cartao('Importar extratos e relatórios', `
-          <p class="ge-nota fx-nota-topo">Extrato do Sicredi (OFX), faturas do cartão Sicredi e do Itaú, relatórios do Pagar.me e do Mercado Pago (xlsx ou csv). O que já está no fluxo é ignorado; só o que é novo entra, e nada é gravado antes do seu toque em Gravar.</p>
+          <p class="ge-nota fx-nota-topo">Extrato do Sicredi (OFX) e faturas do cartão Sicredi e do Itaú. Relatórios do Pagar.me e do Mercado Pago (xlsx ou csv) também entram, se um dia precisar. O que já está no fluxo é ignorado; só o que é novo entra, e nada é gravado antes do seu toque em Gravar.</p>
           <label class="btn btn-primary fx-arquivo">${S.ocupado ? 'Lendo…' : 'Escolher arquivos'}<input type="file" multiple data-fx-arquivos accept=".ofx,.OFX,.csv,.CSV,.xlsx,.XLSX,.txt,.TXT"${S.ocupado ? ' disabled' : ''}></label>
           <p class="erro" id="fxArqErro" role="alert"></p>`)}
         ${cartao('Automático', `
           <ul class="ge-lista-canais">
             <li><span>Pagar.me (pelo coletor)</span><b>${auto.pagarmeRodouEm ? esc(quando(auto.pagarmeRodouEm)) : S.pg ? 'ao abrir' : 'aguardando'}</b></li>
-            <li><span>Mercado Pago</span><b>relatório</b></li>
+            <li><span>Mercado Pago e Mercado Livre (pelo coletor)</span><b>${auto.mercadopagoRodouEm ? esc(quando(auto.mercadopagoRodouEm)) : S.mp ? 'ao abrir' : 'aguardando'}</b></li>
           </ul>
-          <p class="ge-nota">O Pagar.me entra sozinho: os recebíveis chegam de hora em hora e o que é novo vira lançamento (o que cai no futuro fica previsto). O Mercado Pago ainda entra pelo relatório de liberação.${auto.pagarme ? ` Última rodada: ${auto.pagarme.lidas} linhas lidas, ${auto.pagarme.gravados} gravados.` : ''}</p>`)}
+          <p class="ge-nota">Pagar.me e Mercado Pago entram sozinhos: o coletor lê as duas contas de hora em hora e o que é novo vira lançamento (o que libera no futuro fica previsto e vira realizado no dia). O saque do Mercado Pago para o Sicredi entra como transferência pelo extrato do Sicredi.${auto.pagarme ? ` Pagar.me na última rodada: ${auto.pagarme.lidas} linhas lidas, ${auto.pagarme.gravados} gravados.` : ''}${auto.mercadopago ? ` Mercado Pago: ${auto.mercadopago.lidas} linhas lidas, ${auto.mercadopago.gravados} gravados.` : ''}</p>`)}
       </div>
       ${ultimo ? cartao('Última gravação', `<p class="ge-nota fx-nota-topo">${esc(ultimo.r.titulo)} · ${esc(quando(ultimo.r.em))}${ultimo.r.por ? ` · ${esc(ultimo.r.por)}` : ''}</p>
         <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx="desfazer">${S.armado === 'desfazer' ? `Confirmar: desfazer ${ultimo.r.n} ${ultimo.r.n === 1 ? 'alteração' : 'alterações'}` : 'Desfazer'}</button></div>`) : ''}`;
@@ -615,7 +659,7 @@ export function criarFluxo(ctx) {
     }
     if (!carregado()) { area.innerHTML = '<div class="ge-pagina"><p class="ge-carregando">Carregando o fluxo de caixa…</p></div>'; return; }
     if (!S.col.contas.size) { area.innerHTML = `<div class="ge-pagina">${htmlMigrar()}</div>`; ligar(); return; }
-    if (pagarmePendente()) conciliarPagarme().then(feito => { if (feito && visivel()) render(); });
+    if (algumPendente()) conciliarAuto().then(feito => { if (feito && visivel()) render(); });
     if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
     const corpo = { hoje: htmlHoje, agenda: htmlAgenda, lanc: htmlLanc, mes: htmlMes, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;
     const y = window.scrollY;

@@ -136,7 +136,7 @@ const ChavesBC = (() => {
         if (c.length) alvo = c[0][0];
         else if (/transfer/i.test(r.tipo)) { const t = lista("pagarme").filter(([, d]) => d.tipo === "transferencia" && d.conta === "pagarme" && cent(d.valor) === Math.abs(r.saida) && Math.abs(new Date(d.data) - new Date(r.data)) < 3 * 864e5); if (t.length) alvo = t[0][0]; }
       } else if (f === "mp-liberacao" || f === "mp-conta" || f === "mp-vendas") {
-        const pid = idNum(r.pagamentoId || r.id), op = idNum(r.operacao || "");
+        const curto = (v) => (v.length >= 6 ? v : ""), pid = curto(idNum(r.pagamentoId || r.id)), op = curto(idNum(r.operacao || "")); // número curto bateria por acaso dentro de outro id
         let c = lista("mercado-pago").filter(([, d]) => d.tipo === "entrada" && (tem(d, pid) || tem(d, op)));
         if (!c.length) c = lista("mercado-pago").filter(([, d]) => tem(d, pid) || tem(d, op));
         const liq = r.liquido != null ? r.liquido : r.bruto, dt = r.liberacao || r.data || "";
@@ -257,11 +257,14 @@ const ChavesBC = (() => {
     const { docs, hoje, agora } = ctx, out = [], f = arq.formato; if (f !== "pagarme-recebiveis" && f !== "mp-liberacao") return out;
     const porDoc = new Map(); for (const v of vistas) { const d = v.row.pagamento || v.row.liberacao; if (!d) continue; if (!porDoc.has(v.id)) porDoc.set(v.id, new Set()); porDoc.get(v.id).add(d); }
     for (const [id, datas] of porDoc) {
-      const a = docs.get(id); if (!a || a.status !== "previsto" || datas.size !== 1) continue;
-      const data = [...datas][0]; if (data > hoje) { if (data !== a.data && a.orcamento == null) out.push({ id, antes: a, depois: Object.assign({}, a, { data, alteradoEm: agora }) }); continue; }
+      const a = docs.get(id); if (!a || a.status !== "previsto") continue;
+      // previsto que junta vendas liberadas em dias diferentes: vale o último dia (o dinheiro todo só está na conta nele)
+      const data = [...datas].sort().pop();
+      // taxas e tarifas previstas para o mesmo dia, na mesma conta, acompanham (na baixa e na mudança de dia)
+      const taxas = () => [...docs].filter(([tid, t]) => tid !== id && t.conta === a.conta && t.status === "previsto" && t.data === a.data && t.tipo === "saida" && t.categoria === "taxas-pagamento" && !t.orcamentoTaxa && !t.regra && !out.some((x) => x.id === tid));
+      if (data > hoje) { if (data !== a.data && a.orcamento == null) { out.push({ id, antes: a, depois: Object.assign({}, a, { data, alteradoEm: agora }) }); if (a.conta === "mercado-pago") for (const [tid, t] of taxas().filter(([tid, t]) => (a.extrato && a.extrato.id && t.extrato && t.extrato.id === a.extrato.id + "-taxa") || tid === id.replace(/-mpvd$/, "-mptx") || tid === id.replace(/-mpv(\d)$/, "-mpt$1"))) out.push({ id: tid, antes: t, depois: Object.assign({}, t, { data, alteradoEm: agora }) }); } continue; }
       out.push({ id, antes: a, depois: Object.assign({}, a, { status: "realizado", data, alteradoEm: agora }) });
-      // taxas e tarifas previstas para o mesmo dia, na mesma conta, acompanham
-      for (const [tid, t] of docs) if (tid !== id && t.conta === a.conta && t.status === "previsto" && t.data === a.data && t.tipo === "saida" && t.categoria === "taxas-pagamento" && !t.orcamentoTaxa && !t.regra && !out.some((x) => x.id === tid)) out.push({ id: tid, antes: t, depois: Object.assign({}, t, { status: "realizado", data, alteradoEm: agora }) });
+      for (const [tid, t] of taxas()) out.push({ id: tid, antes: t, depois: Object.assign({}, t, { status: "realizado", data, alteradoEm: agora }) });
     }
     return out;
   }
