@@ -63,10 +63,10 @@ export function diretasDe(lancamentos = [], pedidos = []) {
 // 1. casa pelo ID da transação (o NSU que a Betalabs guarda no pedido = "ID da Transação" da cobrança no Pagar.me);
 // 2. se não casar, pelo mesmo valor com até 1 dia de diferença.
 // Casou: vale a venda do Pagar.me (o dinheiro que entrou), com o Clube e o custo vindos da Betalabs.
-// Não casou: entra só se a Betalabs diz que foi paga (Negada, Cancelado e Aguardando pagamento ficam de fora).
+// Não casou: entra só se a Betalabs diz que foi paga (Negada, Cancelado, Reembolsada e Aguardando pagamento ficam de fora).
 const semAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
 const STATUS_PAGO = new Set(['paga', 'pago', 'enviada', 'entregue', 'faturada', 'processando etiqueta']);
-const STATUS_NAO = new Set(['negada', 'cancelado', 'cancelada', 'aguardando pagamento']);
+const STATUS_NAO = new Set(['negada', 'cancelado', 'cancelada', 'aguardando pagamento', 'reembolsada', 'reembolsado', 'estornada', 'estornado']);
 export function betalabsPago(b) {
   const st = semAcento(b.status);
   if (STATUS_NAO.has(st)) return false;
