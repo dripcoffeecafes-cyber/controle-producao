@@ -49,6 +49,7 @@ export function diretasDe(lancamentos = [], pedidos = []) {
       cliente: null, nomeInformado: nomeCli,
       descricao: x.descricao || '', obs: x.obs || '',
       fonte: origem === 'pedido' ? 'Pedido da Produção' : 'Venda direta', manual: true, situacao: 'Recebida',
+      ...(x.noFluxo ? { noFluxo: true } : {}),
     });
   };
   for (const l of lancamentos) {

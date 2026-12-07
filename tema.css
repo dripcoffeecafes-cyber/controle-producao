@@ -643,3 +643,28 @@ body.ge-com-lado { overflow: hidden; }
 .fx-tab-meses tr.fx-mes-atual td { font-weight: 600; }
 .fx-tab-meses tr.fx-mes-fut td { color: var(--g-texto); }
 .fx-tab-meses tr.fx-mes-fut td b { color: var(--ink); }
+
+/* Sistema integrado: gráficos e números que levam ao que os gerou */
+.g-clicavel .g-col { cursor: pointer; }
+.g-clicavel .g-col:hover .g-alvo { fill: var(--surface-2); }
+button.ge-tile.ge-clicavel { color: inherit; width: 100%; text-align: left; font: inherit; cursor: pointer; }
+.ge-tile.ge-clicavel::after, .ge-hero.ge-clicavel::after { content: '→'; position: absolute; right: 12px; top: 10px; opacity: .35; font-size: .9em; }
+.ge-tile.ge-clicavel, .ge-hero.ge-clicavel { position: relative; }
+.ge-tile.ge-clicavel:focus-visible, .ge-hero.ge-clicavel:focus-visible { outline: 2px solid var(--serie-1); outline-offset: 2px; }
+button.ge-hero.ge-clicavel { width: 100%; text-align: left; font: inherit; cursor: pointer; }
+.fin-dias tbody tr[aria-selected="true"] td { background: color-mix(in srgb, var(--ink) 9%, var(--surface)); }
+.ge-rk-clicavel { cursor: pointer; border-radius: 8px; }
+.ge-rk-clicavel:hover, .ge-rk-clicavel:focus-visible { background: var(--surface-2); }
+.ge-mini > .ge-clicavel { cursor: pointer; border-radius: 8px; }
+.ge-mini > .ge-clicavel:hover { background: var(--surface-2); }
+.ge-mini > .ge-clicavel:focus-visible { outline: 2px solid var(--serie-1); }
+.ge-atrasado { color: var(--desce); }
+/* Tela única de lançamento: venda e fluxo juntos */
+.fx-ehvenda { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.fx-ehvenda input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+.fx-ehvenda span { display: flex; flex-direction: column; gap: 2px; }
+.fx-ehvenda small { color: var(--ink-2); font-size: .85em; }
+.fx-venda { display: flex; flex-direction: column; gap: 12px; }
+.fx-origem { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.fx-origem .ge-nota { flex: 1 1 220px; margin: 0; }
+.vd-lancar .btn { align-self: flex-start; margin-top: 8px; }

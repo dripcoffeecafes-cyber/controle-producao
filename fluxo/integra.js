@@ -24,12 +24,14 @@ const conciliado = d => !!(d?.extrato?.id) || (d?.chaves || []).some(k => /^ofx\
 const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Desejado: lista de { k (origem), doc } a partir das vendas diretas, dos pedidos e de quem os lançou.
-// desde: vendas recebidas antes desse dia já estão no fluxo pelo histórico (extratos e painel antigo) e ficam de fora.
+// desde: vendas recebidas antes desse dia já estão no fluxo pelo histórico (extratos e painel antigo) e ficam de fora,
+// menos as lançadas pela tela única de lançamento (noFluxo: true), que entram em qualquer data.
 export const INTEGRA_DESDE = '2026-12-07';
 export function desejadosVendas({ diretas = [], pedidos = [], hoje, desde = INTEGRA_DESDE }) {
   const out = [];
   for (const v of diretas) {
-    const conta = CONTA_FLUXO[v.conta]; if (!conta || !v.data || !(v.valor > 0) || v.data < desde) continue;
+    // lançada pela tela única de lançamento (noFluxo): entra no fluxo em qualquer data
+    const conta = CONTA_FLUXO[v.conta]; if (!conta || !v.data || !(v.valor > 0) || (v.data < desde && !v.noFluxo)) continue;
     const pedido = v.origem === 'pedido';
     // quem pagou, como foi digitado na venda (só texto do fluxo; o cadastro de clientes vem só da Betalabs)
     const quem = v.nomeInformado || v.cliente?.nome || '';
@@ -39,7 +41,7 @@ export function desejadosVendas({ diretas = [], pedidos = [], hoje, desde = INTE
       ...(quem ? { contraparte: quem } : {}),
       descricao: (pedido ? 'Pedido pago' : 'Venda direta') + (quem ? `: ${quem}` : '') + (linha1(v.descricao) && !pedido ? ` (${linha1(v.descricao)})` : ''),
       origem: 'integracao', fonte: pedido ? 'producao' : 'venda-direta',
-      obs: `Entrou sozinho pela ${pedido ? 'Produção (pedido marcado como Pago)' : 'tela Venda direta'}, recebido em ${NOME_CONTA_VD[v.conta] || v.conta}${v.empresa ? `, ${v.empresa}` : ''}.`,
+      obs: `Entrou sozinho pela ${pedido ? 'Produção (pedido marcado como Pago)' : 'venda lançada (aparece também em Vendas)'}, recebido em ${NOME_CONTA_VD[v.conta] || v.conta}${v.empresa ? `, ${v.empresa}` : ''}.`,
     } });
   }
   for (const p of pedidos) {

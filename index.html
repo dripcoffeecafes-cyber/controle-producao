@@ -88,7 +88,6 @@
           <button data-area="producao" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/></svg><span>Produção</span></button>
           <button data-area="orcar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10h15v9.5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V10Z"/><path d="M3.5 6.5h17V10h-17zM12 6.5v14M12 6.5C10.5 3.5 7 3.5 7 5.3c0 1.2 2.4 1.2 5 1.2Zm0 0c1.5-3 5-3 5-1.2 0 1.2-2.4 1.2-5 1.2Z"/></svg><span>Orçar kit</span></button>
           <button data-area="produtos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9.5h12v5.5a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5V9.5Z"/><path d="M17 11h1.3a2.3 2.3 0 0 1 0 4.6H16.6M9 3.5c-.8 1 .8 2-.1 3M12.5 3.5c-.8 1 .8 2-.1 3"/></svg><span>Produtos</span></button>
-          <button data-area="leads" class="area-lateral"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9.5" cy="8.5" r="3.5"/><path d="M3.5 19.5c.7-3.2 3.1-5 6-5s5.3 1.8 6 5M16 5.5a3 3 0 0 1 0 6M18 14.8c1.4.7 2.3 2.2 2.6 4.2"/></svg><span>Leads</span></button>
           <button data-area="custos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v15H5z"/><path d="M8 8.5h8M8 12h3M13 12h3M8 15.5h3M13 15.5h3"/></svg><span>Custos</span></button>
           <button data-area="notas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z"/><path d="M8.5 9l1.5 1.5 2.5-3M14.5 9H16M8.5 15h7.5"/></svg><span>Notas</span></button>
           <button data-area="extracao"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.5h16"/><path d="M6 17.5a6 6 0 0 1 12 0"/><path d="M12 17.5l3.2-4.2"/><path d="M9.5 5.5c-.7.9.7 1.8-.1 2.8M13 4.5c-.8 1 .8 2-.1 3"/></svg><span>Extração</span></button>
@@ -275,7 +274,6 @@
         <button type="button" class="gc-item" data-ir-cel="financeiro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16.5v-4M10.5 16.5v-8M14.5 16.5v-6M18.5 16.5v-10"/></svg><span><b>Recebíveis</b><small>O que cai em 7, 30 e 60 dias</small></span></button>
         <button type="button" class="gc-item" data-ir-cel="fluxo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg><span><b>Fluxo de caixa</b><small>Saldo, a pagar e a receber</small></span></button>
         <button type="button" class="gc-item" data-ir-cel="direta"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M12 9.5v5M9.5 12h5"/></svg><span><b>Venda direta</b><small>Lançar e ver vendas dos sócios</small></span></button>
-        <button type="button" class="gc-item" data-ir-cel="leads"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9.5" cy="8.5" r="3.5"/><path d="M3.5 19.5c.7-3.2 3.1-5 6-5s5.3 1.8 6 5M16 5.5a3 3 0 0 1 0 6M18 14.8c1.4.7 2.3 2.2 2.6 4.2"/></svg><span><b>Leads</b><small>Contatos de vendas</small></span></button>
       </nav>
     </div>
   </dialog>
@@ -735,11 +733,6 @@
           <button class="btn btn-primary" type="submit">Adicionar e enviar e-mail</button>
         </form>
       </section>
-      <section class="bloco so-celular" id="blocoLeads">
-        <h3>Leads</h3>
-        <p class="muted">Os contatos e os pedidos que chegam pela página do cliente. No celular, a barra de baixo mostra a Extração no lugar dos Leads.</p>
-        <button id="abrirLeads" class="btn" type="button">Abrir Leads</button>
-      </section>
       <section class="bloco so-celular" id="blocoFinanceiro" hidden>
         <h3>Gestão</h3>
         <p class="muted">Vendas por canal, clientes e o que ainda vai cair na conta.</p>
@@ -751,12 +744,13 @@
       </section>
       <section class="bloco" id="blocoCliente">
         <h3>Página do cliente</h3>
-        <p class="muted">O cliente monta o kit sozinho, sem login, e o pedido chega na aba Leads. Aparecem só os produtos marcados "Mostrar na página do cliente".</p>
+        <p class="muted">O cliente monta o kit sozinho, sem login, e o pedido fica guardado em "Pedidos da página". Aparecem só os produtos marcados "Mostrar na página do cliente".</p>
         <p class="link-cliente"><span id="linkCliente"></span></p>
         <p id="avisoCatalogo" class="aviso-login" hidden>Entre com a sua conta para o app atualizar o catálogo do cliente e receber os pedidos do site.</p>
         <div class="botoes-linha">
           <button id="copiarLinkCliente" class="btn" type="button">Copiar link</button>
           <button id="abrirPaginaCliente" class="btn" type="button">Abrir a página</button>
+          <button id="abrirLeads" class="btn" type="button">Pedidos da página</button>
         </div>
       </section>
       <section class="bloco">

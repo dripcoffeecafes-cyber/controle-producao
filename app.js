@@ -266,13 +266,19 @@ const extracao = criarExtracao({
 function podeFinanceiro() { return estado.modo === 'conta' && estado.perfil?.financeiro === true; }
 const financeiro = criarFinanceiro({ store: () => estado.store, pode: podeFinanceiro });
 // Painéis de gestão (Painel, Vendas, Clientes): mesma regra do Financeiro
+// Sistema único: cada número leva ao que o gerou, e a venda se lança numa tela só (a do Fluxo de caixa), que grava a venda
+// e a entrada no fluxo juntas. Pedido da Produção abre o próprio pedido.
+function abrirPedidoPorId(id) { const p = acharPedido(id); if (!p) { toast('Não achei esse pedido.'); return; } irPara('producao'); abrirForm(p); }
+const editarVenda = id => (String(id).startsWith('pd-') ? abrirPedidoPorId(String(id).slice(3)) : fluxo.editarVenda(String(id).replace(/^vd-/, '')));
 const painel = criarPainel({ store: () => estado.store, pode: podeFinanceiro, irPara: a => irPara(a), toast: (...a) => toast(...a), quem: () => quem(),
   abrirAssinatura: (id, op) => assinaturas.abrir(id, op),
+  lancarVenda: () => fluxo.lancarVenda(), editarVenda, caixa: () => fluxo.caixa(),
   aoDados: () => { if (estado.area === 'relatorios') relatorios.render(); if (estado.area === 'assinaturas') assinaturas.render(); } });
 // Assinaturas: gestão do Clube com os mesmos dados ligados do painel (assinaturas da Betalabs, só leitura)
 const assinaturas = criarAssinaturas({
   pode: podeFinanceiro, dados: () => painel.dados(), estadoDados: () => painel.estadoDados(),
-  abrirCliente: (id, op) => painel.abrirCliente(id, op), abrirVenda: id => painel.abrirVenda(id),
+  abrirCliente: (id, op) => painel.abrirCliente(id, op), abrirVenda: (id, op) => painel.abrirVenda(id, op),
+  abrirVendas: o => painel.abrirVendas(o),
 });
 // Relatórios: monta relatórios com os mesmos dados de Vendas e Clientes (mesma regra do Financeiro)
 const relatorios = criarRelatorios({
@@ -285,11 +291,18 @@ const vendaDireta = criarVendaDireta({
   store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a), quem: () => quem(),
   empresas: () => estado.config.empresas,
   abrirRecebimento: id => trocarRecebimento(id),
+  lancarVenda: () => fluxo.lancarVenda(), editarVenda: id => fluxo.editarVenda(id),
   // nomes dos clientes (Clientes) para sugerir ao digitar; o campo continua livre
   nomesClientes: () => (painel.dados()?.clientes || []).map(c => c.nome).sort((a, b) => a.localeCompare(b, 'pt-BR')),
 });
 // Fluxo de caixa: saldo das contas, o que entra e sai, e o resultado do mês (mesma regra do Financeiro)
-const fluxo = criarFluxo({ store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a), quem: () => quem() });
+const fluxo = criarFluxo({ store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a), quem: () => quem(),
+  empresas: () => estado.config.empresas,
+  nomesClientes: () => (painel.dados()?.clientes || []).map(c => c.nome).sort((a, b) => a.localeCompare(b, 'pt-BR')),
+  abrirPedido: id => abrirPedidoPorId(id),
+  // o Painel mostra o caixa: redesenha quando o fluxo muda
+  aoMudar: () => { if (estado.area === 'painel') painel.atualizar(); },
+});
 const GESTAO = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'direta'];
 function mostrarFinanceiro() {
   $$('[data-gestao]').forEach(el => { el.hidden = !podeFinanceiro(); });
@@ -303,7 +316,7 @@ function mostrarFinanceiro() {
 function podePublicar() { return estado.modo === 'conta' || estado.store?.modo === 'local'; }
 const linkCliente = () => new URL('kit/', location.href.split('#')[0]).href;
 
-// ---------------- Áreas do app (cabeçalho): Produção, Orçar kit, Produtos, Leads, Custos, Notas ----------------
+// ---------------- Áreas do app (cabeçalho): Produção, Orçar kit, Produtos, Custos, Notas (Leads só por Ajustes) ----------------
 // Extração fica no menu lateral do computador; no celular, entra por Ajustes (a barra de baixo comporta 6)
 const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'direta', 'producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao'];
 // Título e frase de cada área (aparecem no computador, acima do conteúdo)
@@ -311,7 +324,9 @@ const TITULOS = {
   producao: ['Produção', 'Os pedidos da equipe, do pedido à entrega.'],
   orcar: ['Orçar kit', 'Monte o kit e gere a imagem para o cliente no WhatsApp.'],
   produtos: ['Produtos', 'Preços e fotos que entram no orçamento dos kits.'],
-  leads: ['Leads', 'Quem pediu contato e em que ponto está a conversa.'],
+  // Leads saiu dos menus (07/12/2026, pedido do Adriano: não usa). Os dados continuam guardados e os pedidos da página
+  // do cliente continuam chegando aqui; abre só por Ajustes > Página do cliente > Pedidos da página.
+  leads: ['Pedidos da página', 'Contatos e pedidos que chegaram pela página do cliente.'],
   custos: ['Custos', 'Quanto custa cada produto e por quanto vender em cada canal.'],
   notas: ['Notas', 'Pendências para não esquecer e anotações de como cada coisa foi feita.'],
   extracao: ['Extração', 'Receitas guiadas em tela cheia para gravar: com a balança Timemore ou só pelo método.'],
@@ -375,7 +390,7 @@ function irPara(area) {
   if (mudou) window.scrollTo({ top: 0 });
 }
 $$('.areas button[data-area]').forEach(b => b.addEventListener('click', () => irPara(b.dataset.area)));
-// celular: a barra de baixo não cabe todas as telas; o botão Gestão abre a lista das telas dos sócios (e Leads)
+// celular: a barra de baixo não cabe todas as telas; o botão Gestão abre a lista das telas dos sócios
 {
   const dlgGC = $('#dlgGestaoCel');
   $('#botaoGestaoCel')?.addEventListener('click', () => {

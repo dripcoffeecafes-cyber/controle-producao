@@ -1,30 +1,50 @@
 // Assinaturas: a gestão do Clube numa tela só. Situação de cada assinatura, receita recorrente, novas e
 // cancelamentos por mês, churn, retenção por safra, planos, formas de pagamento, próximas cobranças, falhas de
 // cobrança e motivos de cancelamento, com a lista filtrável e a ficha de cada assinatura.
+// Tudo leva ao que gerou o número: tocar num número do topo, num status, plano, motivo ou mês de gráfico filtra a
+// lista (no período escolhido no topo), e cada pedido do ciclo na ficha abre a venda dele.
 // Usa os mesmos dados já ligados do painel (painel.dados(): assinaturas e pedidos da Betalabs, vendas do Clube já
 // juntadas com o Pagar.me). Só leitura: nada é gravado aqui e nada é alterado na Betalabs. Valores dos planos só
 // aparecem como estão na Betalabs; o app não mexe em preço nenhum.
 import * as M from './vendas-modelo.js';
 import * as U from './gestao-ui.js';
 import * as A from './assinaturas-modelo.js';
-import { colunas, legenda, segmentada, real, realInteiro, realCompacto } from './graficos.js';
+import { colunas, legenda, segmentada, cliqueColunas, real, realInteiro, realCompacto } from './graficos.js';
 
 const { esc } = U;
 const pctTxt = x => (x == null ? '–' : `${(x * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
 const mesesTxt = x => (x == null ? '–' : `${x.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ${x >= 1 && x < 2 ? 'mês' : 'meses'}`);
 const SITUACOES = [
+  { v: 'viva', t: 'Com a assinatura (viva)' },
   { v: 'atraso', t: 'Em atraso' }, { v: 'falha', t: 'Com falha de cobrança (90 dias)' }, { v: 'pediu', t: 'Pediu cancelamento' },
   { v: 'cobra7', t: 'Cobrança nos próximos 7 dias' }, { v: 'pausa', t: 'Já pausou alguma vez' },
 ];
+// Período do topo: decide de quais meses são as novas, as canceladas e o cancelamento mostrados nos números.
+const PERIODOS = [
+  { id: 'mes', nome: 'Este mês', meses: ms => ms.slice(-1) },
+  { id: 'passado', nome: 'Mês passado', meses: ms => ms.slice(-2, -1) },
+  { id: '3m', nome: 'Últimos 3 meses', meses: ms => ms.slice(-3) },
+  { id: '12m', nome: 'Últimos 12 meses', meses: ms => ms.slice(-12) },
+];
+// Filtros que os números, as listas e os gráficos ligam (um atalho troca estes e deixa os outros como estão).
+const CAMPOS_ATALHO = ['status', 'situacao', 'safra', 'terminou', 'mov', 'vivaem'];
+const mesDe = d => (d || '').slice(0, 7);
+const proxMes = m => { const [y, k] = m.split('-').map(Number); return new Date(Date.UTC(y, k, 1)).toISOString().slice(0, 7); };
+// viva no fim do mês: a mesma conta do gráfico (começou antes do mês seguinte e não terminou antes dele)
+const vivaNoFim = (a, m) => { const prox = `${proxMes(m)}-01`; return Boolean(a.inicio) && a.inicio < prox && (!a.fimEm || a.fimEm >= prox); };
+const iguais = (x = [], y = []) => x.length === y.length && x.every((v, i) => v === y[i]);
 
 export function criarAssinaturas(ctx) {
   // ctx: { pode: () => boolean, dados: () => { assinaturas, vendas, porId } | null, estadoDados: () => { carregando, erro },
   //        abrirCliente: (id, op) => void, abrirVenda: id => void, hoje?: () => 'AAAA-MM-DD' }
   const hoje = () => (ctx.hoje ? ctx.hoje() : M.hojeISO());
   const area = document.querySelector('#areaAssinaturas');
-  const S = { F: null, ord: { col: 'inicio', dir: 'desc' }, lim: 100, sel: '' };
+  const S = { F: null, ord: { col: 'inicio', dir: 'desc' }, lim: 100, sel: '', periodo: 'mes' };
+  const nomeMov = v => `${v.startsWith('n:') ? 'novas' : 'canceladas'} de ${M.nomeMes(v.slice(2), true)}`;
+  const opsMes = (campo, nome = m => M.nomeMes(m, true)) => (S.F?.[campo] || []).map(m => ({ v: m, t: nome(m) }));
   const def = lista => {
     const ops = campo => A.distribuicao(lista.map(a => ({ ...a, viva: true })), campo).map(x => ({ v: x.nome, t: x.nome }));
+    const meses12 = base()?.meses || [];
     return [
       { campo: 'busca', rotulo: 'Busca', tipo: 'busca', dica: 'Cliente, plano ou nº da assinatura', de: a => [a.cliente?.nome, a.nomePlano, a.id, a.cancelamento?.motivo].join(' ') },
       { campo: 'status', rotulo: 'Status', tipo: 'opcoes', de: a => a.status || '', opcoes: A.ORDEM_STATUS.map(s => ({ v: s, t: A.nomeStatus(s) })) },
@@ -32,7 +52,11 @@ export function criarAssinaturas(ctx) {
       { campo: 'plano', rotulo: 'Plano', tipo: 'opcoes', de: a => a.nomePlano, opcoes: ops('nomePlano') },
       { campo: 'pagamento', rotulo: 'Pagamento', tipo: 'opcoes', de: a => a.pagamentoNome, opcoes: ops('pagamentoNome') },
       { campo: 'canal', rotulo: 'Origem', tipo: 'opcoes', de: a => a.canalNome, opcoes: ops('canalNome') },
-      { campo: 'safra', rotulo: 'Começou em', tipo: 'opcoes', semLista: true, de: a => (a.inicio || '').slice(0, 7), opcoes: (S.F?.safra || []).map(m => ({ v: m, t: M.nomeMes(m, true) })) },
+      { campo: 'safra', rotulo: 'Começou em', tipo: 'opcoes', semLista: true, de: a => mesDe(a.inicio), opcoes: opsMes('safra') },
+      { campo: 'terminou', rotulo: 'Terminou em', tipo: 'opcoes', semLista: true, de: a => mesDe(a.fimEm), opcoes: opsMes('terminou') },
+      // gráfico "Novas e canceladas": um mês mostra as que começaram OU terminaram nele
+      { campo: 'mov', rotulo: 'Mês', tipo: 'opcoes', semLista: true, de: a => [a.inicio ? `n:${mesDe(a.inicio)}` : '', a.fimEm ? `c:${mesDe(a.fimEm)}` : ''].filter(Boolean), opcoes: opsMes('mov', nomeMov) },
+      { campo: 'vivaem', rotulo: 'Viva no fim de', tipo: 'opcoes', semLista: true, de: a => meses12.filter(m => vivaNoFim(a, m)), opcoes: opsMes('vivaem') },
       { campo: 'motivo', rotulo: 'Motivo', tipo: 'opcoes', semLista: true, de: motivoDe, opcoes: (S.F?.motivo || []).map(m => ({ v: m, t: m })) },
       { campo: 'valor', rotulo: 'Valor/mês R$', tipo: 'faixa', de: a => a.valorMes || 0 },
     ];
@@ -43,6 +67,7 @@ export function criarAssinaturas(ctx) {
     const desde = new Date(`${h}T12:00:00Z`); desde.setUTCDate(desde.getUTCDate() - 90);
     const ate7 = em7.toISOString().slice(0, 10), d90 = desde.toISOString().slice(0, 10);
     return [
+      a.viva ? 'viva' : '',
       a.status === 'overdue' ? 'atraso' : '',
       a.falhas.some(f => f.data >= d90) ? 'falha' : '',
       a.pediuCancelamento && a.viva ? 'pediu' : '',
@@ -60,18 +85,24 @@ export function criarAssinaturas(ctx) {
     if (cache?.chave === chave) return cache;
     const lista = D.assinaturas || [];
     const meses = A.mesesAte(hoje(), 12);
-    cache = { chave, D, lista, meses, pm: A.porMes(lista, meses), r: A.resumo(lista, hoje()), vm: M.porMes(D.vendas || [], meses) };
+    // pedido da Betalabs → venda do painel (a venda guarda o nº do pedido em v.betalabs, juntada ou não com o Pagar.me)
+    const vendaDoPedido = new Map((D.vendas || []).filter(v => v.betalabs).map(v => [String(v.betalabs), v.id]));
+    cache = { chave, D, lista, meses, pm: A.porMes(lista, meses), r: A.resumo(lista, hoje()), vm: M.porMes(D.vendas || [], meses), vendaDoPedido };
     return cache;
   }
 
   // ---------- pedaços ----------
-  const tile = (rot, val, extra = '', alvo = '') => alvo
-    ? `<button type="button" class="ge-tile ge-clicavel" data-situacao="${esc(alvo)}" title="Ver na lista"><span>${esc(rot)}</span><strong>${val}</strong>${extra}</button>`
+  // alvo: { campo, valores } = o que o número mostra na lista ao tocar (situação usa data-situacao, como os links)
+  const alvoAttr = alvo => (alvo.campo === 'situacao' ? `data-situacao="${esc(alvo.valores.join(','))}"` : `data-atalho="${esc(alvo.campo)}" data-valores="${esc(alvo.valores.join(','))}"`);
+  const tile = (rot, val, extra = '', alvo = null) => alvo
+    ? `<button type="button" class="ge-tile ge-clicavel" ${alvoAttr(alvo)} title="Ver na lista"><span>${esc(rot)}</span><strong>${val}</strong>${extra}</button>`
     : `<div class="ge-tile"><span>${esc(rot)}</span><strong>${val}</strong>${extra}</div>`;
   const nota = t => `<small class="ge-delta neutro">${t}</small>`;
   const cartao = (titulo, corpo, { sub = '', acao = '', classe = '', id = '' } = {}) => `
     <section class="ge-cartao ${classe}"${id ? ` id="${id}"` : ''}><header><div><h3>${esc(titulo)}</h3>${sub ? `<p>${sub}</p>` : ''}</div>${acao}</header>${corpo}</section>`;
   const selo = s => `<span class="ge-st ge-st-${esc(s || 'nada')}">${esc(A.nomeStatus(s))}</span>`;
+  // plano, pagamento e origem contam só as vivas: o toque mostra essas mesmas (o campo e "Situação: viva")
+  const cliqueViva = (campo, valor, conteudo) => `<li><button type="button" class="ge-li-filtro${(S.F[campo] || []).includes(valor) ? ' ativo' : ''}" data-filtro-viva="${esc(campo)}" data-valor="${esc(valor)}">${conteudo}</button></li>`;
   const clique = (campo, valor, conteudo) => `<li><button type="button" class="ge-li-filtro${(S.F[campo] || []).includes(valor) ? ' ativo' : ''}" data-filtro="${esc(campo)}" data-valor="${esc(valor)}">${conteudo}</button></li>`;
   const mini = (linhas, vazio) => (linhas.length ? `<div class="ge-tabela-caixa"><table class="ge-tabela ge-tabela-clique"><tbody>${linhas.join('')}</tbody></table></div>` : `<p class="ge-vazio">${esc(vazio)}</p>`);
 
@@ -98,7 +129,15 @@ export function criarAssinaturas(ctx) {
     if (!lista.length) return `${U.estado('vazio', 'Nenhuma assinatura lida da Betalabs ainda. Elas aparecem aqui depois da próxima coleta.')}`;
     const def0 = def(lista);
     const filtrada = U.aplicar(lista, def0, S.F);
-    const mesAtual = pm.at(-1), mesAnt = pm.at(-2);
+    const per = PERIODOS.find(p => p.id === S.periodo) || PERIODOS[0], mesesPer = per.meses(meses);
+    const pmPer = pm.filter(x => mesesPer.includes(x.mes));
+    const novasPer = pmPer.reduce((s, x) => s + x.novas, 0), cancPer = pmPer.reduce((s, x) => s + x.canceladas, 0);
+    const perTxt = mesesPer.length === 1 ? `em ${M.nomeMes(mesesPer[0])}` : `nos últimos ${mesesPer.length} meses`;
+    const churnTxt = mesesPer.length === 1 ? `Cancelamento em ${M.nomeMes(mesesPer[0])}: ${pctTxt(pmPer[0]?.churn)} das que havia no começo do mês`
+      : `Cancelamento médio: ${pctTxt(media(pmPer.map(x => x.churn)))} ao mês`;
+    const saldo = novasPer - cancPer;
+    const pausaram = lista.filter(a => (a.pausas || []).length).length;
+    const COBRADAS = ['active', 'overdue'];
     const plano = A.distribuicao(lista, 'nomePlano'), pag = A.distribuicao(lista, 'pagamentoNome'), orig = A.distribuicao(lista, 'canalNome');
     const prox = A.proximas(lista, h, 30), fal = A.falhas(lista, h, 90), mot = A.motivos(lista), saf = A.safras(lista, h, 12);
     const totalProx = prox.reduce((s, p) => s + (p.valor || 0), 0);
@@ -106,30 +145,38 @@ export function criarAssinaturas(ctx) {
     const qtdTxt = n => `${n.toLocaleString('pt-BR')} ${n === 1 ? 'assinatura' : 'assinaturas'}`;
     const linhaSub = (a, extra) => `<tr data-sub="${esc(a.id)}" tabindex="0"><td>${esc(a.cliente?.nome || 'Sem cliente')}<small class="ge-sub">${esc(a.nomePlano)}</small></td>${extra}</tr>`;
     return `
+      <div class="ge-filtros" role="toolbar" aria-label="Período dos números">
+        <div class="ge-segmento" role="radiogroup" aria-label="Período">
+          ${PERIODOS.map(p => `<button type="button" role="radio" aria-checked="${S.periodo === p.id}" data-periodo="${p.id}">${esc(p.nome)}</button>`).join('')}
+        </div>
+      </div>
       <div class="ge-grade ge-topo">
-        <div class="ge-hero"><span>Receita recorrente por mês</span><strong>${esc(real(r.mrr))}</strong><small class="ge-delta neutro">soma do valor do plano das ${r.porStatus.active + r.porStatus.overdue} assinaturas ativas e em atraso, já com desconto${r.semValor ? `; ${r.semValor} sem valor na Betalabs` : ''}</small></div>
-        ${tile('Assinaturas ativas', r.ativas.toLocaleString('pt-BR'), nota(`${r.vivas} vivas contando pausadas e em atraso`), '')}
-        ${tile('Ticket médio', esc(realInteiro(r.ticket)), nota('por assinatura cobrada, por mês'))}
-        ${tile(`Cancelamento em ${M.nomeMes(mesAtual.mes)}`, pctTxt(mesAtual.churn), nota(`${mesAtual.canceladas} canceladas · ${mesAnt ? `${pctTxt(mesAnt.churn)} em ${esc(M.nomeMes(mesAnt.mes))}` : ''}`))}
-        ${tile('Em atraso', (r.porStatus.overdue || 0).toLocaleString('pt-BR'), nota(`${fal.length} ${fal.length === 1 ? 'falha' : 'falhas'} de cobrança em 90 dias`), 'atraso')}
-        ${tile('Pediram cancelamento', r.pediram.toLocaleString('pt-BR'), nota('ainda vivas, com pedido aberto'), 'pediu')}
+        <button type="button" class="ge-hero ge-clicavel" ${alvoAttr({ campo: 'status', valores: COBRADAS })} title="Ver na lista"><span>Receita recorrente por mês</span><strong>${esc(real(r.mrr))}</strong><small class="ge-delta neutro">soma do valor do plano das ${r.porStatus.active + r.porStatus.overdue} assinaturas ativas e em atraso, já com desconto${r.semValor ? `; ${r.semValor} sem valor na Betalabs` : ''}</small></button>
+        ${tile('Assinaturas ativas', r.ativas.toLocaleString('pt-BR'), nota(`${r.vivas} vivas contando pausadas e em atraso`), { campo: 'status', valores: ['active'] })}
+        ${tile('Ticket médio', esc(realInteiro(r.ticket)), nota('por assinatura cobrada, por mês'), { campo: 'status', valores: COBRADAS })}
+        ${tile(`Novas ${perTxt}`, novasPer.toLocaleString('pt-BR'), nota(`saldo de ${saldo > 0 ? '+' : ''}${saldo.toLocaleString('pt-BR')} (novas menos canceladas)`), { campo: 'safra', valores: mesesPer })}
+        ${tile(`Canceladas ${perTxt}`, cancPer.toLocaleString('pt-BR'), nota(esc(churnTxt)), { campo: 'terminou', valores: mesesPer })}
+        ${tile('Pausadas', (r.porStatus.paused || 0).toLocaleString('pt-BR'), nota(`${pausaram} já ${pausaram === 1 ? 'pausou' : 'pausaram'} alguma vez`), { campo: 'status', valores: ['paused'] })}
+        ${tile('Em atraso', (r.porStatus.overdue || 0).toLocaleString('pt-BR'), nota(`${fal.length} ${fal.length === 1 ? 'falha' : 'falhas'} de cobrança em 90 dias`), { campo: 'situacao', valores: ['atraso'] })}
+        ${tile('Pediram cancelamento', r.pediram.toLocaleString('pt-BR'), nota('ainda vivas, com pedido aberto'), { campo: 'situacao', valores: ['pediu'] })}
       </div>
       ${cartao('Situação de todas as assinaturas', `${segmentada(partes, { formato: v => qtdTxt(v) })}
         <ul class="ge-lista-canais ge-lista-clique ge-lista-st">${A.ORDEM_STATUS.filter(s => r.porStatus[s]).map(s => clique('status', s, `<i class="g-chave g-s-st-${s}"></i><span>${esc(A.nomeStatus(s))}</span><b>${r.porStatus[s].toLocaleString('pt-BR')}</b>`)).join('')}</ul>`,
         { sub: `${qtdTxt(r.total)} na Betalabs. Toque num status para filtrar a lista.` })}
       <div class="ge-grade ge-2-1">
-        ${cartao('Novas e canceladas, mês a mês', `<div class="ge-g" data-g="movimento"></div>${legenda([{ id: 'clube', nome: 'Novas' }, { id: 'st-inactive', nome: 'Canceladas' }])}`, { sub: 'Últimos 12 meses. Cancelada conta no mês em que terminou.' })}
+        ${cartao('Novas e canceladas, mês a mês', `<div class="ge-g" data-g="movimento"></div>${legenda([{ id: 'clube', nome: 'Novas' }, { id: 'st-inactive', nome: 'Canceladas' }])}`, { sub: 'Últimos 12 meses. Cancelada conta no mês em que terminou. Toque num mês para ver as novas e as canceladas dele.' })}
         ${cartao('Tempo de vida', `<div class="ge-mini ge-mini-2"><div><strong>${esc(mesesTxt(r.vidaEncerradas))}</strong><span>média de quem já cancelou</span></div><div><strong>${esc(mesesTxt(r.vidaVivas))}</strong><span>média de quem está com a assinatura</span></div></div>
+          <p class="ge-nota"><button type="button" class="ge-link" data-atalho="status" data-valores="inactive,finalized">Ver quem cancelou →</button> · <button type="button" class="ge-link" data-situacao="viva">Ver quem está →</button></p>
           <p class="ge-nota">Churn médio dos últimos 3 meses: <b>${esc(pctTxt(media(pm.slice(-3).map(x => x.churn))))}</b> ao mês.</p>`, { sub: 'Do começo até o fim (ou até hoje).' })}
       </div>
       <div class="ge-grade ge-2-1">
-        ${cartao('Assinaturas vivas no fim de cada mês', `<div class="ge-g" data-g="vivas"></div>`, { sub: 'Ativas, pausadas e em atraso. O mês atual conta até hoje.' })}
-        ${cartao('Recebido do Clube', `<div class="ge-g" data-g="recebido"></div>`, { sub: 'Vendas pagas do Clube por mês (Pagar.me com a Betalabs, sem contar duas vezes).' })}
+        ${cartao('Assinaturas vivas no fim de cada mês', `<div class="ge-g" data-g="vivas"></div>`, { sub: 'Ativas, pausadas e em atraso. O mês atual conta até hoje. Toque num mês para ver quem estava com a assinatura no fim dele.' })}
+        ${cartao('Recebido do Clube', `<div class="ge-g" data-g="recebido"></div>`, { sub: 'Vendas pagas do Clube por mês (Pagar.me com a Betalabs, sem contar duas vezes). Toque num mês para ver as vendas.' })}
       </div>
       <div class="ge-grade ge-3">
-        ${cartao('Por plano', plano.length ? `<ul class="ge-lista-canais ge-lista-clique">${plano.map(x => clique('plano', x.nome, `<span>${esc(x.nome)}</span><small>${x.qtd} viva${x.qtd === 1 ? '' : 's'}</small><b>${esc(realInteiro(x.valor))}</b>`)).join('')}</ul>` : '<p class="ge-vazio">Sem assinaturas vivas.</p>', { sub: 'Vivas e receita por mês. Toque para filtrar.' })}
-        ${cartao('Por forma de pagamento', pag.length ? `<ul class="ge-lista-canais ge-lista-clique">${pag.map(x => clique('pagamento', x.nome, `<span>${esc(x.nome)}</span><small>${x.qtd} viva${x.qtd === 1 ? '' : 's'}</small><b>${esc(realInteiro(x.valor))}</b>`)).join('')}</ul>` : '<p class="ge-vazio">Sem assinaturas vivas.</p>', { sub: 'Toque para filtrar.' })}
-        ${cartao('Por origem', orig.length ? `<ul class="ge-lista-canais ge-lista-clique">${orig.map(x => clique('canal', x.nome, `<span>${esc(x.nome)}</span><small>${x.qtd} viva${x.qtd === 1 ? '' : 's'}</small><b>${esc(realInteiro(x.valor))}</b>`)).join('')}</ul>` : '<p class="ge-vazio">Sem assinaturas vivas.</p>', { sub: 'Onde a assinatura foi feita. Toque para filtrar.' })}
+        ${cartao('Por plano', plano.length ? `<ul class="ge-lista-canais ge-lista-clique">${plano.map(x => cliqueViva('plano', x.nome, `<span>${esc(x.nome)}</span><small>${x.qtd} viva${x.qtd === 1 ? '' : 's'}</small><b>${esc(realInteiro(x.valor))}</b>`)).join('')}</ul>` : '<p class="ge-vazio">Sem assinaturas vivas.</p>', { sub: 'Vivas e receita por mês. Toque para ver essas assinaturas.' })}
+        ${cartao('Por forma de pagamento', pag.length ? `<ul class="ge-lista-canais ge-lista-clique">${pag.map(x => cliqueViva('pagamento', x.nome, `<span>${esc(x.nome)}</span><small>${x.qtd} viva${x.qtd === 1 ? '' : 's'}</small><b>${esc(realInteiro(x.valor))}</b>`)).join('')}</ul>` : '<p class="ge-vazio">Sem assinaturas vivas.</p>', { sub: 'Vivas e receita por mês. Toque para ver essas assinaturas.' })}
+        ${cartao('Por origem', orig.length ? `<ul class="ge-lista-canais ge-lista-clique">${orig.map(x => cliqueViva('canal', x.nome, `<span>${esc(x.nome)}</span><small>${x.qtd} viva${x.qtd === 1 ? '' : 's'}</small><b>${esc(realInteiro(x.valor))}</b>`)).join('')}</ul>` : '<p class="ge-vazio">Sem assinaturas vivas.</p>', { sub: 'Onde a assinatura foi feita (vivas). Toque para ver essas assinaturas.' })}
       </div>
       <div class="ge-grade ge-2">
         ${cartao('Próximas cobranças', mini(prox.slice(0, 12).map(p => linhaSub(p.a, `<td class="num">${esc(U.dataBR(p.data))}${p.estimada ? '<small class="ge-sub">pelo dia do plano</small>' : ''}</td><td class="num">${p.valor != null ? esc(realInteiro(p.valor)) : '–'}</td>`)), 'Nenhuma cobrança nos próximos 30 dias.'),
@@ -193,7 +240,10 @@ export function criarAssinaturas(ctx) {
     const h = hoje();
     const cliId = a.cliente?.id != null ? `bl:${a.cliente.id}` : '';
     const temCliente = cliId && B.D.porId?.has(cliId);
-    const linhas = (cab, ls, vazio) => (ls.length ? `<div class="ge-tabela-caixa"><table class="ge-tabela"><thead><tr>${cab.map((c, i) => `<th${i ? ' class="num"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${ls.join('')}</tbody></table></div>` : `<p class="ge-vazio">${esc(vazio)}</p>`);
+    const linhas = (cab, ls, vazio, classe = '') => (ls.length ? `<div class="ge-tabela-caixa"><table class="ge-tabela${classe ? ` ${classe}` : ''}"><thead><tr>${cab.map((c, i) => `<th${i ? ' class="num"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${ls.join('')}</tbody></table></div>` : `<p class="ge-vazio">${esc(vazio)}</p>`);
+    // cada pedido do ciclo leva à venda que ele gerou (quando virou venda paga no painel)
+    const pedidosLig = a.pedidos.slice().reverse().map(p => ({ p, venda: p.id != null ? B.vendaDoPedido.get(String(p.id)) || '' : '' }));
+    const comVenda = Boolean(ctx.abrirVenda) && pedidosLig.some(x => x.venda);
     const dl = pares => `<dl class="ge-ficha">${pares.filter(([, v]) => v != null && v !== '').map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
     const corpo = `
       ${voltar ? '<button type="button" class="ge-link ge-voltar" data-voltar>← Voltar</button>' : ''}
@@ -220,13 +270,19 @@ export function criarAssinaturas(ctx) {
       <h3 class="ge-lado-h">Cobranças</h3>
       ${linhas(['Vencimento', 'Pago em', 'Valor'], (a.cobrancas || []).slice().sort((x, y) => String(y.vencimento).localeCompare(String(x.vencimento))).map(c => `<tr><td>${esc(U.dataBR(c.vencimento))}${!c.pago && c.vencimento < h ? ' <span class="ge-st ge-st-overdue">vencida</span>' : ''}</td><td class="num">${c.pago ? esc(U.dataBR(c.pagoEm) || 'pago') : 'em aberto'}</td><td class="num">${c.valor != null ? esc(real(c.valor)) : '–'}</td></tr>`), 'A Betalabs não trouxe cobranças desta assinatura.')}
       <h3 class="ge-lado-h">Pedidos dos ciclos</h3>
-      ${linhas(['Data', 'Situação', 'Valor'], a.pedidos.slice().reverse().map(p => `<tr><td>${esc(U.dataBR(p.data))}</td><td class="num">${esc(p.status || '')}</td><td class="num">${esc(real(p.total))}</td></tr>`), 'Nenhum pedido desta assinatura nos meses lidos.')}
+      ${linhas(['Data', 'Situação', 'Valor'], pedidosLig.map(({ p, venda }) => `<tr${venda ? ` data-venda="${esc(venda)}" tabindex="0" title="Ver a venda"` : ''}><td>${esc(U.dataBR(p.data))}${venda ? '' : '<small class="ge-sub">sem venda paga</small>'}</td><td class="num">${esc(p.status || '')}</td><td class="num">${esc(real(p.total))}</td></tr>`), 'Nenhum pedido desta assinatura nos meses lidos.', comVenda ? 'ge-tabela-clique' : '')}
+      ${comVenda ? '<p class="ge-nota">Toque num pedido para ver a venda dele.</p>' : ''}
       ${(a.pausas || []).length ? `<h3 class="ge-lado-h">Pausas</h3>${linhas(['Quando', 'Ciclos', 'Motivo'], a.pausas.map(p => `<tr><td>${esc(U.dataBR(p.inicio))}</td><td class="num">${p.ciclos ?? ''}</td><td class="num">${esc(p.motivo || '')}</td></tr>`), '')}` : ''}
       ${(a.historico || []).length ? `<h3 class="ge-lado-h">Mudanças de status</h3>${linhas(['Data', 'Status'], a.historico.slice().reverse().map(x => `<tr><td>${esc(U.dataBR(x.data))}</td><td class="num">${esc(A.STATUS[x.status] || x.nome || x.status || '')}</td></tr>`), '')}` : ''}
       ${temCliente && ctx.abrirCliente ? '<div class="vd-botoes"><button type="button" class="btn" data-ver-cliente>Ver cliente</button></div>' : ''}
       <p class="ge-nota">Só leitura: para mudar a assinatura, use a Betalabs.</p>`;
     const el = U.abrirLado(a.cliente?.nome || `Assinatura ${a.id}`, corpo, { subtitulo: `${A.nomeStatus(a.status)} · ${a.nomePlano}`, largo: true, aoFechar: () => { S.sel = ''; } });
     el.querySelector('[data-voltar]')?.addEventListener('click', () => voltar());
+    if (comVenda) el.querySelectorAll('tr[data-venda]').forEach(tr => {
+      const ir = () => ctx.abrirVenda(tr.dataset.venda, { voltar: () => abrir(a.id, { voltar }) });
+      tr.addEventListener('click', ir);
+      tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ir(); } });
+    });
     el.querySelector('[data-ver-cliente]')?.addEventListener('click', () => ctx.abrirCliente(cliId, { voltar: () => abrir(a.id, { voltar }) }));
   }
 
@@ -238,7 +294,7 @@ export function criarAssinaturas(ctx) {
     const est = ctx.estadoDados();
     if (est.erro) { area.innerHTML = pagina(U.estado('erro', 'Não foi possível carregar as assinaturas agora. Verifique a internet; os dados voltam sozinhos.')); return; }
     if (est.carregando || !ctx.dados()) { if (!area.querySelector('.ge-pagina')) area.innerHTML = pagina(U.estado('carregando', 'Lendo as assinaturas.')); return; }
-    const lista = base().lista;
+    const B = base(), lista = B.lista;
     if (!S.F) S.F = U.filtroVazio(def(lista));
     const rolagem = window.scrollY;
     area.innerHTML = pagina(html());
@@ -252,10 +308,34 @@ export function criarAssinaturas(ctx) {
       aoFiltrar: (campo, valor) => { U.alternar(S.F, campo, valor); S.lim = 100; de(); },
       aoAbrir: id => abrir(id), aoMais: () => { S.lim += 200; de(); },
     });
-    const filtrarERolar = (campo, valor) => { if (!(S.F[campo] || []).includes(valor)) U.alternar(S.F, campo, valor); S.lim = 100; de(); irLista(); };
-    area.querySelectorAll('.ge-li-filtro[data-filtro]').forEach(b => b.addEventListener('click', () => { U.alternar(S.F, b.dataset.filtro, b.dataset.valor); S.lim = 100; de(); }));
-    area.querySelectorAll('[data-situacao]').forEach(b => b.addEventListener('click', () => filtrarERolar('situacao', b.dataset.situacao)));
-    area.querySelectorAll('[data-filtro-safra]').forEach(b => b.addEventListener('click', () => { S.F.safra = [b.dataset.filtroSafra]; S.lim = 100; de(); irLista(); }));
+    // atalho: um número, link ou coluna mostra na lista as assinaturas que o geraram. Troca só os filtros de atalho
+    // (status, situação, meses); busca, plano, pagamento, origem, motivo e valor ficam como estão.
+    const atalho = (campo, valores) => { for (const c of CAMPOS_ATALHO) S.F[c] = []; S.F[campo] = valores.filter(Boolean); S.lim = 100; de(); irLista(); };
+    area.querySelectorAll('[data-periodo]').forEach(b => b.addEventListener('click', () => {
+      const ms = B.meses, antes = (PERIODOS.find(p => p.id === S.periodo) || PERIODOS[0]).meses(ms);
+      S.periodo = b.dataset.periodo;
+      const agora = (PERIODOS.find(p => p.id === S.periodo) || PERIODOS[0]).meses(ms);
+      // se a lista mostra as novas ou as canceladas do período, ela acompanha o novo período
+      for (const c of ['safra', 'terminou']) if (iguais(S.F[c], antes)) S.F[c] = agora;
+      de({ foco: `[data-periodo="${S.periodo}"]` });
+    }));
+    area.querySelectorAll('.ge-li-filtro[data-filtro]').forEach(b => b.addEventListener('click', () => {
+      U.alternar(S.F, b.dataset.filtro, b.dataset.valor); S.lim = 100; de();
+      if ((S.F[b.dataset.filtro] || []).includes(b.dataset.valor)) irLista();
+    }));
+    area.querySelectorAll('.ge-li-filtro[data-filtro-viva]').forEach(b => b.addEventListener('click', () => {
+      const campo = b.dataset.filtroViva, v = b.dataset.valor;
+      if (iguais(S.F[campo], [v])) { S.F[campo] = []; S.lim = 100; de(); return; }
+      S.F[campo] = [v]; atalho('situacao', ['viva']);
+    }));
+    area.querySelectorAll('[data-situacao]').forEach(b => b.addEventListener('click', () => atalho('situacao', b.dataset.situacao.split(','))));
+    area.querySelectorAll('[data-atalho]').forEach(b => b.addEventListener('click', () => atalho(b.dataset.atalho, b.dataset.valores.split(','))));
+    area.querySelectorAll('[data-filtro-safra]').forEach(b => b.addEventListener('click', () => atalho('safra', [b.dataset.filtroSafra])));
+    const graf = g => area.querySelector(`[data-g="${g}"]`);
+    cliqueColunas(graf('movimento'), i => { const m = B.meses[i]; if (m) atalho('mov', [`n:${m}`, `c:${m}`]); });
+    cliqueColunas(graf('vivas'), i => { const m = B.meses[i]; if (m) atalho('vivaem', [m]); });
+    // recebido do Clube: abre Vendas no canal Clube daquele mês
+    if (ctx.abrirVendas) cliqueColunas(graf('recebido'), i => { const m = B.meses[i]; if (!m) return; const [y, mm] = m.split('-').map(Number); const fim = new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10); ctx.abrirVendas({ canal: 'clube', de: `${m}-01`, ate: fim }); });
     area.querySelectorAll('tr[data-sub]').forEach(tr => {
       tr.addEventListener('click', () => abrir(tr.dataset.sub));
       tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(tr.dataset.sub); } });

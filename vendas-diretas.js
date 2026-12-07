@@ -1,6 +1,7 @@
-// Venda direta: lançamento rápido, no celular, de uma venda feita fora da loja e do Mercado Livre
-// (Pix, Itaú, dinheiro). Grava na coleção vendasDiretas da equipe (equipes/{chave}/vendasDiretas). Também mostra os pedidos
-// da Produção marcados como Pago, que entram como venda direta sem lançar de novo.
+// Venda direta: as vendas feitas fora da loja e do Mercado Livre (Pix, Itaú, dinheiro), mês a mês. Ficam na coleção
+// vendasDiretas da equipe (equipes/{chave}/vendasDiretas). Também mostra os pedidos da Produção marcados como Pago,
+// que entram como venda direta sem lançar de novo. Lançar e editar usam a tela única de lançamento do fluxo de caixa
+// (fluxo.js): a venda e a entrada no fluxo são gravadas juntas, contadas uma vez.
 // Valor: quem lança digita. O app nunca sugere nem muda preço. Nada é separado por sócio: só a conta onde o dinheiro caiu.
 // Só aparece para quem vê a Gestão (financeiro: true no perfil).
 
@@ -10,19 +11,11 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const real = v => brl.format(Number(v) || 0);
-const novoId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const dataCurta = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 export const COLECAO = 'vendasDiretas';
 
-function lerNumero(txt) {
-  let s = String(txt ?? '').replace(/[^\d,.-]/g, '');
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-  const n = parseFloat(s);
-  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
-}
 // Campo do formulário pelo nome (funciona também com grupos de opções)
 const cp = (form, nome) => form.elements.namedItem(nome);
-const paraCampo = n => (n ? String(n).replace('.', ',') : '');
 
 // Última escolha fica no aparelho, para o próximo lançamento sair com um toque
 const LS = 'cp_venda_direta_ultima';
@@ -35,10 +28,9 @@ const opcoes = (nome, lista, marcado, extra = '') => lista.map(o => {
 }).join('');
 
 export function criarVendaDireta(ctx) {
-  // ctx: { store, pode, toast, quem, empresas: () => [...], abrirPedido: id => void }
-  const S = { lanc: undefined, pedidos: [], mes: hojeISO().slice(0, 7), editando: null, erro: null };
+  // ctx: { store, pode, toast, quem, empresas: () => [...], abrirRecebimento: id => void, lancarVenda: () => void, editarVenda: id => void }
+  const S = { lanc: undefined, pedidos: [], mes: hojeISO().slice(0, 7), erro: null };
   const area = $('#areaDireta');
-  const empresas = () => (ctx.empresas() || []).filter(Boolean);
   const visivel = () => area && !area.hidden;
 
   function conectar() {
@@ -52,59 +44,14 @@ export function criarVendaDireta(ctx) {
     ];
   }
 
-  // ---------- formulário ----------
-  function htmlForm() {
-    const l = S.editando ? (S.lanc || []).find(x => x.id === S.editando) : null;
-    const u = lembrar();
-    const emp = empresas();
-    const empresa = l?.empresa || (emp.includes(u.empresa) ? u.empresa : emp[0] || '');
+  // ---------- lançar: a tela única de lançamento (a mesma do fluxo de caixa) ----------
+  // Lançar ou editar uma venda abre o formulário do fluxo: grava a venda aqui e a entrada no fluxo de uma vez.
+  function htmlLancar() {
     return `
-      <form class="vd-form ge-cartao" id="formVendaDireta" novalidate>
-        <header><div><h3>${l ? 'Editar venda' : 'Lançar venda'}</h3><p>Venda feita fora da loja e do Mercado Livre.</p></div></header>
-        ${emp.length > 1 ? `<fieldset><legend>Empresa</legend><div class="segmentado">${opcoes('empresa', emp, empresa)}</div></fieldset>` : `<input type="hidden" name="empresa" value="${esc(empresa)}">`}
-        <label>Cliente<input name="cliente" list="vdClientes" autocomplete="off" placeholder="Nome do cliente ou empresa" value="${esc(l?.cliente || '')}"></label>
-        <datalist id="vdClientes">${[...new Set((ctx.nomesClientes?.() || []).filter(Boolean))].slice(0, 3000).map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist>
-        <label>O que vendeu<input name="descricao" autocomplete="off" placeholder="Ex.: 2 cafés 250 g, 50 drips" value="${esc(l?.descricao || '')}"></label>
-        <div class="grid2">
-          <label>Valor (R$)<input name="valor" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(paraCampo(l?.valor))}"></label>
-          <label>Data<input type="date" name="data" value="${esc(l?.data || hojeISO())}"></label>
-        </div>
-        <fieldset><legend>Onde o dinheiro caiu</legend><div class="segmentado quebra">${opcoes('conta', CONTAS, l?.conta || u.conta || 'sicredi')}</div></fieldset>
-        <label>Observação<input name="obs" autocomplete="off" placeholder="Opcional" value="${esc(l?.obs || '')}"></label>
-        <p class="erro" id="vdErro" role="alert"></p>
-        <div class="vd-botoes">
-          ${l ? '<button type="button" class="btn btn-perigo" data-vd="excluir">Excluir</button><span class="espaco"></span><button type="button" class="btn" data-vd="cancelar">Cancelar</button>' : ''}
-          <button type="submit" class="btn btn-primary">${l ? 'Salvar' : 'Lançar venda'}</button>
-        </div>
-      </form>`;
-  }
-
-  async function salvarForm(form) {
-    const erro = $('#vdErro', area);
-    const cliente = cp(form, 'cliente').value.trim();
-    const descricao = cp(form, 'descricao').value.trim();
-    const valor = lerNumero(cp(form, 'valor').value);
-    const data = cp(form, 'data').value;
-    if (!cliente) { erro.textContent = 'Preencha o nome do cliente.'; cp(form, 'cliente').focus(); return; }
-    if (!(valor > 0)) { erro.textContent = 'Preencha o valor da venda.'; cp(form, 'valor').focus(); return; }
-    if (!data) { erro.textContent = 'Preencha a data.'; cp(form, 'data').focus(); return; }
-    const antes = S.editando ? (S.lanc || []).find(x => x.id === S.editando) : null;
-    const d = {
-      id: antes?.id || novoId(),
-      data, cliente, descricao, valor,
-      empresa: cp(form, 'empresa')?.value || '',
-      conta: cp(form, 'conta').value,
-      obs: cp(form, 'obs').value.trim(),
-      criadoEm: antes?.criadoEm || new Date().toISOString(),
-      criadoPor: antes?.criadoPor || ctx.quem(),
-    };
-    guardar({ empresa: d.empresa, conta: d.conta });
-    try { await ctx.store().salvarDoc(COLECAO, d); }
-    catch { erro.textContent = 'Não consegui gravar. Confira a internet e tente de novo.'; return; }
-    S.editando = null;
-    S.mes = data.slice(0, 7);
-    render();
-    ctx.toast(antes ? 'Venda salva' : `Venda de ${real(valor)} lançada`, antes ? null : { texto: 'Desfazer', fn: () => ctx.store().excluirDoc(COLECAO, d.id) });
+      <section class="ge-cartao vd-lancar">
+        <header><div><h3>Lançar venda</h3><p>Venda feita fora da loja e do Mercado Livre: Pix, Itaú ou dinheiro. Entra em Vendas e no Fluxo de caixa de uma vez, contada uma vez só.</p></div></header>
+        <button type="button" class="btn btn-primary" data-vd="lancar">+ Lançar venda</button>
+      </section>`;
   }
 
   // ---------- lista do mês ----------
@@ -141,27 +88,17 @@ export function criarVendaDireta(ctx) {
   function render() {
     if (!area) return;
     const ativo = document.activeElement && area.contains(document.activeElement) ? document.activeElement.name : null;
-    area.innerHTML = `<div class="ge-pagina"><div class="ge-grade ge-2-1 vd-grade">${htmlForm()}${htmlLista()}</div></div>`;
+    area.innerHTML = `<div class="ge-pagina"><div class="ge-grade ge-2-1 vd-grade">${htmlLista()}${htmlLancar()}</div></div>`;
     if (ativo) area.querySelector(`[name="${ativo}"]`)?.focus();
   }
 
   // ---------- eventos ----------
-  area?.addEventListener('submit', e => { if (e.target.id === 'formVendaDireta') { e.preventDefault(); salvarForm(e.target); } });
-  area?.addEventListener('click', async e => {
+  area?.addEventListener('click', e => {
     const mes = e.target.closest('[data-vd-mes]');
     if (mes && mes.dataset.vdMes) { S.mes = mes.dataset.vdMes; render(); return; }
-    const acao = e.target.closest('[data-vd]')?.dataset.vd;
-    if (acao === 'cancelar') { S.editando = null; render(); return; }
-    if (acao === 'excluir') {
-      const l = (S.lanc || []).find(x => x.id === S.editando); if (!l) return;
-      if (!confirm(`Excluir a venda de ${real(l.valor)} para ${l.cliente}?`)) return;
-      await ctx.store().excluirDoc(COLECAO, l.id);
-      S.editando = null; render();
-      ctx.toast('Venda excluída', { texto: 'Desfazer', fn: () => ctx.store().salvarDoc(COLECAO, l) });
-      return;
-    }
+    if (e.target.closest('[data-vd="lancar"]')) { ctx.lancarVenda?.(); return; }
     const abrir = e.target.closest('[data-vd-abrir]')?.dataset.vdAbrir;
-    if (abrir?.startsWith('vd-')) { S.editando = abrir.slice(3); render(); area.querySelector('#formVendaDireta')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }
+    if (abrir?.startsWith('vd-')) ctx.editarVenda?.(abrir.slice(3));
     else if (abrir?.startsWith('pd-')) ctx.abrirRecebimento(abrir.slice(3));
   });
 

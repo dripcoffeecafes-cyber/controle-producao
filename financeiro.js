@@ -3,7 +3,7 @@
 // no Pagar.me e no Mercado Pago. O app só lê o documento financeiro/recebiveis.
 // Só aparece para quem tem financeiro: true em membros/{uid} (o administrador liga em Ajustes > Equipe).
 
-import { colunas, legenda, ligarDicas } from './graficos.js';
+import { colunas, legenda, ligarDicas, cliqueColunas } from './graficos.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -100,29 +100,41 @@ export function criarFinanceiro(ctx) {
       return '';
     }).filter(Boolean);
     const cor = { pagarme: 'clube', mercadopago: 'ml' };
-    const linhas = t.dias.map(x => `<tr><td>${esc(diaLegivel(x.data))}</td>${nomes.map(n => `<td class="num">${x[n] ? esc(real(x[n])) : '<span class="ge-fraco">–</span>'}</td>`).join('')}<td class="num"><b>${esc(real(x.total))}</b></td></tr>`);
+    const linhas = t.dias.map(x => `<tr data-dia="${esc(x.data)}"><td>${esc(diaLegivel(x.data))}</td>${nomes.map(n => `<td class="num">${x[n] ? esc(real(x[n])) : '<span class="ge-fraco">–</span>'}</td>`).join('')}<td class="num"><b>${esc(real(x.total))}</b></td></tr>`);
 
     area.innerHTML = `<div class="ge-pagina">
       ${avisos.length ? `<p class="fin-aviso">${avisos.map(esc).join(' ')}</p>` : ''}
       <div class="ge-grade ge-topo">
-        <div class="ge-hero"><span>A receber nos próximos 30 dias</span><strong>${esc(real(t.trinta))}</strong><small class="ge-delta">líquido, já sem as taxas</small></div>
-        <div class="ge-tile"><span>Próximos 7 dias</span><strong>${esc(realCurto(t.sete))}</strong></div>
-        <div class="ge-tile"><span>Até 60 dias</span><strong>${esc(realCurto(t.tudo))}</strong></div>
-        <div class="ge-tile"><span>Disponível para sacar</span><strong>${temSaldo ? esc(realCurto(saldo)) : '–'}</strong><small class="ge-delta neutro">${temSaldo ? 'saldo do Pagar.me' : 'a fonte não informa'}</small></div>
+        <button type="button" class="ge-hero ge-clicavel" data-marcar="30" title="Ver os dias dos próximos 30 dias"><span>A receber nos próximos 30 dias</span><strong>${esc(real(t.trinta))}</strong><small class="ge-delta">líquido, já sem as taxas</small></button>
+        <button type="button" class="ge-tile ge-clicavel" data-marcar="7" title="Ver os dias dos próximos 7 dias"><span>Próximos 7 dias</span><strong>${esc(realCurto(t.sete))}</strong></button>
+        <button type="button" class="ge-tile ge-clicavel" data-marcar="60" title="Ver todos os dias"><span>Até 60 dias</span><strong>${esc(realCurto(t.tudo))}</strong></button>
+        <button type="button" class="ge-tile ge-clicavel" data-ir-fonte title="Ver por fonte"><span>Disponível para sacar</span><strong>${temSaldo ? esc(realCurto(saldo)) : '–'}</strong><small class="ge-delta neutro">${temSaldo ? 'saldo do Pagar.me' : 'a fonte não informa'}</small></button>
       </div>
-      ${t.dias.length ? `<section class="ge-cartao"><header><div><h3>Quando o dinheiro cai</h3><p>Por dia, nos próximos 60 dias</p></div></header><div class="ge-g fin-g"></div>${legenda(nomes.map(n => ({ id: cor[n], nome: FONTES[n] })))}</section>` : ''}
+      ${t.dias.length ? `<section class="ge-cartao"><header><div><h3>Quando o dinheiro cai</h3><p>Por dia, nos próximos 60 dias. Toque num dia para achá-lo na tabela.</p></div></header><div class="ge-g fin-g"></div>${legenda(nomes.map(n => ({ id: cor[n], nome: FONTES[n] })))}</section>` : ''}
       <div class="ge-grade ge-2-1">
-        <section class="ge-cartao"><header><div><h3>Dia a dia</h3><p>Pela data em que cai na conta</p></div></header>
-          ${t.dias.length ? `<div class="ge-tabela-caixa"><table class="ge-tabela"><thead><tr><th>Dia</th>${nomes.map(n => `<th class="num">${esc(FONTES[n])}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${linhas.join('')}</tbody></table></div>` : '<p class="ge-vazio">Nada a receber nos próximos 60 dias.</p>'}
+        <section class="ge-cartao" id="finDias"><header><div><h3>Dia a dia</h3><p>Pela data em que cai na conta</p></div></header>
+          ${t.dias.length ? `<div class="ge-tabela-caixa"><table class="ge-tabela fin-dias"><thead><tr><th>Dia</th>${nomes.map(n => `<th class="num">${esc(FONTES[n])}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${linhas.join('')}</tbody></table></div>` : '<p class="ge-vazio">Nada a receber nos próximos 60 dias.</p>'}
         </section>
-        <section class="ge-cartao"><header><div><h3>Por fonte</h3><p>A receber em até 60 dias</p></div></header>
+        <section class="ge-cartao" id="finFontes"><header><div><h3>Por fonte</h3><p>A receber em até 60 dias</p></div></header>
           <ul class="ge-lista-canais">${nomes.map(n => `<li><i class="g-chave g-s-${cor[n]}"></i><span>${esc(FONTES[n])}</span><b>${d.fontes[n].aReceber != null ? esc(real(d.fontes[n].aReceber)) : '–'}</b></li>`).join('')}</ul>
         </section>
       </div>
       <p class="ge-rodape">Atualizado ${esc(haQuanto(d.atualizadoEm))}. Só leitura: o app não mexe em nada nas contas.</p>
     </div>`;
     const g = area.querySelector('.fin-g');
-    if (g) { ligarDicas(); desenhar(g, t.dias); obs?.observe(g); }
+    if (g) { ligarDicas(); desenhar(g, t.dias); obs?.observe(g); cliqueColunas(g, i => { const x = t.dias[i]; if (x) marcar(d => d === x.data); }); }
+    area.querySelectorAll('[data-marcar]').forEach(b => b.addEventListener('click', () => { const n = Number(b.dataset.marcar), ate = somarDias(hojeISO(), n - 1); marcar(d => d <= ate); }));
+    area.querySelector('[data-ir-fonte]')?.addEventListener('click', () => area.querySelector('#finFontes')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+
+  // marca na tabela "Dia a dia" os dias que formam o número tocado e rola até o primeiro
+  function marcar(teste) {
+    const trs = [...area.querySelectorAll('#finDias tr[data-dia]')];
+    let primeiro = null;
+    for (const tr of trs) {
+      if (teste(tr.dataset.dia)) { tr.setAttribute('aria-selected', 'true'); primeiro ||= tr; } else tr.removeAttribute('aria-selected');
+    }
+    (primeiro || area.querySelector('#finDias'))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   function desenhar(el, dias = totais(F.dados).dias) {

@@ -62,7 +62,7 @@ export function colunas({ largura = 640, altura = 240, categorias, series, desta
       partes += ultimo ? `<path class="g-s-${se.id}" d="${barra(x, y1, bw, h)}"/>` : `<rect class="g-s-${se.id}" x="${x}" y="${y1 + 2}" width="${bw}" height="${h}"/>`;
       linhas.push([se.nome, formato(v), se.id]);
     });
-    s += `<g class="g-col${i === destaque ? ' g-destaque' : ''}${destaque >= 0 && i !== destaque ? ' g-apagada' : ''}" tabindex="0" data-tip="${tip(linhas)}">
+    s += `<g class="g-col${i === destaque ? ' g-destaque' : ''}${destaque >= 0 && i !== destaque ? ' g-apagada' : ''}" tabindex="0" data-i="${i}" data-tip="${tip(linhas)}">
       <rect class="g-alvo" x="${esq + banda * i}" y="${topo}" width="${banda}" height="${ph + base}"/>${partes}</g>`;
     if (rotuloTopo && i === destaque && totais[i] > 0) s += `<text class="g-valor" x="${cx}" y="${y(totais[i]) - 7}" text-anchor="middle">${esc(formato(totais[i]))}</text>`;
     if (i % pular === 0 || i === categorias.length - 1) s += `<text class="g-eixo${i === destaque ? ' g-eixo-forte' : ''}" x="${cx}" y="${H - 8}" text-anchor="middle">${esc(c.rotulo)}</text>`;
@@ -85,7 +85,7 @@ function colunasLado({ W, H, esq, dir, topo, base, pw, ph, max, passos, banda, c
       linhas.push([se.nome, formato(v), se.id]);
       if (v > 0) partes += `<path class="g-s-${se.id}" d="${barra(x0 + k * (bw + 2), y(v), bw, y(0) - y(v), 3)}"/>`;
     });
-    s += `<g class="g-col" tabindex="0" data-tip="${tip(linhas)}"><rect class="g-alvo" x="${esq + banda * i}" y="${topo}" width="${banda}" height="${ph + base}"/>${partes}</g>`;
+    s += `<g class="g-col" tabindex="0" data-i="${i}" data-tip="${tip(linhas)}"><rect class="g-alvo" x="${esq + banda * i}" y="${topo}" width="${banda}" height="${ph + base}"/>${partes}</g>`;
     if (i % pular === 0 || i === categorias.length - 1) s += `<text class="g-eixo" x="${cx}" y="${H - 8}" text-anchor="middle">${esc(c.rotulo)}</text>`;
   });
   return s + '</svg>';
@@ -110,6 +110,16 @@ export function segmentada(partes, { formato = realInteiro } = {}) {
     const pct = p.valor / total;
     return `<div class="g-seg-parte g-s-${esc(p.id)}" style="flex:${pct}" tabindex="0" data-tip="${tip([[p.nome, formato(p.valor), p.id], ['Participação', `${Math.round(pct * 100)}%`]])}">${pct >= 0.1 ? `<span>${Math.round(pct * 100)}%</span>` : ''}</div>`;
   }).join('')}</div>`;
+}
+
+// Gráfico de colunas que leva ao que gerou o número: tocar (ou Enter) numa coluna chama fn(índice da coluna).
+// Ligar uma vez por elemento (o desenho pode ser refeito por dentro sem ligar de novo).
+export function cliqueColunas(el, fn) {
+  if (!el || el.dataset.clique) return;
+  el.dataset.clique = '1'; el.classList.add('g-clicavel');
+  const ir = e => { const g = e.target.closest?.('.g-col[data-i]'); if (g && el.contains(g)) fn(Number(g.dataset.i)); };
+  el.addEventListener('click', ir);
+  el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ir(e); } });
 }
 
 export function legenda(series) {
