@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Conectar o Mercado Livre · Blooming</title>
+  <link rel="icon" href="../icons/icon-192.png" type="image/png">
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f6f3ee; color: #1d1d1b; margin: 0; padding: 24px; }
+    main { max-width: 460px; margin: 0 auto; background: #fff; border-radius: 14px; padding: 24px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    h1 { font-size: 1.25rem; margin: 0 0 8px; }
+    p { line-height: 1.45; }
+    .muted { color: #666; font-size: .92rem; }
+    input { width: 100%; box-sizing: border-box; font-size: 1.1rem; padding: 12px; border: 1px solid #ccc; border-radius: 10px; }
+    button, a.btn { display: block; width: 100%; box-sizing: border-box; text-align: center; font-size: 1.05rem; padding: 14px; margin-top: 12px; border: 0; border-radius: 10px; background: #1d1d1b; color: #fff; text-decoration: none; cursor: pointer; }
+    a.btn.sec { background: #e9e4dc; color: #1d1d1b; }
+    .codigo { font-family: ui-monospace, monospace; background: #f1eee8; padding: 12px; border-radius: 10px; word-break: break-all; }
+    .erro { color: #b00020; }
+  </style>
+</head>
+<body>
+<main>
+  <section id="pedir" hidden>
+    <h1>Conectar o Mercado Livre</h1>
+    <p>Cole o <b>App ID</b> do aplicativo que você criou no Mercado Livre e toque em Autorizar.</p>
+    <input id="appId" inputmode="numeric" autocomplete="off" placeholder="App ID (só números)">
+    <p id="erroId" class="erro" hidden>O App ID tem só números.</p>
+    <button id="autorizar" type="button">Autorizar no Mercado Livre</button>
+  </section>
+  <section id="pronto" hidden>
+    <h1>Código pronto</h1>
+    <p>Ele vale só alguns minutos. Copie e cole no GitHub agora.</p>
+    <p class="codigo" id="codigo"></p>
+    <button id="copiar" type="button">Copiar código</button>
+    <a class="btn sec" href="https://github.com/dripcoffeecafes-cyber/gestao-coletor/actions/workflows/conectar-ml.yml" target="_blank" rel="noopener">Abrir o GitHub</a>
+    <p class="muted">No GitHub: Run workflow, cole o código no campo e toque no botão verde Run workflow.</p>
+  </section>
+  <section id="falhou" hidden>
+    <h1>O Mercado Livre não autorizou</h1>
+    <p class="muted" id="motivo"></p>
+    <a class="btn" href="./">Tentar de novo</a>
+  </section>
+</main>
+<script>
+  const REDIRECT = 'https://cafes.bloomingclub.com.br/ml/';
+  const q = new URLSearchParams(location.search);
+  const $ = id => document.getElementById(id);
+  const code = q.get('code');
+  if (code) {
+    $('pronto').hidden = false;
+    $('codigo').textContent = code;
+    $('copiar').onclick = async () => {
+      try { await navigator.clipboard.writeText(code); $('copiar').textContent = 'Copiado'; }
+      catch { const r = document.createRange(); r.selectNodeContents($('codigo')); getSelection().removeAllRanges(); getSelection().addRange(r); $('copiar').textContent = 'Selecionei: copie com Ctrl+C'; }
+    };
+  } else if (q.get('error')) {
+    $('falhou').hidden = false;
+    $('motivo').textContent = q.get('error_description') || q.get('error');
+  } else {
+    $('pedir').hidden = false;
+    $('autorizar').onclick = () => {
+      const id = $('appId').value.replace(/\s+/g, '');
+      if (!/^\d+$/.test(id)) { $('erroId').hidden = false; return; }
+      location.href = 'https://auth.mercadolivre.com.br/authorization?response_type=code&client_id=' + id + '&redirect_uri=' + encodeURIComponent(REDIRECT);
+    };
+  }
+</script>
+</body>
+</html>
