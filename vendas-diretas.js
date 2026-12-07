@@ -1,10 +1,10 @@
-// Venda direta: lançamento rápido, no celular, de uma venda feita por um sócio (Pix, Itaú, dinheiro).
-// Grava na coleção vendasSocios da equipe (equipes/{chave}/vendasSocios). Também mostra os pedidos
+// Venda direta: lançamento rápido, no celular, de uma venda feita fora da loja e do Mercado Livre
+// (Pix, Itaú, dinheiro). Grava na coleção vendasDiretas da equipe (equipes/{chave}/vendasDiretas). Também mostra os pedidos
 // da Produção marcados como Pago, que entram como venda direta sem lançar de novo.
-// Valor: quem digita é o sócio. O app nunca sugere nem muda preço.
+// Valor: quem lança digita. O app nunca sugere nem muda preço. Nada é separado por sócio: só a conta onde o dinheiro caiu.
 // Só aparece para quem vê a Gestão (financeiro: true no perfil).
 
-import { CONTAS, CONTA_LOJA, NOME_CONTA, SOCIOS, diretasDe, hojeISO, somarMeses, nomeMes } from './vendas-modelo.js';
+import { CONTAS, CONTA_LOJA, NOME_CONTA, diretasDe, hojeISO, somarMeses, nomeMes } from './vendas-modelo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -12,7 +12,7 @@ const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' 
 const real = v => brl.format(Number(v) || 0);
 const novoId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const dataCurta = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
-export const COLECAO = 'vendasSocios';
+export const COLECAO = 'vendasDiretas';
 
 function lerNumero(txt) {
   let s = String(txt ?? '').replace(/[^\d,.-]/g, '');
@@ -38,10 +38,6 @@ export function criarVendaDireta(ctx) {
   // ctx: { store, pode, toast, quem, empresas: () => [...], abrirPedido: id => void }
   const S = { lanc: undefined, pedidos: [], mes: hojeISO().slice(0, 7), editando: null, erro: null };
   const area = $('#areaDireta');
-  const socioPadrao = () => {
-    const nome = String(ctx.quem() || '').trim().split(/\s+/)[0].toLowerCase();
-    return SOCIOS.find(s => s.toLowerCase() === nome) || lembrar().socio || SOCIOS[0];
-  };
   const empresas = () => (ctx.empresas() || []).filter(Boolean);
   const visivel = () => area && !area.hidden;
 
@@ -64,7 +60,7 @@ export function criarVendaDireta(ctx) {
     const empresa = l?.empresa || (emp.includes(u.empresa) ? u.empresa : emp[0] || '');
     return `
       <form class="vd-form ge-cartao" id="formVendaDireta" novalidate>
-        <header><div><h3>${l ? 'Editar venda' : 'Lançar venda'}</h3><p>Venda feita por um sócio, fora da loja e do Mercado Livre.</p></div></header>
+        <header><div><h3>${l ? 'Editar venda' : 'Lançar venda'}</h3><p>Venda feita fora da loja e do Mercado Livre.</p></div></header>
         ${emp.length > 1 ? `<fieldset><legend>Empresa</legend><div class="segmentado">${opcoes('empresa', emp, empresa)}</div></fieldset>` : `<input type="hidden" name="empresa" value="${esc(empresa)}">`}
         <label>Cliente<input name="cliente" autocomplete="off" placeholder="Nome do cliente ou empresa" value="${esc(l?.cliente || '')}"></label>
         <label>O que vendeu<input name="descricao" autocomplete="off" placeholder="Ex.: 2 cafés 250 g, 50 drips" value="${esc(l?.descricao || '')}"></label>
@@ -73,7 +69,6 @@ export function criarVendaDireta(ctx) {
           <label>Data<input type="date" name="data" value="${esc(l?.data || hojeISO())}"></label>
         </div>
         <fieldset><legend>Onde o dinheiro caiu</legend><div class="segmentado quebra">${opcoes('conta', CONTAS, l?.conta || u.conta || 'sicredi')}</div></fieldset>
-        <fieldset><legend>Quem vendeu</legend><div class="segmentado">${opcoes('socio', SOCIOS, l?.socio || socioPadrao())}</div></fieldset>
         <label>Observação<input name="obs" autocomplete="off" placeholder="Opcional" value="${esc(l?.obs || '')}"></label>
         <p class="erro" id="vdErro" role="alert"></p>
         <div class="vd-botoes">
@@ -97,12 +92,12 @@ export function criarVendaDireta(ctx) {
       id: antes?.id || novoId(),
       data, cliente, descricao, valor,
       empresa: cp(form, 'empresa')?.value || '',
-      conta: cp(form, 'conta').value, socio: cp(form, 'socio').value,
+      conta: cp(form, 'conta').value,
       obs: cp(form, 'obs').value.trim(),
       criadoEm: antes?.criadoEm || new Date().toISOString(),
       criadoPor: antes?.criadoPor || ctx.quem(),
     };
-    guardar({ empresa: d.empresa, conta: d.conta, socio: d.socio });
+    guardar({ empresa: d.empresa, conta: d.conta });
     try { await ctx.store().salvarDoc(COLECAO, d); }
     catch { erro.textContent = 'Não consegui gravar. Confira a internet e tente de novo.'; return; }
     S.editando = null;
@@ -116,7 +111,6 @@ export function criarVendaDireta(ctx) {
     if (S.lanc === undefined) return '<p class="ge-vazio">Carregando as vendas...</p>';
     const todas = diretasDe(S.lanc, S.pedidos).filter(v => v.mes === S.mes).reverse();
     const total = todas.reduce((s, v) => s + v.valor, 0);
-    const porSocio = SOCIOS.map(s => [s, todas.filter(v => v.socio === s).reduce((t, v) => t + v.valor, 0)]);
     const porConta = CONTAS.map(c => [c.nome, todas.filter(v => v.conta === c.id).reduce((t, v) => t + v.valor, 0)]).filter(x => x[1] > 0);
     const meses = [S.mes === hojeISO().slice(0, 7) ? null : somarMeses(S.mes, 1), S.mes, somarMeses(S.mes, -1)];
     const nav = `
@@ -129,14 +123,13 @@ export function criarVendaDireta(ctx) {
       <li><button type="button" class="vd-item" data-vd-abrir="${esc(v.id)}">
         <span class="vd-item-topo"><b>${esc(v.cliente?.nome || 'Sem cliente')}</b><b class="num">${esc(real(v.valor))}</b></span>
         <span class="vd-item-sub">${esc(dataCurta(v.data))} · ${esc(v.itens[0].nome)}</span>
-        <span class="vd-item-sub">${esc(NOME_CONTA[v.conta] || '')}${v.socio ? ` · ${esc(v.socio)}` : ''}${v.empresa ? ` · ${esc(v.empresa)}` : ''}${v.origem === 'pedido' ? ' · <em>pedido da Produção</em>' : ''}</span>
+        <span class="vd-item-sub">${esc(NOME_CONTA[v.conta] || '')}${v.empresa ? ` · ${esc(v.empresa)}` : ''}${v.origem === 'pedido' ? ' · <em>pedido da Produção</em>' : ''}</span>
       </button></li>`).join('');
     return `
       <section class="ge-cartao vd-lista">
         <header><div><h3>Vendas diretas</h3><p>Lançadas aqui e pedidos da Produção marcados como pagos.</p></div>${nav}</header>
         <div class="vd-totais">
           <div><span>Total</span><strong>${esc(real(total))}</strong></div>
-          ${porSocio.map(([s, v]) => `<div><span>${esc(s)}</span><strong>${esc(real(v))}</strong></div>`).join('')}
         </div>
         ${porConta.length ? `<p class="vd-contas">${porConta.map(([c, v]) => `${esc(c)}: ${esc(real(v))}`).join(' · ')}</p>` : ''}
         ${S.erro ? '<p class="fin-aviso">Não consegui ler as vendas lançadas. Confira a internet.</p>' : ''}
@@ -180,28 +173,25 @@ function nomeMesLongo(mes) {
   return `${NOMES_MES[m - 1]}${a !== new Date().getFullYear() ? ` de ${a}` : ''}`;
 }
 
-// ---------- Pedido pago: onde o dinheiro caiu e quem vendeu ----------
-// Abre a janela #dlgRecebimento e devolve { empresa, contaRecebimento, vendidoPor } ou null (cancelou).
+// ---------- Pedido pago: onde o dinheiro caiu ----------
+// Abre a janela #dlgRecebimento e devolve { empresa, contaRecebimento } ou null (cancelou).
 export function perguntarRecebimento(pedido, { empresas = [], quem = '' } = {}) {
   const dlg = $('#dlgRecebimento');
   const form = $('#formRecebimento');
   const u = lembrar();
-  const nome = String(quem || '').trim().split(/\s+/)[0].toLowerCase();
-  const socio = pedido.vendidoPor || SOCIOS.find(s => s.toLowerCase() === nome) || u.socio || SOCIOS[0];
   const emp = empresas.filter(Boolean);
   const empresa = pedido.empresa || (emp.includes(u.empresa) ? u.empresa : emp[0] || '');
   $('#recebResumo').textContent = `${real(pedido.valor)} de ${pedido.cliente || 'cliente sem nome'}`;
   $('#recebEmpresa').innerHTML = opcoes('empresa', emp, empresa);
   $('#recebEmpresaCampo').hidden = emp.length < 2;
   $('#recebConta').innerHTML = opcoes('conta', [...CONTAS, CONTA_LOJA], pedido.contaRecebimento || u.conta || 'sicredi');
-  $('#recebSocio').innerHTML = opcoes('socio', SOCIOS, socio);
   return new Promise(resolve => {
     let resposta = null;
     const fim = () => { dlg.removeEventListener('close', fim); form.removeEventListener('submit', ok); resolve(resposta); };
     const ok = e => {
       e.preventDefault();
-      resposta = { empresa: cp(form, 'empresa')?.value || empresa, contaRecebimento: cp(form, 'conta').value, vendidoPor: cp(form, 'socio').value };
-      guardar({ empresa: resposta.empresa, conta: resposta.contaRecebimento === 'loja' ? u.conta : resposta.contaRecebimento, socio: resposta.vendidoPor });
+      resposta = { empresa: cp(form, 'empresa')?.value || empresa, contaRecebimento: cp(form, 'conta').value };
+      guardar({ empresa: resposta.empresa, conta: resposta.contaRecebimento === 'loja' ? u.conta : resposta.contaRecebimento });
       dlg.close();
     };
     dlg.addEventListener('close', fim);

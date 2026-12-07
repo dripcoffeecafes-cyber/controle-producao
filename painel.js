@@ -25,8 +25,8 @@ export function criarPainel(ctx) {
     return [
       s.onVendas(d => { S.docs = d; S.erro = null; re(); }, err => { S.erro = err; re(); }),
       s.onFinanceiro ? s.onFinanceiro(d => { S.receb = d; re(); }, () => { S.receb = null; re(); }) : null,
-      // vendas diretas dos sócios: lançamentos da tela Venda direta e pedidos pagos da Produção
-      s.onColecao ? s.onColecao('vendasSocios', d => { S.lanc = d; re(); }, () => { S.lanc = []; re(); }) : null,
+      // vendas diretas: lançamentos da tela Venda direta e pedidos pagos da Produção
+      s.onColecao ? s.onColecao('vendasDiretas', d => { S.lanc = d; re(); }, () => { S.lanc = []; re(); }) : null,
       s.onPedidos ? s.onPedidos(d => { S.pedidos = d; re(); }) : null,
     ];
   }
@@ -91,7 +91,7 @@ export function criarPainel(ctx) {
           <p class="ge-nota">${Math.round(cl.recompra * 100)}% dos ${cl.total} clientes da loja já compraram mais de uma vez.</p>`, { sub: esc(p.rotulo), acao: ver('Clientes', 'clientes') })}
         ${cartao('A receber', t ? `<div class="ge-g" data-g="receber"></div><p class="ge-nota">Valores líquidos, pela data em que caem na conta.</p>` : '<p class="ge-vazio">Aguardando a primeira coleta.</p>', { sub: 'Próximos 30 dias', acao: ver('Detalhes', 'financeiro') })}
       </div>
-      <p class="ge-rodape">Atualizado ${esc(atualizado())}. Vendas pagas: loja e Clube pelo Pagar.me; Mercado Livre e outros pelo Mercado Pago, já sem estornos e sem as compras da empresa; vendas diretas lançadas pelos sócios.</p>`;
+      <p class="ge-rodape">Atualizado ${esc(atualizado())}. Vendas pagas: loja e Clube pelo Pagar.me; Mercado Livre e outros pelo Mercado Pago, já sem estornos e sem as compras da empresa; vendas diretas lançadas na tela Venda direta.</p>`;
   }
 
   // ---------- Vendas ----------
@@ -104,7 +104,7 @@ export function criarPainel(ctx) {
     const fm = M.formas(per);
     const liq = M.CANAIS.map(c => r.porCanal[c.id].liquido).filter(x => x != null);
     return `
-      ${filtros(true)}
+      ${filtros(true, true)}
       <div class="ge-grade ge-topo">
         <div class="ge-hero"><span>Faturamento · ${esc(p.rotulo)}${S.canal ? ` · ${esc(M.NOME_CANAL[S.canal])}` : ''}</span><strong>${esc(real(r.valor))}</strong>${delta(r.valor, rc.valor, p.rotuloComp)}</div>
         ${tile('Pedidos', r.pedidos.toLocaleString('pt-BR'), delta(r.pedidos, rc.pedidos, p.rotuloComp))}

@@ -269,7 +269,7 @@ function podeFinanceiro() { return estado.modo === 'conta' && estado.perfil?.fin
 const financeiro = criarFinanceiro({ store: () => estado.store, pode: podeFinanceiro });
 // Painéis de gestão (Painel, Vendas, Clientes): mesma regra do Financeiro
 const painel = criarPainel({ store: () => estado.store, pode: podeFinanceiro, irPara: a => irPara(a) });
-// Venda direta: lançamento rápido de venda feita por um sócio (mesma regra do Financeiro)
+// Venda direta: lançamento rápido de venda feita fora da loja e do Mercado Livre (mesma regra do Financeiro)
 const vendaDireta = criarVendaDireta({
   store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a), quem: () => quem(),
   empresas: () => estado.config.empresas,
@@ -304,7 +304,7 @@ const TITULOS = {
   painel: ['Painel', 'Como a empresa está: vendas, clientes e o que vai cair na conta.'],
   vendas: ['Vendas', 'Faturamento por canal, por período e por produto.'],
   clientes: ['Clientes', 'Quem compra na loja do site e nas vendas diretas, quem é novo e quem voltou.'],
-  direta: ['Venda direta', 'Lance uma venda feita por um sócio: Pix, Itaú ou dinheiro.'],
+  direta: ['Venda direta', 'Lance uma venda feita fora da loja: Pix, Itaú ou dinheiro.'],
 };
 function renderProdutos() { $('#areaProdutos').innerHTML = kits.html(); }
 function irPara(area) {
@@ -390,14 +390,14 @@ async function avancar(id) {
   await salvar(novo, finalizado(novo) ? 'Pedido finalizado' : `Movido para ${ETAPAS[novo.status].toLowerCase()}`, antes);
 }
 
-// Pedido pago com valor: quem vê a Gestão diz onde o dinheiro caiu e quem vendeu, e o pedido
+// Pedido pago com valor: quem vê a Gestão diz onde o dinheiro caiu, e o pedido
 // passa a contar como venda direta (sem lançar de novo). Devolve false se a pessoa cancelou.
 async function dadosRecebimento(p) {
   if (!podeFinanceiro() || !(Number(p.valor) > 0)) return {};
   const r = await perguntarRecebimento(p, { empresas: estado.config.empresas, quem: quem() });
   return r || false;
 }
-// Trocar onde caiu ou quem vendeu num pedido já pago (pela tela Venda direta)
+// Trocar onde caiu o dinheiro num pedido já pago (pela tela Venda direta)
 async function trocarRecebimento(id) {
   const p = acharPedido(id); if (!p) return;
   const r = await dadosRecebimento(p); if (!r) return;

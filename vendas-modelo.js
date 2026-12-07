@@ -15,7 +15,7 @@ export const NOME_CANAL = Object.fromEntries(CANAIS.map(c => [c.id, c.nome]));
 const ehClube = nome => /clube|assinatura/i.test(String(nome || ''));
 const n = v => Number(v) || 0;
 
-// Vendas diretas dos sócios: onde o dinheiro caiu. "loja" só existe no pedido da Produção pago pela
+// Vendas diretas: onde o dinheiro caiu (só a conta; nada é separado por sócio). "loja" só existe no pedido da Produção pago pela
 // loja do site ou pelo Mercado Livre: essa venda já chega pelo coletor e não é contada de novo.
 export const CONTAS = [
   { id: 'sicredi', nome: 'Pix no Sicredi' },
@@ -25,13 +25,12 @@ export const CONTAS = [
 ];
 export const CONTA_LOJA = { id: 'loja', nome: 'Loja ou Mercado Livre' };
 export const NOME_CONTA = Object.fromEntries([...CONTAS, CONTA_LOJA].map(c => [c.id, c.nome]));
-export const SOCIOS = ['Adriano', 'Manoela'];
 
 const chaveNome = t => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const primeiraLinha = t => { const l = String(t || '').split('\n').map(x => x.trim()).find(Boolean) || ''; return l.length > 70 ? `${l.slice(0, 67)}...` : l; };
 
 // Vendas diretas, de duas origens, sem contar nada duas vezes:
-// 1. lançamentos da tela Venda direta (coleção vendasSocios);
+// 1. lançamentos da tela Venda direta (coleção vendasDiretas);
 // 2. pedidos da Produção marcados como Pago com a conta onde o dinheiro caiu (contaRecebimento).
 //    Pedido pago pela loja ou pelo Mercado Livre (contaRecebimento 'loja') e pedido sem a conta
 //    (pagos antes desta tela existir) ficam de fora.
@@ -43,7 +42,7 @@ export function diretasDe(lancamentos = [], pedidos = []) {
     const nomeCli = String(x.cliente || '').trim();
     lista.push({
       id, origem, data: x.data, mes: x.data.slice(0, 7), canal: 'direta', valor, liquido: valor,
-      forma: `d_${x.conta}`, conta: x.conta, socio: x.socio || '', empresa: x.empresa || '',
+      forma: `d_${x.conta}`, conta: x.conta, empresa: x.empresa || '',
       itens: [{ nome: primeiraLinha(x.descricao) || 'Venda direta', qtd: 1, valor }],
       cliente: nomeCli ? { id: `d:${chaveNome(nomeCli)}`, nome: nomeCli } : null,
       descricao: x.descricao || '', obs: x.obs || '',
@@ -55,7 +54,7 @@ export function diretasDe(lancamentos = [], pedidos = []) {
   }
   for (const p of pedidos) {
     if (p.pagamento !== 'pago' || p.status === 'cancelado' || !p.contaRecebimento || p.contaRecebimento === 'loja') continue;
-    montar(`pd-${p.id}`, 'pedido', { ...p, data: p.pagoEm, conta: p.contaRecebimento, socio: p.vendidoPor, empresa: p.empresa });
+    montar(`pd-${p.id}`, 'pedido', { ...p, data: p.pagoEm, conta: p.contaRecebimento, empresa: p.empresa });
   }
   return lista.sort((a, b) => a.data.localeCompare(b.data));
 }
