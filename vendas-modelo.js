@@ -73,6 +73,16 @@ export function betalabsPago(b) {
   return b.pago === true || Boolean(b.pagoEm) || STATUS_PAGO.has(st);
 }
 const FORMA_BL = { credit_card: 'credit_card', debit_card: 'debit_card', pix: 'pix', bank_slip: 'boleto', boleto: 'boleto' };
+// Pedido da loja pago por pix (ou outra conta) que também foi lançado como venda direta, ou marcado Pago na
+// Produção com a conta: é a mesma venda. Reconhece pelo mesmo valor, data perto e, quando os dois têm, o mesmo
+// primeiro nome do cliente; a venda direta fica (é onde o dinheiro caiu) e o pedido da Betalabs não conta de novo.
+const primeiroNome = t => semAcento(t).split(/\s+/)[0] || '';
+export function mesmaVendaDireta(d, b) {
+  if (Math.abs(n(d.valor) - n(b.total)) >= 0.01) return false;
+  const nd = primeiroNome(d.cliente?.nome), nb = primeiroNome(b.cliente?.nome);
+  if (nd && nb) return nd === nb && dias(d.data, b.data) <= 5;
+  return dias(d.data, b.data) <= 1;
+}
 const dias = (a, b) => Math.abs((new Date(`${a}T12:00:00`) - new Date(`${b}T12:00:00`)) / 864e5);
 
 // Lista única de vendas pagas. Pagar.me: pedidos com status paid. Mercado Pago: aprovados,
@@ -133,6 +143,8 @@ export function vendasDe(docs = {}, diretas = []) {
       .sort((x, y) => dias(x.data, b.data) - dias(y.data, b.data))[0] : null;
     if (v) { juntar(v, b); continue; }
     if (!betalabsPago(b) || total <= 0) continue;
+    const d = diretas.find(x => !x.betalabs && mesmaVendaDireta(x, b));
+    if (d) { d.betalabs = String(b.id); continue; }
     let itens = (b.itens || []).map(i => ({ nome: i.nome || 'Item da loja', qtd: n(i.qtd) || 1, valor: (n(i.qtd) || 1) * n(i.preco) }));
     if (!itens.length) itens = [{ nome: 'Pedido da loja', qtd: 1, valor: total }];
     lista.push({
