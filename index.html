@@ -108,8 +108,11 @@
         Modo de teste: os pedidos ficam só neste aparelho. Configure o Firebase para a equipe compartilhar.
       </div>
       <div id="avisoInstalar" class="aviso aviso-instalar" hidden></div>
-      <div id="topoProducao">
-      <div id="resumo" class="resumo"></div>
+    </header>
+
+    <!-- Produção: painel e, embaixo, abas e filtros da lista -->
+    <section id="dashProducao" class="pd-dash" aria-label="Resumo da produção"></section>
+    <div id="topoProducao" class="pd-barra">
       <nav class="abas" role="tablist">
         <button role="tab" data-view="fila" aria-selected="true">Fila</button>
         <button role="tab" data-view="finalizados" aria-selected="false">Finalizados</button>
@@ -123,8 +126,7 @@
           <option value="pago">Pago</option>
         </select>
       </div>
-      </div>
-    </header>
+    </div>
 
     <main id="lista" class="lista" aria-live="polite"></main>
 

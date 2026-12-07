@@ -16,10 +16,12 @@ export function realCompacto(v) {
 const tip = linhas => esc(JSON.stringify(linhas));
 
 // Teto "redondo" do eixo e as marcas
-function escala(max, marcas = 4) {
+function escala(max, marcas = 4, inteiros = false) {
   if (max <= 0) return { topo: 1, passos: [0] };
+  if (inteiros) marcas = Math.max(1, Math.min(marcas, Math.ceil(max)));
   const bruto = max / marcas, pot = 10 ** Math.floor(Math.log10(bruto));
-  const passo = [1, 2, 2.5, 5, 10].map(m => m * pot).find(p => p >= bruto);
+  let passo = [1, 2, 2.5, 5, 10].map(m => m * pot).find(p => p >= bruto);
+  if (inteiros) passo = Math.max(1, Math.ceil(passo));
   const topo = Math.ceil(max / passo) * passo;
   return { topo, passos: Array.from({ length: Math.round(topo / passo) + 1 }, (_, i) => i * passo) };
 }
@@ -34,12 +36,12 @@ function barra(x, y, w, h, r = 4) {
 
 // Colunas empilhadas: categorias no eixo X, séries empilhadas (ordem fixa), destaque opcional.
 // opts: { largura, altura, categorias: [{rotulo, dica}], series: [{id, nome, valores}], destaque: índice, rotuloTopo: bool }
-export function colunas({ largura = 640, altura = 240, categorias, series, destaque = -1, rotuloTopo = true, formato = realCompacto }) {
+export function colunas({ largura = 640, altura = 240, categorias, series, destaque = -1, rotuloTopo = true, formato = realCompacto, inteiros = false }) {
   const esq = 52, dir = 8, topo = 22, base = 26;
   const W = Math.max(280, largura), H = altura;
   const pw = W - esq - dir, ph = H - topo - base;
   const totais = categorias.map((_, i) => series.reduce((s, se) => s + (se.valores[i] || 0), 0));
-  const { topo: max, passos } = escala(Math.max(...totais, 0));
+  const { topo: max, passos } = escala(Math.max(...totais, 0), 4, inteiros);
   const banda = pw / categorias.length, bw = Math.min(24, Math.max(6, banda * 0.56));
   const y = v => topo + ph - (v / max) * ph;
   let s = `<svg class="g-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-hidden="true">`;

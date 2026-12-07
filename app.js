@@ -9,6 +9,7 @@ import { criarFinanceiro } from './financeiro.js';
 import { criarPainel } from './painel.js';
 import { criarVendaDireta, perguntarRecebimento } from './vendas-diretas.js';
 import { criarFluxo } from './fluxo.js';
+import { criarDashProducao } from './producao-dash.js';
 
 // ---------------- Utilidades ----------------
 const $ = (s, el = document) => el.querySelector(s);
@@ -111,17 +112,11 @@ function filtrados() {
 }
 
 // ---------------- Render ----------------
+// Painel do topo da Produção (números, entregas dos próximos 14 dias, etapas)
+let dashProducao;
 function renderResumo() {
-  const base = estado.pedidos;
-  const produzir = base.filter(p => p.status === 'fila' || p.status === 'producao').length;
-  const prontos = base.filter(p => p.status === 'pronto').length;
-  const atrasados = base.filter(atrasado).length;
-  const receber = base.reduce((s, p) => s + aReceber(p), 0);
-  $('#resumo').innerHTML = `
-    <div><strong>${produzir}</strong><span>A produzir</span></div>
-    <div><strong>${prontos}</strong><span>Prontos</span></div>
-    <div class="${atrasados ? 'alerta' : ''}"><strong>${atrasados}</strong><span>Atrasados</span></div>
-    <div class="receber"><strong title="${dinheiro(receber)}">${dinheiroCurto(receber)}</strong><span>A receber</span></div>`;
+  dashProducao ||= criarDashProducao($('#dashProducao'), { hoje: hojeISO, aReceber, atrasado }, { dinheiro, dinheiroCurto });
+  dashProducao(estado.pedidos);
 }
 
 function chipPrazo(p) {
@@ -326,6 +321,7 @@ function irPara(area) {
   $('#tituloArea').textContent = TITULOS[area][0];
   $('#subtituloArea').textContent = TITULOS[area][1];
   $('#topoProducao').hidden = !producao;
+  $('#dashProducao').hidden = !producao;
   $('#lista').hidden = !producao;
   $('#novoPedido').hidden = !producao;
   $('#novoLead').hidden = area !== 'leads';
