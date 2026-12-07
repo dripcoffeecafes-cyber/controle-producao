@@ -59,22 +59,42 @@ export function diretasDe(lancamentos = [], pedidos = []) {
   return lista.sort((a, b) => a.data.localeCompare(b.data));
 }
 
+// Betalabs (loja do site e Clube): o mesmo pedido também passa pelo Pagar.me. Cada venda conta uma vez:
+// 1. casa pelo ID da transação (o NSU que a Betalabs guarda no pedido = "ID da Transação" da cobrança no Pagar.me);
+// 2. se não casar, pelo mesmo valor com até 1 dia de diferença.
+// Casou: vale a venda do Pagar.me (o dinheiro que entrou), com o Clube e o custo vindos da Betalabs.
+// Não casou: entra só se a Betalabs diz que foi paga (Negada, Cancelado e Aguardando pagamento ficam de fora).
+const semAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+const STATUS_PAGO = new Set(['paga', 'pago', 'enviada', 'entregue', 'faturada', 'processando etiqueta']);
+const STATUS_NAO = new Set(['negada', 'cancelado', 'cancelada', 'aguardando pagamento']);
+export function betalabsPago(b) {
+  const st = semAcento(b.status);
+  if (STATUS_NAO.has(st)) return false;
+  return b.pago === true || Boolean(b.pagoEm) || STATUS_PAGO.has(st);
+}
+const FORMA_BL = { credit_card: 'credit_card', debit_card: 'debit_card', pix: 'pix', bank_slip: 'boleto', boleto: 'boleto' };
+const dias = (a, b) => Math.abs((new Date(`${a}T12:00:00`) - new Date(`${b}T12:00:00`)) / 864e5);
+
 // Lista única de vendas pagas. Pagar.me: pedidos com status paid. Mercado Pago: aprovados,
 // menos o que foi estornado, e só o que a empresa recebeu (compras e tarifas ficam de fora).
+// Betalabs: junta com o Pagar.me sem contar duas vezes (regra acima).
 export function vendasDe(docs = {}, diretas = []) {
   const lista = [...diretas];
+  const doPagarme = [], porTransacao = new Map(), betalabs = [];
   for (const [id, doc] of Object.entries(docs)) {
     if (/^pagarme_\d{4}-\d{2}$/.test(id)) {
       for (const p of doc?.pedidos || []) {
         if (p.status !== 'paid' || !p.data) continue;
         const valor = n(p.pago) || n(p.total);
         const itens = (p.itens || []).map(i => ({ nome: i.nome || 'Item sem nome', qtd: n(i.qtd) || 1, valor: n(i.qtd || 1) * n(i.preco) }));
-        lista.push({
+        const v = {
           id: `pg-${p.id}`, data: p.data, mes: p.data.slice(0, 7),
           canal: itens.some(i => ehClube(i.nome)) ? 'clube' : 'loja',
           valor, liquido: null, forma: p.forma || null, itens,
           cliente: p.cliente?.id ? { id: String(p.cliente.id), nome: p.cliente.nome || 'Cliente sem nome' } : null,
-        });
+        };
+        lista.push(v); doPagarme.push(v);
+        for (const c of p.cobrancas || []) if (c.transacao) porTransacao.set(String(c.transacao), v);
       }
     } else if (/^mercadopago_\d{4}-\d{2}$/.test(id)) {
       for (const p of doc?.pagamentos || []) {
@@ -89,7 +109,39 @@ export function vendasDe(docs = {}, diretas = []) {
           valor, liquido: p.liquido != null ? n(p.liquido) : null, forma: p.forma || null, itens, cliente: null,
         });
       }
+    } else if (/^betalabs_\d{4}-\d{2}$/.test(id)) {
+      for (const b of doc?.pedidos || []) if (b?.data) betalabs.push(b);
     }
+  }
+
+  // Betalabs × Pagar.me: primeiro pelo ID da transação, depois valor igual com até 1 dia de diferença.
+  const usados = new Set(), sobra = [];
+  const juntar = (v, b) => {
+    usados.add(v);
+    v.betalabs = String(b.id);
+    if ((b.assinaturas || []).length) v.canal = 'clube';
+    if (b.custo != null) v.custo = n(b.custo);
+  };
+  for (const b of betalabs) {
+    const v = b.transacao ? porTransacao.get(String(b.transacao)) : null;
+    if (v && !usados.has(v)) juntar(v, b); else sobra.push(b);
+  }
+  for (const b of sobra) {
+    const total = n(b.total);
+    const v = total > 0 ? doPagarme
+      .filter(x => !usados.has(x) && Math.abs(x.valor - total) < 0.01 && dias(x.data, b.data) <= 1)
+      .sort((x, y) => dias(x.data, b.data) - dias(y.data, b.data))[0] : null;
+    if (v) { juntar(v, b); continue; }
+    if (!betalabsPago(b) || total <= 0) continue;
+    let itens = (b.itens || []).map(i => ({ nome: i.nome || 'Item da loja', qtd: n(i.qtd) || 1, valor: (n(i.qtd) || 1) * n(i.preco) }));
+    if (!itens.length) itens = [{ nome: 'Pedido da loja', qtd: 1, valor: total }];
+    lista.push({
+      id: `bl-${b.id}`, data: b.data, mes: b.data.slice(0, 7),
+      canal: (b.assinaturas || []).length || itens.some(i => ehClube(i.nome)) ? 'clube' : 'loja',
+      valor: total, liquido: null, forma: FORMA_BL[b.formaTipo] || null, itens,
+      cliente: b.cliente?.id ? { id: `bl:${b.cliente.id}`, nome: b.cliente.nome || 'Cliente sem nome' } : null,
+      ...(b.custo != null ? { custo: n(b.custo) } : {}), betalabs: String(b.id),
+    });
   }
   return lista.sort((a, b) => a.data.localeCompare(b.data));
 }
