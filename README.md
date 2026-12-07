@@ -110,4 +110,7 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
 - **Quem vê:** só quem entra com a conta e tem *Acesso ao Financeiro*. O administrador liga ou desliga em *Ajustes → Equipe*. Pelo link da equipe a área nunca aparece. No computador fica no menu lateral; no celular, em *Ajustes → Financeiro*.
 - **De onde vêm os números:** do coletor, num repositório **privado** separado (`gestao-coletor`), que roda de hora em hora no GitHub Actions e grava o documento `financeiro/recebiveis` no Firestore. As chaves do Pagar.me, do Mercado Pago e a conta de serviço do Firebase ficam só nos Secrets daquele repositório, nunca aqui (este repositório é público).
 - **Só leitura:** o coletor só faz consultas (GET); não cria cobrança nem move dinheiro. O app só lê o documento.
-- **Regras:** `financeiro/{doc}` só pode ser lido por membro ativo com `financeiro: true`; ninguém grava pelo app (o coletor usa a conta de serviço, que não passa pelas regras).
+- **Regras:** `financeiro/{doc}` e `vendas/{doc}` só podem ser lidos por membro ativo com `financeiro: true`; ninguém grava pelo app (o coletor usa a conta de serviço, que não passa pelas regras).
+- **Vendas (`vendas/*`):** também gravadas pelo `gestao-coletor` (Pagar.me, Mercado Pago com as vendas do Mercado Livre, Betalabs). As telas que vão ler esses dados ainda serão feitas.
+- **Mapa completo** (o que roda, onde grava, Secrets, o que fazer se parar): README do `gestao-coletor`. Mudanças no coletor ou nos dados são registradas lá.
+- **`ml/`:** página que só serve para o caminho opcional de conectar o Mercado Livre direto ao coletor (não usado por enquanto).
