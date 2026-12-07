@@ -6,6 +6,7 @@ import { criarCustos } from './custos.js';
 import { criarNotas } from './notas.js';
 import { criarExtracao } from './extracao.js';
 import { criarFinanceiro } from './financeiro.js';
+import { criarPainel } from './painel.js';
 
 // ---------------- Utilidades ----------------
 const $ = (s, el = document) => el.querySelector(s);
@@ -265,10 +266,14 @@ const extracao = criarExtracao({
 // Pelo link da equipe nunca aparece.
 function podeFinanceiro() { return estado.modo === 'conta' && estado.perfil?.financeiro === true; }
 const financeiro = criarFinanceiro({ store: () => estado.store, pode: podeFinanceiro });
+// Painéis de gestão (Painel, Vendas, Clientes): mesma regra do Financeiro
+const painel = criarPainel({ store: () => estado.store, pode: podeFinanceiro, irPara: a => irPara(a) });
+const GESTAO = ['painel', 'vendas', 'clientes', 'financeiro'];
 function mostrarFinanceiro() {
-  $('#botaoFinanceiro').hidden = !podeFinanceiro();
+  $$('[data-gestao]').forEach(el => { el.hidden = !podeFinanceiro(); });
   $('#blocoFinanceiro').hidden = !podeFinanceiro();
-  if (estado.area === 'financeiro' && !podeFinanceiro()) irPara('producao');
+  document.body.classList.toggle('com-gestao', podeFinanceiro());
+  if (GESTAO.includes(estado.area) && !podeFinanceiro()) irPara('producao');
 }
 
 // Catálogo e pedidos da página do cliente ficam fora da equipe no Firebase: só quem entrou
@@ -278,7 +283,7 @@ const linkCliente = () => new URL('kit/', location.href.split('#')[0]).href;
 
 // ---------------- Áreas do app (cabeçalho): Produção, Orçar kit, Produtos, Leads, Custos, Notas ----------------
 // Extração fica no menu lateral do computador; no celular, entra por Ajustes (a barra de baixo comporta 6)
-const AREAS = ['producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao', 'financeiro'];
+const AREAS = ['painel', 'vendas', 'clientes', 'financeiro', 'producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao'];
 // Título e frase de cada área (aparecem no computador, acima do conteúdo)
 const TITULOS = {
   producao: ['Produção', 'Os pedidos da equipe, do pedido à entrega.'],
@@ -288,15 +293,18 @@ const TITULOS = {
   custos: ['Custos', 'Quanto custa cada produto e por quanto vender em cada canal.'],
   notas: ['Notas', 'Pendências para não esquecer e anotações de como cada coisa foi feita.'],
   extracao: ['Extração', 'Receitas guiadas em tela cheia para gravar: com a balança Timemore ou só pelo método.'],
-  financeiro: ['Financeiro', 'O que ainda vai cair na conta, dia a dia, pelo Pagar.me e pelo Mercado Pago.'],
+  financeiro: ['Recebíveis', 'O que ainda vai cair na conta, dia a dia, pelo Pagar.me e pelo Mercado Pago.'],
+  painel: ['Painel', 'Como a empresa está: vendas, clientes e o que vai cair na conta.'],
+  vendas: ['Vendas', 'Faturamento por canal, por período e por produto.'],
+  clientes: ['Clientes', 'Quem compra na loja do site, quem é novo e quem voltou.'],
 };
 function renderProdutos() { $('#areaProdutos').innerHTML = kits.html(); }
 function irPara(area) {
-  if (!AREAS.includes(area) || (area === 'financeiro' && !podeFinanceiro())) area = 'producao';
+  if (!AREAS.includes(area) || (GESTAO.includes(area) && !podeFinanceiro())) area = 'producao';
   const mudou = estado.area !== area;
   estado.area = area;
   document.body.dataset.area = area;
-  try { localStorage.setItem('cp_area', area); } catch {}
+  try { localStorage.setItem('cp_area2', area); } catch {}
   $$('.areas button').forEach(b => {
     if (b.dataset.area === area) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
@@ -316,12 +324,16 @@ function irPara(area) {
   $('#areaNotas').hidden = area !== 'notas';
   $('#areaExtracao').hidden = area !== 'extracao';
   $('#areaFinanceiro').hidden = area !== 'financeiro';
+  $('#areaPainel').hidden = area !== 'painel';
+  $('#areaVendas').hidden = area !== 'vendas';
+  $('#areaClientes').hidden = area !== 'clientes';
   if (area === 'orcar') kits.renderOrcar();
   if (area === 'produtos') renderProdutos();
   if (area === 'leads') leads.render();
   if (area === 'custos') custos.render();
   if (area === 'notas') notas.render();
   if (area === 'financeiro') financeiro.render();
+  if (area === 'painel' || area === 'vendas' || area === 'clientes') painel.render(area);
   if (area === 'extracao') extracao.render(); else extracao.esconder();
   if (mudou) window.scrollTo({ top: 0 });
 }
@@ -606,10 +618,10 @@ function renderEquipe() {
   $('#listaEquipe').innerHTML = lista.length ? lista.map(p => `
     <li class="${p.ativo ? '' : 'inativo'}" data-uid="${esc(p.uid)}">
       <div class="pessoa">
-        <b>${esc(p.nome || p.email)}${p.papel === 'admin' ? '<span class="selo admin">Administrador</span>' : ''}${p.financeiro ? '<span class="selo">Financeiro</span>' : ''}${p.ativo ? '' : '<span class="selo bloqueado">Bloqueado</span>'}</b>
+        <b>${esc(p.nome || p.email)}${p.papel === 'admin' ? '<span class="selo admin">Administrador</span>' : ''}${p.financeiro ? '<span class="selo">Gestão</span>' : ''}${p.ativo ? '' : '<span class="selo bloqueado">Bloqueado</span>'}</b>
         <small>${esc(p.email)}</small>
       </div>
-      <div class="acoes-pessoa">${p.ativo ? `<button class="btn-link" type="button" data-equipe="financeiro">${p.financeiro ? 'Tirar do Financeiro' : 'Dar acesso ao Financeiro'}</button>` : ''}${p.uid === eu ? '<span class="selo">Você</span>'
+      <div class="acoes-pessoa">${p.ativo ? `<button class="btn-link" type="button" data-equipe="financeiro">${p.financeiro ? 'Tirar da Gestão' : 'Dar acesso à Gestão'}</button>` : ''}${p.uid === eu ? '<span class="selo">Você</span>'
         : p.ativo
           ? '<button class="btn-link" type="button" data-equipe="senha">Reenviar e-mail</button><button class="btn-link perigo" type="button" data-equipe="bloquear">Bloquear</button>'
           : '<button class="btn-link" type="button" data-equipe="liberar">Liberar</button>'}
@@ -632,11 +644,11 @@ $('#listaEquipe').addEventListener('click', async e => {
       toast(`${nome} bloqueado(a)`);
     } else if (b.dataset.equipe === 'financeiro') {
       const dar = !p.financeiro;
-      if (dar && !confirm(`Dar a ${nome} acesso ao Financeiro? A pessoa passa a ver quanto a empresa tem a receber no Pagar.me e no Mercado Pago.`)) return;
+      if (dar && !confirm(`Dar a ${nome} acesso à Gestão? A pessoa passa a ver vendas, clientes e quanto a empresa tem a receber.`)) return;
       b.disabled = true;
       await estado.acesso.definirFinanceiro(p.uid, dar, quem());
       if (p.uid === estado.usuario?.uid) { estado.perfil = { ...estado.perfil, financeiro: dar }; conectarDados(); }
-      toast(dar ? `${nome} agora vê o Financeiro` : `${nome} não vê mais o Financeiro`);
+      toast(dar ? `${nome} agora vê a Gestão` : `${nome} não vê mais a Gestão`);
     } else if (b.dataset.equipe === 'liberar') {
       await estado.acesso.liberar(p.uid, estado.chave, quem());
       toast(`${nome} liberado(a)`);
@@ -745,6 +757,8 @@ $('#copiarLinkCliente').addEventListener('click', async () => {
 $('#abrirPaginaCliente').addEventListener('click', () => window.open(linkCliente(), '_blank', 'noopener'));
 $('#abrirLeads').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('leads'); });
 $('#abrirFinanceiro').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('financeiro'); });
+$('#abrirVendas').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('vendas'); });
+$('#abrirClientes').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('clientes'); });
 
 // ---------------- Instalação (PWA) ----------------
 // Funciona no celular e no computador (Chrome e Edge mostram o pedido de instalação).
@@ -809,6 +823,7 @@ function conectarDados() {
     ...notas.conectar(),
     ...extracao.conectar(),
     ...financeiro.conectar(),
+    ...painel.conectar().filter(Boolean),
   ];
   mostrarFinanceiro();
 }
@@ -821,8 +836,9 @@ function mostrarTela(nome) {
 
 function mostrarApp() {
   mostrarTela('app');
-  let area = 'producao';
-  try { area = localStorage.getItem('cp_area') || 'producao'; } catch {}
+  // sistema novo: quem é sócio começa pelo Painel; depois, volta para a última área aberta
+  let area = podeFinanceiro() ? 'painel' : 'producao';
+  try { area = localStorage.getItem('cp_area2') || area; } catch {}
   irPara(area);
 }
 

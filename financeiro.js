@@ -3,6 +3,8 @@
 // no Pagar.me e no Mercado Pago. O app só lê o documento financeiro/recebiveis.
 // Só aparece para quem tem financeiro: true em membros/{uid} (o administrador liga em Ajustes > Equipe).
 
+import { colunas, legenda, ligarDicas } from './graficos.js';
+
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -66,68 +68,73 @@ export function criarFinanceiro(ctx) {
       err => { F.erro = err; if (!area.hidden) render(); })];
   }
 
-  function htmlFonte(nome, f) {
-    if (!f) return '';
-    const atras = f.dadosDe && velho(f.dadosDe);
-    const nota = !f.ok
-      ? `<small class="fin-alerta">Não respondeu na última coleta.${f.dadosDe ? ` Números da coleta ${esc(haQuanto(f.dadosDe))}.` : ''}</small>`
-      : atras ? `<small class="fin-alerta">Números da coleta ${esc(haQuanto(f.dadosDe))}.</small>` : '';
-    const saldo = f.saldo
-      ? `<small>Disponível para sacar: <b>${real(f.saldo.disponivel)}</b></small>` : '';
-    return `<div class="fin-fonte">
-      <span>${esc(FONTES[nome] || nome)}</span>
-      <strong>${f.aReceber != null ? real(f.aReceber) : '–'}</strong>
-      <small>a receber nos próximos 60 dias</small>
-      ${saldo}${nota}
-    </div>`;
-  }
-
   function render() {
     if (!ctx.pode()) {
-      area.innerHTML = `<div class="pagina-corpo"><div class="vazio"><h2>Sem acesso</h2><p>O Financeiro aparece só para quem a administração liberou.</p></div></div>`;
+      area.innerHTML = `<div class="ge-pagina"><div class="ge-vazio-grande"><h2>Sem acesso</h2><p>Os Recebíveis aparecem só para os sócios.</p></div></div>`;
       return;
     }
     if (F.erro) {
       const msg = F.erro?.code === 'permission-denied'
-        ? 'Sem permissão para ler o Financeiro. Saia e entre de novo com a sua conta.'
-        : 'Não foi possível carregar o Financeiro agora. Verifique a internet.';
-      area.innerHTML = `<div class="pagina-corpo"><div class="vazio"><h2>Financeiro</h2><p>${esc(msg)}</p></div></div>`;
+        ? 'Sem permissão para ler os Recebíveis. Saia e entre de novo com a sua conta.'
+        : 'Não foi possível carregar os Recebíveis agora. Verifique a internet.';
+      area.innerHTML = `<div class="ge-pagina"><div class="ge-vazio-grande"><h2>Recebíveis</h2><p>${esc(msg)}</p></div></div>`;
       return;
     }
     if (F.dados === undefined) {
-      area.innerHTML = `<div class="pagina-corpo"><p class="muted">Carregando…</p></div>`;
+      area.innerHTML = `<div class="ge-pagina"><p class="ge-carregando">Carregando…</p></div>`;
       return;
     }
     if (!F.dados) {
-      area.innerHTML = `<div class="pagina-corpo"><div class="vazio"><h2>Ainda sem números</h2><p>Os recebíveis aparecem aqui depois da primeira coleta do Pagar.me e do Mercado Pago.</p></div></div>`;
+      area.innerHTML = `<div class="ge-pagina"><div class="ge-vazio-grande"><h2>Ainda sem números</h2><p>Os recebíveis aparecem aqui depois da primeira coleta do Pagar.me e do Mercado Pago.</p></div></div>`;
       return;
     }
     const d = F.dados;
     const t = totais(d);
     const nomes = Object.keys(FONTES).filter(n => d.fontes?.[n]);
-    const maior = Math.max(1, ...t.dias.map(x => x.total || 0));
-    const linhas = t.dias.length ? t.dias.map(x => `
-      <li>
-        <div class="fin-dia"><b>${esc(diaLegivel(x.data))}</b>
-          <small>${nomes.filter(n => x[n]).map(n => `${esc(FONTES[n])} ${real(x[n])}`).join(' · ')}</small>
-        </div>
-        <div class="fin-valor"><strong>${real(x.total)}</strong>
-          <i style="width:${Math.max(4, Math.round((x.total / maior) * 100))}%"></i></div>
-      </li>`).join('')
-      : '<li class="fin-nada">Nada a receber nos próximos 60 dias.</li>';
+    const saldo = nomes.reduce((s, n) => s + (d.fontes[n]?.saldo?.disponivel || 0), 0);
+    const temSaldo = nomes.some(n => d.fontes[n]?.saldo);
+    const avisos = nomes.map(n => {
+      const f = d.fontes[n];
+      if (!f.ok) return `${FONTES[n] || n} não respondeu na última coleta${f.dadosDe ? `; números da coleta ${haQuanto(f.dadosDe)}` : ''}.`;
+      if (f.dadosDe && velho(f.dadosDe)) return `${FONTES[n] || n}: números da coleta ${haQuanto(f.dadosDe)}.`;
+      return '';
+    }).filter(Boolean);
+    const cor = { pagarme: 'clube', mercadopago: 'ml' };
+    const linhas = t.dias.map(x => `<tr><td>${esc(diaLegivel(x.data))}</td>${nomes.map(n => `<td class="num">${x[n] ? esc(real(x[n])) : '<span class="ge-fraco">–</span>'}</td>`).join('')}<td class="num"><b>${esc(real(x.total))}</b></td></tr>`);
 
-    area.innerHTML = `<div class="pagina-corpo">
-      <div class="resumo fin-resumo">
-        <div><strong>${realCurto(t.sete)}</strong><span>Próximos 7 dias</span></div>
-        <div><strong>${realCurto(t.trinta)}</strong><span>Próximos 30 dias</span></div>
-        <div><strong>${realCurto(t.tudo)}</strong><span>Até 60 dias</span></div>
+    area.innerHTML = `<div class="ge-pagina">
+      ${avisos.length ? `<p class="fin-aviso">${avisos.map(esc).join(' ')}</p>` : ''}
+      <div class="ge-grade ge-topo">
+        <div class="ge-hero"><span>A receber nos próximos 30 dias</span><strong>${esc(real(t.trinta))}</strong><small class="ge-delta">líquido, já sem as taxas</small></div>
+        <div class="ge-tile"><span>Próximos 7 dias</span><strong>${esc(realCurto(t.sete))}</strong></div>
+        <div class="ge-tile"><span>Até 60 dias</span><strong>${esc(realCurto(t.tudo))}</strong></div>
+        <div class="ge-tile"><span>Disponível para sacar</span><strong>${temSaldo ? esc(realCurto(saldo)) : '–'}</strong><small class="ge-delta neutro">${temSaldo ? 'saldo do Pagar.me' : 'a fonte não informa'}</small></div>
       </div>
-      <div class="fin-fontes">${nomes.map(n => htmlFonte(n, d.fontes[n])).join('')}</div>
-      <h3 class="fin-titulo">Dia a dia</h3>
-      <ul class="fin-dias">${linhas}</ul>
-      <p class="fin-rodape muted">Valores líquidos (já sem as taxas), pela data em que caem na conta. Atualizado ${esc(haQuanto(d.atualizadoEm))}. Só leitura: o app não mexe em nada nas contas.</p>
+      ${t.dias.length ? `<section class="ge-cartao"><header><div><h3>Quando o dinheiro cai</h3><p>Por dia, nos próximos 60 dias</p></div></header><div class="ge-g fin-g"></div>${legenda(nomes.map(n => ({ id: cor[n], nome: FONTES[n] })))}</section>` : ''}
+      <div class="ge-grade ge-2-1">
+        <section class="ge-cartao"><header><div><h3>Dia a dia</h3><p>Pela data em que cai na conta</p></div></header>
+          ${t.dias.length ? `<div class="ge-tabela-caixa"><table class="ge-tabela"><thead><tr><th>Dia</th>${nomes.map(n => `<th class="num">${esc(FONTES[n])}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${linhas.join('')}</tbody></table></div>` : '<p class="ge-vazio">Nada a receber nos próximos 60 dias.</p>'}
+        </section>
+        <section class="ge-cartao"><header><div><h3>Por fonte</h3><p>A receber em até 60 dias</p></div></header>
+          <ul class="ge-lista-canais">${nomes.map(n => `<li><i class="g-chave g-s-${cor[n]}"></i><span>${esc(FONTES[n])}</span><b>${d.fontes[n].aReceber != null ? esc(real(d.fontes[n].aReceber)) : '–'}</b></li>`).join('')}</ul>
+        </section>
+      </div>
+      <p class="ge-rodape">Atualizado ${esc(haQuanto(d.atualizadoEm))}. Só leitura: o app não mexe em nada nas contas.</p>
     </div>`;
+    const g = area.querySelector('.fin-g');
+    if (g) { ligarDicas(); desenhar(g, t.dias); obs?.observe(g); }
   }
+
+  function desenhar(el, dias = totais(F.dados).dias) {
+    const w = Math.floor(el.clientWidth);
+    if (!w) return;
+    const ds = dias.slice(0, 60);
+    const dm = iso => `${iso.slice(8)}/${iso.slice(5, 7)}`;
+    el.innerHTML = colunas({ largura: w, altura: w < 520 ? 190 : 230, rotuloTopo: false,
+      categorias: ds.map(x => ({ rotulo: dm(x.data), dica: diaLegivel(x.data) })),
+      series: [{ id: 'clube', nome: 'Pagar.me', valores: ds.map(x => x.pagarme || 0) }, { id: 'ml', nome: 'Mercado Pago', valores: ds.map(x => x.mercadopago || 0) }] });
+  }
+  const obs = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(es => es.forEach(e => F.dados && desenhar(e.target))) : null;
 
   return { conectar, render };
 }

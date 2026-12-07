@@ -179,6 +179,13 @@ export async function criarStoreFirebase(firebaseConfig, chave) {
         snap => cb(snap.exists() ? snap.data() : null),
         err => onErro && onErro(err));
     },
+    // Vendas: documentos vendas/* (pagarme_AAAA-MM, mercadopago_AAAA-MM...), gravados pelo coletor.
+    // Mesma regra do Financeiro: só quem tem financeiro: true lê. Entrega { id: dados }.
+    onVendas(cb, onErro) {
+      return fs.onSnapshot(fs.collection(db, 'vendas'),
+        snap => cb(Object.fromEntries(snap.docs.map(d => [d.id, d.data()]))),
+        err => onErro && onErro(err));
+    },
   };
   return store;
 }

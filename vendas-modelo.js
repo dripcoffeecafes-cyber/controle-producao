@@ -1,0 +1,173 @@
+// Modelo dos painéis de gestão: transforma os documentos vendas/* (gravados pelo coletor do
+// repositório gestao-coletor) numa lista única de vendas e calcula os números das telas.
+// Funções puras: sem Firebase e sem tela, para dar para testar com dados de exemplo.
+
+// Canais na ordem fixa das cores dos gráficos (a cor segue o canal, nunca a posição).
+export const CANAIS = [
+  { id: 'clube', nome: 'Clube (assinaturas)' },
+  { id: 'loja', nome: 'Loja do site' },
+  { id: 'ml', nome: 'Mercado Livre' },
+  { id: 'outros', nome: 'Outros no Mercado Pago' },
+];
+export const NOME_CANAL = Object.fromEntries(CANAIS.map(c => [c.id, c.nome]));
+
+const ehClube = nome => /clube|assinatura/i.test(String(nome || ''));
+const n = v => Number(v) || 0;
+
+// Lista única de vendas pagas. Pagar.me: pedidos com status paid. Mercado Pago: aprovados,
+// menos o que foi estornado, e só o que a empresa recebeu (compras e tarifas ficam de fora).
+export function vendasDe(docs = {}) {
+  const lista = [];
+  for (const [id, doc] of Object.entries(docs)) {
+    if (/^pagarme_\d{4}-\d{2}$/.test(id)) {
+      for (const p of doc?.pedidos || []) {
+        if (p.status !== 'paid' || !p.data) continue;
+        const valor = n(p.pago) || n(p.total);
+        const itens = (p.itens || []).map(i => ({ nome: i.nome || 'Item sem nome', qtd: n(i.qtd) || 1, valor: n(i.qtd || 1) * n(i.preco) }));
+        lista.push({
+          id: `pg-${p.id}`, data: p.data, mes: p.data.slice(0, 7),
+          canal: itens.some(i => ehClube(i.nome)) ? 'clube' : 'loja',
+          valor, liquido: null, forma: p.forma || null, itens,
+          cliente: p.cliente?.id ? { id: String(p.cliente.id), nome: p.cliente.nome || 'Cliente sem nome' } : null,
+        });
+      }
+    } else if (/^mercadopago_\d{4}-\d{2}$/.test(id)) {
+      for (const p of doc?.pagamentos || []) {
+        if (p.status !== 'approved' || p.tipo === 'compra' || !p.data) continue;
+        const valor = n(p.total) - n(p.estornado);
+        if (valor <= 0) continue;
+        let itens = (p.itens || []).filter(i => i.nome).map(i => ({ nome: i.nome, qtd: n(i.qtd) || 1, valor: (n(i.qtd) || 1) * n(i.preco) }));
+        if (!itens.length) itens = [{ nome: p.titulo || 'Venda sem descrição', qtd: 1, valor }];
+        lista.push({
+          id: `mp-${p.id}`, data: p.data, mes: p.data.slice(0, 7),
+          canal: p.canal === 'mercadolivre' ? 'ml' : 'outros',
+          valor, liquido: p.liquido != null ? n(p.liquido) : null, forma: p.forma || null, itens, cliente: null,
+        });
+      }
+    }
+  }
+  return lista.sort((a, b) => a.data.localeCompare(b.data));
+}
+
+// ---------- datas ----------
+export function hojeISO(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+export function somarMeses(mes, k) { // 'AAAA-MM'
+  const [a, m] = mes.split('-').map(Number);
+  const x = new Date(a, m - 1 + k, 1);
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`;
+}
+const fimDoMes = mes => { const [a, m] = mes.split('-').map(Number); return `${mes}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`; };
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+export const nomeMes = (mes, ano = false) => { const [a, m] = mes.split('-').map(Number); return `${MESES[m - 1]}${ano ? `/${String(a).slice(2)}` : ''}`; };
+const nomeMesLongo = mes => ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][Number(mes.slice(5)) - 1];
+
+// Períodos do filtro. comparar = mesmo tamanho logo antes (no mês atual: o mês passado até o mesmo dia).
+export const PERIODOS = [
+  { id: 'mes', nome: 'Este mês' },
+  { id: 'passado', nome: 'Mês passado' },
+  { id: '3m', nome: '3 meses' },
+  { id: '12m', nome: '12 meses' },
+];
+export function periodo(id, hoje = hojeISO()) {
+  const mes = hoje.slice(0, 7), dia = Number(hoje.slice(8));
+  const diaNoMes = (m, d) => { const f = fimDoMes(m); return `${m}-${String(Math.min(d, Number(f.slice(8)))).padStart(2, '0')}`; };
+  if (id === 'passado') {
+    const p = somarMeses(mes, -1), pp = somarMeses(mes, -2);
+    return { id, de: `${p}-01`, ate: fimDoMes(p), comp: { de: `${pp}-01`, ate: fimDoMes(pp) }, rotulo: nomeMesLongo(p), rotuloComp: nomeMesLongo(pp) };
+  }
+  if (id === '3m' || id === '12m') {
+    const k = id === '3m' ? 3 : 12;
+    const ini = somarMeses(mes, -(k - 1));
+    return { id, de: `${ini}-01`, ate: hoje, comp: { de: `${somarMeses(ini, -k)}-01`, ate: diaNoMes(somarMeses(mes, -k), dia) }, rotulo: `últimos ${k} meses`, rotuloComp: `os ${k} meses antes` };
+  }
+  const p = somarMeses(mes, -1);
+  return { id: 'mes', de: `${mes}-01`, ate: hoje, comp: { de: `${p}-01`, ate: diaNoMes(p, dia) }, rotulo: nomeMesLongo(mes), rotuloComp: `${nomeMesLongo(p)} até o dia ${dia}` };
+}
+export const noPeriodo = (vendas, de, ate) => vendas.filter(v => v.data >= de && v.data <= ate);
+
+// ---------- números ----------
+export function resumo(vendas) {
+  const valor = vendas.reduce((s, v) => s + v.valor, 0);
+  const porCanal = Object.fromEntries(CANAIS.map(c => {
+    const vs = vendas.filter(v => v.canal === c.id);
+    const val = vs.reduce((s, v) => s + v.valor, 0);
+    const comLiq = vs.filter(v => v.liquido != null);
+    return [c.id, { valor: val, pedidos: vs.length, ticket: vs.length ? val / vs.length : 0, liquido: comLiq.length === vs.length && vs.length ? comLiq.reduce((s, v) => s + v.liquido, 0) : null }];
+  }));
+  return { valor, pedidos: vendas.length, ticket: vendas.length ? valor / vendas.length : 0, porCanal };
+}
+export const variacao = (agora, antes) => (antes > 0 ? (agora - antes) / antes : null);
+
+export function porMes(vendas, meses) {
+  return meses.map(mes => {
+    const vs = vendas.filter(v => v.mes === mes);
+    return { mes, total: vs.reduce((s, v) => s + v.valor, 0), pedidos: vs.length,
+      ...Object.fromEntries(CANAIS.map(c => [c.id, vs.filter(v => v.canal === c.id).reduce((s, v) => s + v.valor, 0)])) };
+  });
+}
+export const ultimosMeses = (hoje = hojeISO(), k = 12) => Array.from({ length: k }, (_, i) => somarMeses(hoje.slice(0, 7), i - (k - 1)));
+
+export function porDia(vendas, de, ate) {
+  const dias = [];
+  for (let d = new Date(`${de}T12:00:00`); hojeISO(d) <= ate; d.setDate(d.getDate() + 1)) dias.push(hojeISO(d));
+  return dias.map(dia => {
+    const vs = vendas.filter(v => v.data === dia);
+    return { dia, total: vs.reduce((s, v) => s + v.valor, 0), ...Object.fromEntries(CANAIS.map(c => [c.id, vs.filter(v => v.canal === c.id).reduce((s, v) => s + v.valor, 0)])) };
+  });
+}
+
+// Produtos: junta pelo nome (sem diferença de maiúsculas e espaços)
+export function produtos(vendas) {
+  const mapa = new Map();
+  for (const v of vendas) for (const i of v.itens) {
+    const chave = i.nome.trim().toLowerCase().replace(/\s+/g, ' ');
+    const p = mapa.get(chave) || { nome: i.nome.trim(), qtd: 0, valor: 0, canais: new Set() };
+    p.qtd += i.qtd; p.valor += i.valor; p.canais.add(v.canal);
+    mapa.set(chave, p);
+  }
+  return [...mapa.values()].map(p => ({ ...p, canais: [...p.canais] })).sort((a, b) => b.valor - a.valor || b.qtd - a.qtd);
+}
+
+export const FORMAS = { credit_card: 'Cartão de crédito', debit_card: 'Cartão de débito', pix: 'Pix', boleto: 'Boleto', ticket: 'Boleto', bank_transfer: 'Pix', account_money: 'Saldo Mercado Pago', checkout: 'Checkout' };
+export function formas(vendas) {
+  const m = {};
+  for (const v of vendas) { const f = FORMAS[v.forma] || 'Outras'; m[f] = (m[f] || 0) + v.valor; }
+  return Object.entries(m).map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor);
+}
+
+// Clientes (só a loja do site tem cliente identificado: Pagar.me).
+// Recorrente no período = já tinha comprado antes do período. Novo = primeira compra no período.
+export function clientes(vendas, de, ate) {
+  const comCliente = vendas.filter(v => v.cliente);
+  const primeira = new Map(), info = new Map();
+  for (const v of comCliente) {
+    const id = v.cliente.id;
+    if (!primeira.has(id) || v.data < primeira.get(id)) primeira.set(id, v.data);
+    const c = info.get(id) || { id, nome: v.cliente.nome, pedidos: 0, valor: 0, ultima: '', clube: false };
+    c.pedidos++; c.valor += v.valor; if (v.data > c.ultima) c.ultima = v.data; if (v.canal === 'clube') c.clube = true;
+    info.set(id, c);
+  }
+  const doPeriodo = new Set(comCliente.filter(v => v.data >= de && v.data <= ate).map(v => v.cliente.id));
+  const novos = [...doPeriodo].filter(id => primeira.get(id) >= de).length;
+  const voltaram = doPeriodo.size - novos;
+  const variasVezes = [...info.values()].filter(c => c.pedidos > 1).length;
+  return {
+    ativos: doPeriodo.size, novos, voltaram,
+    recompra: info.size ? variasVezes / info.size : 0, total: info.size,
+    ranking: [...info.values()].sort((a, b) => b.valor - a.valor),
+    primeira,
+  };
+}
+export function clientesPorMes(vendas, meses) {
+  const c = clientes(vendas, '0000-00-00', '9999-12-31');
+  return meses.map(mes => {
+    const ids = new Set(vendas.filter(v => v.cliente && v.mes === mes).map(v => v.cliente.id));
+    const novos = [...ids].filter(id => c.primeira.get(id).slice(0, 7) === mes).length;
+    return { mes, novos, voltaram: ids.size - novos };
+  });
+}
+
+// Primeiro mês com dados (para avisar que "novo" no começo da série inclui quem já era cliente antes)
+export const primeiroMes = vendas => vendas.length ? vendas[0].mes : null;
