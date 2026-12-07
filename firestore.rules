@@ -61,6 +61,11 @@ service cloud.firestore {
     match /financeiro_privado/{doc=**} {
       allow read, write: if false;
     }
+    // Vendas por canal e mês: mesma regra do Financeiro, gravadas só pelo coletor.
+    match /vendas/{doc} {
+      allow read: if membroAtivo() && perfil().financeiro == true;
+      allow write: if false;
+    }
 
     match /membros/{uid} {
       // cada um lê o próprio perfil; o administrador lê todos
