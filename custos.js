@@ -5,6 +5,8 @@
 // Coleções em equipes/{chave}/: custos_insumos, custos_processos, custos_produtos, custos_canais.
 // Tudo aqui é só da equipe: custo nunca vai para o catálogo público nem para a página do cliente.
 
+import * as P from './dash.js';
+
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -158,6 +160,31 @@ export function criarCustos(ctx) {
     renderSeletorCanal();
     const f = { produtos: renderProdutos, insumos: renderInsumos, processos: renderProcessos, canais: renderCanais }[D.aba];
     lista.innerHTML = f();
+    renderResumo();
+  }
+
+  // Painel do topo: o tamanho da ficha técnica, as fichas com problema e os maiores custos (só custo, nunca preço)
+  function renderResumo() {
+    const el = $('#custosResumo');
+    if (!el) return;
+    const fichas = D.produtos.map(p => ({ p, r: custoProduto(p, D) }));
+    const comProblema = fichas.filter(({ r }) => r.ciclo || !r.linhas.length || r.linhas.some(l => l.faltando)).length;
+    const insumosSemCusto = D.insumos.filter(i => !(custoInsumo(i) > 0)).length;
+    const tipos = [...new Set(fichas.map(({ p }) => p.tipo || 'Outro'))];
+    const cores = ['pd-producao', 'pd-fila', 'pd-pronto', 'ld-orcamento', 'ld-perdido'];
+    el.innerHTML = P.painel(
+      P.numeros([
+        { rot: 'Fichas de produto', val: P.num(D.produtos.length), nota: !D.produtos.length ? 'nenhuma montada ainda' : comProblema ? `${P.plural(comProblema, 'precisa', 'precisam')} de ajuste` : 'todas completas', alerta: comProblema > 0 },
+        { rot: 'Insumos', val: P.num(D.insumos.length), nota: insumosSemCusto ? `${P.num(insumosSemCusto)} sem custo` : 'todos com custo', alerta: insumosSemCusto > 0 },
+        { rot: 'Processos', val: P.num(D.processos.length), nota: 'etapas com custo' },
+        { rot: 'Canais', val: P.num(canais().length), nota: 'de venda com taxas' },
+      ]),
+      P.cartao('Fichas por tipo', P.plural(D.produtos.length, 'produto', 'produtos'), !D.produtos.length ? '<p class="ge-vazio">Monte a primeira ficha na aba Produtos.</p>' :
+        P.partes(tipos.map((t, i) => ({ id: cores[i % cores.length], nome: t, valor: fichas.filter(({ p }) => (p.tipo || 'Outro') === t).length })))),
+      P.cartao('Maiores custos', 'Custo de 1 unidade, pela ficha técnica',
+        P.barras(fichas.filter(({ r }) => r.total > 0).sort((a, b) => b.r.total - a.r.total).slice(0, 5)
+          .map(({ p, r }) => ({ nome: p.nome || 'Sem nome', valor: r.total, detalhe: p.tipo || '' })), dinheiro)),
+    );
   }
 
   function renderSeletorCanal() {

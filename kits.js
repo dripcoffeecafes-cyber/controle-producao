@@ -1,3 +1,4 @@
+import * as D from './dash.js';
 import { TITULO_KIT, CAIXAS, CATEGORIAS, categoriaDe, ehCaixa, ordemCategoria, precoDoKit, arred, LIMITE_CAFES, WHATSAPP_EQUIPE_TEXTO } from './regras-kit.js';
 
 // Kits de presente: a caixa (produto da categoria Caixas) traz a foto do item e a foto principal do orçamento.
@@ -167,6 +168,32 @@ export function criarKits(ctx) {
         </div>`;
   }
 
+  // Painel do topo de Produtos: quantos há, quantos aparecem no site e o que falta no cadastro (só conta, não mexe em preço)
+  function painelProdutos() {
+    const it = k.itens;
+    const noSite = it.filter(vaiParaCliente).length;
+    const semFoto = it.filter(d => !d.foto).length;
+    const caixasSemPrincipal = it.filter(d => ehCaixa(d) && !d.fotoPrincipal).length;
+    const semPreco = it.filter(d => !(Number(d.preco) > 0)).length;
+    const faltas = semFoto + caixasSemPrincipal + semPreco;
+    const cores = ['pd-producao', 'pd-fila', 'pd-pronto', 'ld-orcamento'];
+    return D.painel(
+      D.numeros([
+        { rot: 'Produtos cadastrados', val: D.num(it.length), nota: `${D.num(it.filter(ehCaixa).length)} caixas e ${D.num(it.filter(d => !ehCaixa(d)).length)} itens` },
+        { rot: 'No site', val: D.num(noSite), nota: 'aparecem na página do cliente' },
+        { rot: 'Sem foto', val: D.num(semFoto), nota: caixasSemPrincipal ? `${D.plural(caixasSemPrincipal, 'caixa', 'caixas')} sem foto principal` : 'caixas com foto principal', alerta: semFoto + caixasSemPrincipal > 0 },
+        { rot: 'Sem preço', val: D.num(semPreco), nota: semPreco ? 'não entram no site' : 'todos com preço', alerta: semPreco > 0 },
+      ]),
+      D.cartao('Por categoria', D.plural(it.length, 'produto', 'produtos'),
+        D.partes(CATEGORIAS.map((c, i) => ({ id: cores[i % cores.length], nome: c, valor: it.filter(d => categoriaDe(d.categoria) === c).length })))),
+      D.cartao('O que falta no cadastro', faltas ? 'Toque no produto na lista para completar' : 'Cadastro completo', !faltas ? '<p class="ge-vazio">Tudo completo.</p>' : D.barras([
+        { nome: 'Sem foto', valor: semFoto },
+        { nome: 'Caixas sem foto principal', valor: caixasSemPrincipal },
+        { nome: 'Sem preço', valor: semPreco },
+      ].filter(x => x.valor))),
+    );
+  }
+
   function html() {
     if (!k.itens.length) {
       return `
@@ -186,7 +213,7 @@ export function criarKits(ctx) {
     const grupos = CATEGORIAS.map(cat => `<h3 class="item-cat">${esc(cat)}</h3>${porCat[cat]?.length
       ? porCat[cat].map(linhaProduto).join('')
       : `<p class="muted prod-vazio">Nenhum produto em ${esc(cat)}.</p>`}`);
-    return `
+    return `${painelProdutos()}
       <section class="k-sec">
         <div class="k-sec-topo">
           <h2>Produtos e preços</h2>

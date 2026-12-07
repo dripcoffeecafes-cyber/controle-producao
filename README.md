@@ -9,7 +9,7 @@ App web (PWA) para controlar pedidos e produção: fila por prioridade, prazos, 
 - **Data de entrega confirmada ou prevista.** Pedidos sem data fechada podem ter uma previsão, que aparece com borda tracejada e não conta como atraso. Pedidos sem nenhuma data aparecem como "Sem data".
 - **Botões Produzido, Entregue e Pago** em cada cartão: um toque marca, outro toque desmarca. Ao marcar "Entregue", a data de entrega é preenchida com o dia. A etapa "Em produção" e o cancelamento ficam no formulário do pedido.
 - **Pagamento:** Não pago, Sinal pago (com valor recebido) ou Pago.
-- **Resumo no topo:** quantos estão a produzir, prontos, atrasados e quanto falta receber.
+- **Painel no topo** (`producao-dash.js`): quantos estão a produzir (na fila e em produção), prontos, atrasados (com o mais antigo) e quanto falta receber; gráfico das entregas dos próximos 14 dias (entrega combinada, previsão e o que já passou da data); etapas e entregues no mês. Abaixo dele ficam as abas Fila, Finalizados e Todos, a busca e o filtro de pagamento.
 - **Filtros** por pagamento e busca por cliente/descrição.
 - **WhatsApp** do cliente com um toque.
 - **Login da equipe:** cada pessoa entra com a conta Google ou com o próprio e-mail e senha. O administrador cria, bloqueia e libera as contas em *Ajustes → Equipe*.
@@ -89,10 +89,24 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
 | `vendas-diretas.js` | Tela Venda direta (lançamento rápido de venda fora da loja) e a pergunta de onde caiu o dinheiro ao marcar um pedido como Pago |
 | `graficos.js` | Gráficos em SVG sem biblioteca: colunas empilhadas, ranking, barra de partes, dica ao tocar |
 | `tema.css` | Visual do sistema de gestão (entra depois do `styles.css`) |
+| `producao-dash.js` | Painel do topo da Produção (números, entregas dos próximos 14 dias, etapas); só lê os pedidos |
+| `dash.js` | Peças do painel do topo de Leads, Notas, Produtos, Custos e Extração (números, cartões, barras); só contam o que cada tela já tem, nada é gravado |
 | `gestao/index.html` | O endereço `/gestao` abre o app |
 | `fluxo.js` | Área Fluxo de caixa (telas, migração do painel antigo, importação de extratos, conciliação automática do Pagar.me e do Mercado Pago) |
 | `fluxo/calculo.js` | Contas do fluxo: saldos, previstos, resultado do mês, leitura da cópia do painel (funções puras) |
 | `fluxo/importar.js`, `relatorios.js`, `chaves.js`, `rotina.js`, `motor.js` | Motor do painel Fluxo de Caixa BLOOMING, reaproveitado com a mesma lógica (só ajustes pequenos no `chaves.js`: tarifa acompanha o previsto do Mercado Pago que muda de data ou vira realizado (com o valor real), número curto não casa com outro id, e tarifa do extrato do Mercado Pago sem regra vai para Taxas): lê OFX, faturas, relatórios e as leituras automáticas do Pagar.me e do Mercado Pago, evita duplicidade por chave e gera os previstos pelas regras. Carregado só quando a área abre |
+
+## Painéis do topo das telas de operação
+
+Em prévia desde 07/12/2026 (ramo `visual-producao`, que inclui o botão Gestão do celular), para publicar junto, uma vez só, com o ok do Adriano. Cada tela mantém tudo o que já fazia; o painel só mostra números do que ela já tem:
+
+- **Produção:** ver "Painel no topo" acima.
+- **Leads:** em aberto (novos, em conversa, orçados), retornos a fazer (atrasados em destaque), fechados e perdidos, taxa de fechamento; funil por etapa e leads por origem.
+- **Notas:** pendentes, atrasadas, para os próximos 7 dias, anotações e pendências feitas em 30 dias; pendências por prazo e por etiqueta.
+- **Produtos:** quantos produtos (caixas e itens), quantos aparecem no site, sem foto e sem preço; por categoria e o que falta no cadastro. Não sugere nem muda preço.
+- **Custos:** fichas de produto (e quantas precisam de ajuste), insumos sem custo, processos e canais; fichas por tipo e os maiores custos por unidade. Mostra só custo, nunca preço.
+- **Extração:** preparos salvos, proporção, tempo e nota médios; preparos por método e cafés mais preparados.
+- **Orçar kit:** segue como tela de montagem (caixa, itens, enviar), no visual novo, sem painel: lá o que importa é o kit que está sendo montado.
 
 ## Página do cliente (Monte seu kit)
 

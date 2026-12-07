@@ -4,6 +4,7 @@
 // O preparo acontece no Estúdio (estudio.js); aqui ficam a conexão, a vazão e o salvar.
 // Coleções equipes/{chave}/extracoes e equipes/{chave}/receitas (ver receitas.js).
 
+import * as P from './dash.js';
 import { criarBalanca, criarSimulador, temBluetooth } from './balanca.js';
 import { criarEstudio } from './estudio.js';
 import { criarMusica, tamanhoMB, ICONES_MUSICA as IM } from './musica.js';
@@ -126,6 +127,7 @@ export function criarExtracao(ctx) {
     E.montado = true;
     area.innerHTML = `
       <div class="ex2">
+        <div id="exResumo" class="pd-resumo"></div>
         <section class="ex2-balanca" aria-label="Balança">
           <div class="ex2-bal-topo">
             <span class="ex-pill" id="exPill"><i></i><span id="exStatusTxt">Balança desconectada</span></span>
@@ -465,8 +467,41 @@ export function criarExtracao(ctx) {
   }
 
   // ---------------- Histórico ----------------
+  // Painel do topo: o que já foi preparado e salvo (média de proporção, tempo e nota; métodos e cafés)
+  function renderResumo() {
+    const el = $('#exResumo');
+    if (!el) return;
+    const l = E.lista;
+    const media = xs => (xs.length ? xs.reduce((s, v) => s + v, 0) / xs.length : null);
+    const props = l.filter(x => x.dose > 0 && x.aguaFinal > 0).map(x => x.aguaFinal / x.dose);
+    const tempos = l.filter(x => x.tempo > 0).map(x => x.tempo);
+    const notas = l.filter(x => x.avaliacao > 0).map(x => x.avaliacao);
+    const semana = l.filter(x => Date.parse(x.criadoEm) >= Date.now() - 7 * 86400000).length;
+    const mp = media(props), mt = media(tempos), mn = media(notas);
+    const metodos = [...new Set(l.map(x => x.metodo || ''))];
+    const cores = ['pd-producao', 'pd-fila', 'pd-pronto', 'ld-orcamento', 'ld-perdido'];
+    const cafes = [...new Set(l.map(x => x.cafe || x.receitaNome || ''))].filter(Boolean).map(c => {
+      const da = l.filter(x => (x.cafe || x.receitaNome) === c), n = media(da.filter(x => x.avaliacao > 0).map(x => x.avaliacao));
+      return { nome: c, valor: da.length, detalhe: n ? `nota média ${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} de 5` : '' };
+    }).sort((a, b) => b.valor - a.valor).slice(0, 5);
+    el.innerHTML = P.painel(
+      P.numeros([
+        { rot: 'Preparos salvos', val: P.num(l.length), nota: `${P.num(semana)} nos últimos 7 dias` },
+        { rot: 'Proporção média', val: mp ? `1:${mp.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}` : '–', nota: 'café para água' },
+        { rot: 'Tempo médio', val: mt ? mmss(Math.round(mt)) : '–', nota: 'do preparo' },
+        { rot: 'Nota média', val: mn ? `${mn.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}` : '–', nota: notas.length ? `de 5, em ${P.plural(notas.length, 'preparo', 'preparos')}` : 'nenhum preparo avaliado' },
+      ]),
+      ...(l.length ? [
+        P.cartao('Por método', P.plural(l.length, 'preparo', 'preparos'),
+          P.partes(metodos.map((m, i) => ({ id: cores[i % cores.length], nome: METODOS[m]?.nome || 'Outro', valor: l.filter(x => (x.metodo || '') === m).length })))),
+        P.cartao('Cafés mais preparados', 'Pelos preparos salvos', P.barras(cafes)),
+      ] : []),
+    );
+  }
+
   function renderLista() {
     if (!E.montado) return;
+    renderResumo();
     const q = E.busca.trim().toLowerCase();
     const itens = E.lista
       .filter(x => !q || `${x.cafe} ${x.receitaNome || ''} ${METODOS[x.metodo]?.nome || ''} ${x.obs} ${x.moagem}`.toLowerCase().includes(q))

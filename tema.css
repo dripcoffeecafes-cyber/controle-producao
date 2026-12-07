@@ -424,3 +424,18 @@ button.fx-item-corpo:hover { background: var(--surface-2); }
   .pd-topo .ge-hero strong { font-size: 48px; }
   .pd-barra { padding: 4px 40px 0; max-width: none; margin: 0; }
 }
+
+/* Painel no topo das telas de operação (Leads, Notas, Produtos, Custos, Extração) */
+.pd-resumo:empty { display: none; }
+.pd-painel { margin: 4px 0 16px; }
+.pd-painel > .ge-grade:last-child { margin-bottom: 0; }
+.lista > .pd-painel { grid-column: 1 / -1; margin: 0; }
+.ex2 > .pd-resumo { min-width: 0; }
+@media (min-width: 700px) { .pd-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .pd-topo-3 { grid-template-columns: 1.6fr 1fr 1fr; } }
+.g-s-ld-novo { fill: var(--serie-4); background: var(--serie-4); }
+.g-s-ld-conversa { fill: var(--serie-1); background: var(--serie-1); }
+.g-s-ld-orcamento { fill: var(--serie-2); background: var(--serie-2); }
+.g-s-ld-fechado { fill: var(--serie-3); background: var(--serie-3); }
+.g-s-ld-perdido { fill: var(--g-zero); background: var(--g-zero); }
+.g-seg-parte.g-s-ld-novo span, .g-seg-parte.g-s-ld-perdido span { color: #0b0b0b; }

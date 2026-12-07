@@ -5,6 +5,8 @@
 // Pedidos da página do cliente (kit/) chegam na coleção pública "solicitacoes": quem está com a conta aberta
 // transforma cada um em lead (mesmo id, então não duplica entre aparelhos) e apaga o pedido de lá.
 
+import * as D from './dash.js';
+
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -88,12 +90,25 @@ export function criarLeads(ctx) {
   // ---------------- Tela ----------------
   function renderResumo() {
     const n = st => L.leads.filter(l => l.status === st).length;
-    const vencidos = L.leads.filter(retornoVencido).length + L.leads.filter(retornoHoje).length;
-    $('#leadsResumo').innerHTML = `
-      <div><strong>${n('novo')}</strong><span>Novos</span></div>
-      <div><strong>${n('conversa')}</strong><span>Conversa</span></div>
-      <div><strong>${n('orcamento')}</strong><span>Orçados</span></div>
-      <div class="${vencidos ? 'alerta' : ''}"><strong>${vencidos}</strong><span>Retornar</span></div>`;
+    const vencidos = L.leads.filter(retornoVencido).length, hoje = L.leads.filter(retornoHoje).length;
+    const abertos = L.leads.filter(aberto).length, fech = n('fechado'), perd = n('perdido');
+    const taxa = fech + perd ? Math.round((fech / (fech + perd)) * 100) : null;
+    const origens = [...ORIGENS, ''].map(o => {
+      const da = L.leads.filter(l => (l.origem || '') === o);
+      const f = da.filter(l => l.status === 'fechado').length;
+      return { nome: o || 'Sem origem', valor: da.length, detalhe: da.length ? `${D.plural(f, 'fechado', 'fechados')}` : '' };
+    }).filter(o => o.valor).sort((a, b) => b.valor - a.valor);
+    $('#leadsResumo').innerHTML = D.painel(
+      D.numeros([
+        { rot: 'Em aberto', val: D.num(abertos), nota: `${D.num(n('novo'))} novos · ${D.num(n('conversa'))} em conversa · ${D.num(n('orcamento'))} orçados` },
+        { rot: 'Retornar', val: D.num(vencidos + hoje), nota: vencidos ? `${D.num(vencidos)} com retorno atrasado` : hoje ? 'todos para hoje' : 'nenhum retorno pendente', alerta: vencidos > 0 },
+        { rot: 'Fechados', val: D.num(fech), nota: perd ? `${D.num(perd)} perdidos` : 'nenhum perdido' },
+        { rot: 'Taxa de fechamento', val: taxa == null ? '–' : `${taxa}%`, nota: taxa == null ? 'ainda sem leads encerrados' : 'dos leads já encerrados' },
+      ]),
+      D.cartao('Funil', `${D.plural(L.leads.length, 'lead', 'leads')} no total`,
+        D.partes(Object.keys(STATUS).map(st => ({ id: `ld-${st}`, nome: STATUS[st], valor: n(st) })))),
+      D.cartao('De onde vêm', 'Leads por origem', D.barras(origens)),
+    );
   }
 
   function chipRetorno(l) {

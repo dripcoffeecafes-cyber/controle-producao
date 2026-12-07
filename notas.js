@@ -3,6 +3,8 @@
 // Coleção equipes/{chave}/notas: { tipo: 'anotacao'|'pendencia', titulo, texto, etiqueta,
 //   prazo ('AAAA-MM-DD', só pendência), feito, feitoEm, feitoPor, fixada (só anotação), criado/atualizado Em/Por }
 
+import * as D from "./dash.js";
+
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -51,15 +53,36 @@ export function criarNotas(ctx) {
 
   // ---------------- Tela ----------------
   function renderResumo() {
-    const abertas = N.notas.filter(aberta).length;
-    const atr = N.notas.filter(atrasada).length;
-    const hoje = N.notas.filter(paraHoje).length;
+    const abertas = N.notas.filter(aberta);
+    const atr = abertas.filter(atrasada).length;
+    const hoje = abertas.filter(paraHoje).length;
+    const semana = abertas.filter(n => n.prazo && diasAte(n.prazo) > 0 && diasAte(n.prazo) <= 7).length;
     const anot = N.notas.filter(n => !pendencia(n)).length;
-    $('#notasResumo').innerHTML = `
-      <div><strong>${abertas}</strong><span>Pendentes</span></div>
-      <div class="${atr ? 'alerta' : ''}"><strong>${atr}</strong><span>Atrasadas</span></div>
-      <div><strong>${hoje}</strong><span>Para hoje</span></div>
-      <div><strong>${anot}</strong><span>Anotações</span></div>`;
+    const d30 = Date.now() - 30 * 86400000;
+    const feitas30 = N.notas.filter(n => pendencia(n) && n.feito && n.feitoEm && Date.parse(n.feitoEm) >= d30).length;
+    const porEtiqueta = [...new Set(abertas.map(n => n.etiqueta || ''))].map(e => {
+      const da = abertas.filter(n => (n.etiqueta || '') === e);
+      const a = da.filter(atrasada).length;
+      return { nome: e || 'Sem etiqueta', valor: da.length, detalhe: a ? `${D.plural(a, 'atrasada', 'atrasadas')}` : '' };
+    }).sort((a, b) => b.valor - a.valor);
+    const semPrazo = abertas.filter(n => !n.prazo).length;
+    const depois = abertas.length - atr - hoje - semana - semPrazo;
+    $('#notasResumo').innerHTML = D.painel(
+      D.numeros([
+        { rot: 'Pendentes', val: D.num(abertas.length), nota: hoje ? `${D.num(hoje)} para hoje` : 'nenhuma para hoje' },
+        { rot: 'Atrasadas', val: D.num(atr), nota: atr ? 'passaram do prazo' : 'tudo em dia', alerta: atr > 0 },
+        { rot: 'Próximos 7 dias', val: D.num(semana), nota: 'com prazo nesta semana' },
+        { rot: 'Anotações', val: D.num(anot), nota: `${D.plural(feitas30, 'pendência feita', 'pendências feitas')} em 30 dias` },
+      ]),
+      D.cartao('Prazos', 'Pendências em aberto pelo prazo', D.partes([
+        { id: 'pd-atraso', nome: 'Atrasadas', valor: atr },
+        { id: 'pd-fila', nome: 'Para hoje', valor: hoje },
+        { id: 'pd-producao', nome: 'Nos próximos 7 dias', valor: semana },
+        { id: 'pd-pronto', nome: 'Depois', valor: depois },
+        { id: 'ld-perdido', nome: 'Sem prazo', valor: semPrazo },
+      ])),
+      D.cartao('Por etiqueta', 'Pendências em aberto', D.barras(porEtiqueta)),
+    );
   }
 
   function renderFiltroEtiqueta() {
