@@ -8,12 +8,13 @@
 // O que não bate vai para Pendentes. Pagamento a sócio sempre pergunta antes de classificar. Nada é separado por sócio.
 
 import {
-  addDays, monthOf, addMonths, validDate, cent, dm, mesNome, mesCurto, money, FORMAS,
+  addDays, monthOf, addMonths, validDate, cent, dm, mesNome, mesCurto, MES_CURTO, money, FORMAS,
   montarEstado, calcular, resultadoMes, aClassificar, marcarSocios, lerCopia, iso,
   diaNoMes, planoRepeticoes, repeticoesVirtuais,
 } from './fluxo/calculo.js';
 import { desejadosVendas, planoIntegracao, assinaturasBetalabs } from './fluxo/integra.js';
 import { diretasDe } from './vendas-modelo.js';
+import { colunas, ranking, legenda, ligarDicas, realCompacto } from './graficos.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -23,7 +24,7 @@ const NOMES_COL = ['lancamentos', 'contas', 'categorias', 'config', 'registro'];
 // até onde mostrar o planejado (escolha na tela, guardada no aparelho): sem limite de 24 meses
 const HORIZ = [[6, '6 meses'], [12, '1 ano'], [24, '2 anos'], [36, '3 anos'], [60, '5 anos'], [120, '10 anos']];
 const lerHoriz = () => { try { const n = Number(localStorage.getItem('fx-horizonte')); return HORIZ.some(([m]) => m === n) ? n : 12; } catch { return 12; } };
-const ABAS = [['hoje', 'Hoje'], ['agenda', 'A pagar e receber'], ['lanc', 'Lançamentos'], ['mes', 'Mês'], ['importar', 'Importar'], ['pend', 'Pendentes']];
+const ABAS = [['hoje', 'Visão geral'], ['agenda', 'A pagar e receber'], ['lanc', 'Lançamentos'], ['mes', 'Mês'], ['importar', 'Importar'], ['pend', 'Pendentes']];
 
 // ---------- motor de importação do painel (scripts clássicos, carregados uma vez) ----------
 export const VERSAO_MOTOR = '';
@@ -289,47 +290,107 @@ export function criarFluxo(ctx) {
         : `<label class="fx-horiz">Planejado até <select data-fx-horiz aria-label="Até quando mostrar o planejado">${HORIZ.map(([m, t]) => `<option value="${m}"${m === S.horiz ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`}</div>`;
   }
 
-  // ---------- Hoje ----------
-  const saldoContas = M => cartao('Saldo por conta', `<ul class="ge-lista-canais">${M.contas.map(c => `<li><span>${esc(c.nome)}</span><b class="${(M.saldos.get(c.id) || 0) < 0 ? 'fx-sai' : ''}">${esc(money(M.saldos.get(c.id) || 0))}</b></li>`).join('')}</ul>`, { sub: 'Realizado até hoje.' });
-  function htmlHojeReal() {
-    const { M } = modelo(), h = hoje(), a = M.meses.get(monthOf(h)) || { ent: 0, sai: 0 };
-    return `
-      <div class="ge-grade ge-topo">
-        <div class="ge-hero"><span>Saldo hoje · todas as contas</span><strong>${esc(money(M.saldoHoje))}</strong><small class="ge-delta">só o realizado, ${esc(dm(h))}</small></div>
-        ${tile('Entrou neste mês', esc(money(a.ent)))}
-        ${tile('Saiu neste mês', esc(money(a.sai)))}
-        ${tile('Saldo do mês', esc(money(a.ent - a.sai)))}
-      </div>
-      ${cartao('Saldo dia a dia', `<div class="ge-g fx-g" data-fx-g="saldo"></div><ul class="g-legenda"><li><i class="g-chave-linha fx-k-saldo"></i>Realizado</li></ul>`, { sub: 'Últimos 30 dias, só o que já entrou e saiu.' })}
-      ${saldoContas(M)}
-      <p class="ge-rodape">Entradas e saídas sem as transferências entre contas. Regime de caixa: o que conta é a data em que o dinheiro entra ou sai.</p>`;
+  // ---------- Visão geral (tela inicial) ----------
+  // Saldo de cada conta no topo, os números do mês, entradas e saídas mês a mês, para onde vai e de onde vem o dinheiro,
+  // o saldo dia a dia e o que vence. Tocar numa conta abre os lançamentos dela; tocar num mês ou grupo abre o Mês.
+  const TIPO_CONTA = { banco: 'Banco', cartao: 'Cartão', carteira: 'Carteira', caixa: 'Dinheiro', investimento: 'Investimento' };
+  function ultimoMovimento() {
+    const { E } = modelo(), h = hoje(), ult = new Map();
+    for (const l of E.lancs) {
+      if (l.status !== 'realizado' || l.data > h) continue;
+      for (const c of [l.conta, l.contaDestino]) if (c && (!ult.has(c) || l.data > ult.get(c))) ult.set(c, l.data);
+    }
+    return ult;
+  }
+  function blocoContas(M) {
+    const ult = ultimoMovimento();
+    const linhas = M.contas.map(c => {
+      const v = M.saldos.get(c.id) || 0, u = ult.get(c.id);
+      const tipo = TIPO_CONTA[c.tipo] || 'Conta';
+      return `<button type="button" class="fx-conta" data-fx-ir-conta="${esc(c.id)}">
+        <span class="fx-conta-nome">${esc(c.nome)}<small>${esc(tipo)}</small></span>
+        <strong class="${v < 0 ? 'fx-neg' : ''}">${esc(money(v))}</strong>
+        <small class="fx-conta-ult">${u ? `último lançamento ${esc(dm(u))}` : 'sem lançamentos'}</small></button>`;
+    }).join('');
+    return `<section class="ge-cartao fx-contas-cartao"><header><div><h3>Saldo das contas</h3><p>O que já entrou e saiu até hoje. Toque numa conta para ver os lançamentos dela.</p></div></header>
+      <div class="fx-contas">${linhas}</div></section>`;
+  }
+  // meses para o fluxo mês a mês: os 5 anteriores, o atual e, com o previsto ligado, os 6 próximos
+  // (só realizado: os 12 últimos). Entra e sai = realizado + previsto; saldo no fim = saldo de todas as contas no último dia do mês.
+  function mesesPainel(M) {
+    const atual = monthOf(hoje()), lista = [];
+    const [de, ate] = S.soReal ? [-11, 0] : [-5, 6];
+    for (let k = de; k <= ate; k++) lista.push(addMonths(atual, k));
+    const fim = new Map(M.mensal.map(p => [p.ym, p.c]));
+    return lista.map(ym => {
+      const a = M.meses.get(ym) || { ent: 0, sai: 0, entP: 0, saiP: 0, receita: 0, custo: 0, despesa: 0 };
+      const entP = S.soReal ? 0 : a.entP, saiP = S.soReal ? 0 : a.saiP;
+      return { ym, fut: ym > atual, atual: ym === atual, ent: a.ent, sai: a.sai, entP, saiP, entra: a.ent + entP, sai2: a.sai + saiP,
+        sobra: a.ent + entP - a.sai - saiP, saldoFim: fim.has(ym) ? fim.get(ym) : null, resultado: a.receita - a.custo - a.despesa };
+    });
+  }
+  function gruposDoMes(M, ym, tipo) {
+    const R = resultadoMes(M, ym);
+    return R.grupos.filter(g => g.tipo === tipo).map(g => ({ nome: g.nome, valor: g.real + (S.soReal ? 0 : g.prev), real: g.real, prev: S.soReal ? 0 : g.prev }))
+      .filter(g => g.valor > 0).sort((a, b) => b.valor - a.valor);
+  }
+  function blocoGrupos(M, tipo) {
+    const ym = monthOf(hoje()), lista = gruposDoMes(M, ym, tipo);
+    const titulo = tipo === 'saida' ? 'Para onde vai o dinheiro' : 'De onde vem o dinheiro';
+    const total = lista.reduce((t, g) => t + g.valor, 0);
+    const corpo = lista.length ? `<div data-fx-ir-mes="${ym}" class="fx-clique">${ranking(lista.slice(0, 8).map(g => ({ nome: g.nome, valor: g.valor / 100, canal: tipo === 'saida' ? 'fx-sai' : 'fx-ent',
+      detalhe: `${Math.round((g.valor / (total || 1)) * 100)}% do mês${g.prev ? ` · ${money(g.prev)} ainda previsto` : ''}` })))}</div>${lista.length > 8 ? `<p class="ge-nota">Mais ${lista.length - 8} grupos no Mês.</p>` : ''}`
+      : `<p class="ge-vazio">Nada ${tipo === 'saida' ? 'saiu' : 'entrou'} neste mês ainda.</p>`;
+    return cartao(titulo, corpo, { sub: `${esc(mesNome(ym))}, por grupo de categorias. Total ${esc(money(total))}.`, acao: `<button type="button" class="ge-link" data-fx-ir-mes="${ym}">Ver o mês →</button>` });
+  }
+  function tabelaMeses(ms) {
+    const cel = (v, cls = '') => `<td class="num ${cls}">${v ? esc(money(v)) : '<span class="ge-fraco">–</span>'}</td>`;
+    return `<div class="ge-tabela-caixa"><table class="ge-tabela fx-tab-meses"><thead><tr><th>Mês</th><th class="num">Entra</th><th class="num">Sai</th><th class="num">Sobra do mês</th><th class="num">Saldo no fim</th></tr></thead><tbody>
+      ${ms.map(m => `<tr class="ge-tabela-clique${m.atual ? ' fx-mes-atual' : ''}${m.fut ? ' fx-mes-fut' : ''}" data-fx-ir-mes="${m.ym}" tabindex="0">
+          <td>${esc(mesCurto(m.ym))}${m.fut ? ' <span class="ge-selo">previsto</span>' : m.atual ? ' <span class="ge-selo">atual</span>' : ''}</td>
+          ${cel(m.entra, 'fx-ent')}${cel(m.sai2)}<td class="num ${m.sobra < 0 ? 'fx-neg' : 'fx-ent'}">${m.entra || m.sai2 ? `${m.sobra > 0 ? '+ ' : ''}${esc(money(m.sobra))}` : '<span class="ge-fraco">–</span>'}</td>
+          <td class="num"><b class="${m.saldoFim < 0 ? 'fx-neg' : ''}">${m.saldoFim == null ? '<span class="ge-fraco">–</span>' : esc(money(m.saldoFim))}</b></td></tr>`).join('')}</tbody></table></div>`;
   }
   function htmlHoje() {
-    if (S.soReal) return htmlHojeReal();
-    const { M } = modelo(), h = hoje();
+    const { M } = modelo(), h = hoje(), ym = monthOf(h), so = S.soReal;
+    const a = M.meses.get(ym) || { ent: 0, sai: 0, entP: 0, saiP: 0 }, R = resultadoMes(M, ym);
     const lim7 = addDays(h, 7);
-    const prox = M.pagar.concat(M.receber).filter(l => l.ref <= lim7).sort((a, b) => (a.ref < b.ref ? -1 : 1));
-    const alerta = M.abaixo ? `<p class="fin-aviso">${M.abaixo.agora ? 'O saldo de hoje está' : `O saldo previsto fica`} abaixo do caixa mínimo (${esc(money(M.reserva))})${M.abaixo.agora ? '' : ` em ${dm(M.abaixo.data)}`}: ${esc(money(M.abaixo.c))}.</p>` : '';
+    const prox = so ? [] : M.pagar.concat(M.receber).filter(l => l.ref <= lim7).sort((x, y) => (x.ref < y.ref ? -1 : 1));
+    const atrasados = so ? [] : M.pagar.concat(M.receber).filter(l => l.atraso > 0);
+    const alerta = !so && M.abaixo ? `<p class="fin-aviso">${M.abaixo.agora ? 'O saldo de hoje está' : `O saldo previsto fica`} abaixo do caixa mínimo (${esc(money(M.reserva))})${M.abaixo.agora ? '' : ` em ${dm(M.abaixo.data)}`}: ${esc(money(M.abaixo.c))}.</p>` : '';
     const pgSaldo = S.receb?.fontes?.pagarme?.saldo?.disponivel;
-    const conf = pgSaldo != null && M.saldos.has('pagarme') ? (() => {
-      const no = M.saldos.get('pagarme'), api = Math.round(pgSaldo * 100), ok = no === api;
-      return `<p class="ge-nota ${ok ? '' : 'fx-alerta'}">Pagar.me: saldo disponível no fluxo ${esc(money(no))}, no Pagar.me ${esc(money(api))}${ok ? ' (confere).' : '. A diferença aparece quando há saque ou ajuste que ainda não entrou: confira em Pendentes.'}</p>`;
-    })() : '';
+    const conf = pgSaldo != null && M.saldos.has('pagarme') && M.saldos.get('pagarme') !== Math.round(pgSaldo * 100)
+      ? `<p class="ge-nota fx-alerta">Pagar.me: no fluxo ${esc(money(M.saldos.get('pagarme')))}, no Pagar.me ${esc(money(Math.round(pgSaldo * 100)))}. A diferença aparece quando há saque ou ajuste que ainda não entrou: confira em Pendentes.</p>` : '';
+    const ms = mesesPainel(M);
     const auto = cfg('auto');
     return `
       ${alerta}
       <div class="ge-grade ge-topo">
-        <div class="ge-hero"><span>Saldo hoje · todas as contas</span><strong>${esc(money(M.saldoHoje))}</strong><small class="ge-delta">${M.projHoje !== M.saldoHoje ? `${esc(money(M.projHoje))} com o previsto para hoje` : `${esc(dm(h))}`}</small></div>
-        ${tile('A receber em 30 dias', esc(money(M.rr.v30)), `<small class="ge-delta neutro">${M.rr.n30} ${M.rr.n30 === 1 ? 'lançamento' : 'lançamentos'}${M.rr.nVenc ? `, ${M.rr.nVenc} atrasado${M.rr.nVenc > 1 ? 's' : ''}` : ''}</small>`)}
-        ${tile('A pagar em 30 dias', esc(money(M.rp.v30)), `<small class="ge-delta neutro">${M.rp.n30} ${M.rp.n30 === 1 ? 'lançamento' : 'lançamentos'}${M.rp.nVenc ? `, ${M.rp.nVenc} vencido${M.rp.nVenc > 1 ? 's' : ''}` : ''}</small>`)}
-        ${tile('Saldo em 30 dias', esc(money(M.em30)), M.menor ? `<small class="ge-delta neutro">menor saldo: ${esc(money(M.menor.c))} em ${dm(M.menor.data)}</small>` : '')}
+        <div class="ge-hero"><span>Saldo hoje · todas as contas</span><strong>${esc(money(M.saldoHoje))}</strong><small class="ge-delta">${!so && M.projHoje !== M.saldoHoje ? `${esc(money(M.projHoje))} com o previsto para hoje` : `realizado até ${esc(dm(h))}`}</small></div>
+        ${tile(`Entrou em ${MES_CURTO[Number(ym.slice(5, 7)) - 1]}`, esc(money(a.ent)), !so && a.entP ? `<small class="ge-delta neutro">+ ${esc(money(a.entP))} previsto</small>` : '')}
+        ${tile(`Saiu em ${MES_CURTO[Number(ym.slice(5, 7)) - 1]}`, esc(money(a.sai)), !so && a.saiP ? `<small class="ge-delta neutro">+ ${esc(money(a.saiP))} previsto</small>` : '')}
+        ${tile('Resultado do mês', `<span class="${R.resultado < 0 ? 'fx-neg' : ''}">${esc(money(R.resultado))}</span>`, '<small class="ge-delta neutro">receitas − custos − despesas</small>')}
+        ${so ? '' : tile('Saldo em 30 dias', esc(money(M.em30)), M.menor ? `<small class="ge-delta neutro">menor: ${esc(money(M.menor.c))} em ${dm(M.menor.data)}</small>` : '')}
       </div>
-      ${cartao('Saldo dia a dia', `<div class="ge-g fx-g" data-fx-g="saldo"></div>
-        <ul class="g-legenda"><li><i class="g-chave-linha fx-k-saldo"></i>Realizado</li><li><i class="g-chave-linha fx-k-futuro"></i>Previsto (realizado + a pagar e a receber)</li>${M.reserva ? '<li><i class="g-chave-linha fx-k-reserva"></i>Caixa mínimo</li>' : ''}</ul>`, { sub: `Últimos 30 dias e o planejado até ${esc(dataLonga(M.fim))}.` })}
-      <div class="ge-grade ge-2-1">
-        ${cartao('Próximos 7 dias', prox.length ? `<ul class="fx-lista">${prox.slice(0, 12).map(linhaAgenda).join('')}</ul>${prox.length > 12 ? `<p class="ge-nota">Mais ${prox.length - 12} em A pagar e receber.</p>` : ''}` : '<p class="ge-vazio">Nada a pagar ou receber nos próximos 7 dias.</p>', { acao: '<button type="button" class="ge-link" data-fx-aba="agenda">Tudo →</button>' })}
-        ${cartao('Saldo por conta', `<ul class="ge-lista-canais">${M.contas.map(c => `<li><span>${esc(c.nome)}</span><b class="${(M.saldos.get(c.id) || 0) < 0 ? 'fx-sai' : ''}">${esc(money(M.saldos.get(c.id) || 0))}</b></li>`).join('')}</ul>${conf}`, { sub: 'Realizado até hoje.' })}
+      ${blocoContas(M)}${conf}
+      ${so ? '' : `<div class="ge-grade ge-topo fx-tiles-2">
+        <button type="button" class="ge-tile fx-tile-clique" data-fx-aba="agenda"><span>A receber em 30 dias</span><strong>${esc(money(M.rr.v30))}</strong><small class="ge-delta neutro">${M.rr.n30} ${M.rr.n30 === 1 ? 'lançamento' : 'lançamentos'}${M.rr.nVenc ? `, ${M.rr.nVenc} atrasado${M.rr.nVenc > 1 ? 's' : ''}` : ''}</small></button>
+        <button type="button" class="ge-tile fx-tile-clique" data-fx-aba="agenda"><span>A pagar em 30 dias</span><strong>${esc(money(M.rp.v30))}</strong><small class="ge-delta neutro">${M.rp.n30} ${M.rp.n30 === 1 ? 'lançamento' : 'lançamentos'}${M.rp.nVenc ? `, ${M.rp.nVenc} vencido${M.rp.nVenc > 1 ? 's' : ''}` : ''}</small></button>
+        <button type="button" class="ge-tile fx-tile-clique" data-fx-aba="pend"><span>Pendentes</span><strong>${pendentes().n}</strong><small class="ge-delta neutro">para classificar ou conferir</small></button>
+      </div>`}
+      ${cartao('Fluxo mês a mês', `<div class="ge-g fx-g" data-fx-g="meses"></div>${legenda([{ id: 'fx-ent', nome: 'Entra' }, { id: 'fx-sai', nome: 'Sai' }])}${tabelaMeses(ms)}`,
+        { sub: `${so ? 'Últimos 12 meses, só o realizado' : 'Últimos 5 meses, o atual e os 6 próximos. O atual e os próximos somam o que já entrou e saiu com o previsto'}. Toque num mês para ver as categorias. Transferências entre contas não contam.` })}
+      <div class="ge-grade ge-2">
+        ${cartao('Saldo no fim de cada mês', `<div class="ge-g fx-g" data-fx-g="fimmes"></div>`, { sub: 'Todas as contas juntas, no último dia de cada mês.' })}
+        ${cartao('Saldo dia a dia', `<div class="ge-g fx-g" data-fx-g="saldo"></div>
+          <ul class="g-legenda"><li><i class="g-chave-linha fx-k-saldo"></i>Realizado</li>${so ? '' : `<li><i class="g-chave-linha fx-k-futuro"></i>Previsto</li>${M.reserva ? '<li><i class="g-chave-linha fx-k-reserva"></i>Caixa mínimo</li>' : ''}`}</ul>`,
+          { sub: so ? 'Últimos 30 dias, só o realizado.' : `Últimos 30 dias e o planejado até ${esc(dataLonga(M.fim))}.` })}
       </div>
+      <div class="ge-grade ge-2">${blocoGrupos(M, 'saida')}${blocoGrupos(M, 'entrada')}</div>
+      ${so ? '' : `<div class="ge-grade ge-2">
+        ${cartao('Próximos 7 dias', prox.length ? `<ul class="fx-lista">${prox.slice(0, 10).map(linhaAgenda).join('')}</ul>${prox.length > 10 ? `<p class="ge-nota">Mais ${prox.length - 10} em A pagar e receber.</p>` : ''}` : '<p class="ge-vazio">Nada a pagar ou receber nos próximos 7 dias.</p>', { acao: '<button type="button" class="ge-link" data-fx-aba="agenda">Tudo →</button>' })}
+        ${cartao('Atrasados', atrasados.length ? `<ul class="fx-lista">${atrasados.slice(0, 10).map(linhaAgenda).join('')}</ul>${atrasados.length > 10 ? `<p class="ge-nota">Mais ${atrasados.length - 10} em A pagar e receber.</p>` : ''}` : '<p class="ge-vazio">Nada atrasado.</p>', { sub: 'Previstos com a data passada e sem baixa.', acao: '<button type="button" class="ge-link" data-fx-aba="agenda">Tudo →</button>' })}
+      </div>`}
       <p class="ge-rodape">${auto.pagarmeRodouEm ? `Pagar.me conciliado sozinho pela última vez ${esc(quando(auto.pagarmeRodouEm))}. ` : ''}${M.semCat ? `${M.semCat} ${M.semCat === 1 ? 'lançamento está' : 'lançamentos estão'} sem categoria (veja Pendentes). ` : ''}Regime de caixa: o que conta é a data em que o dinheiro entra ou sai.</p>`;
   }
   function quando(isoHora) {
@@ -846,11 +907,26 @@ export function criarFluxo(ctx) {
   function desenhar(el) {
     const w = Math.floor(el.clientWidth); if (!w || !carregado() || !S.col.contas.size) return;
     const { M } = modelo();
+    if (el.dataset.fxG === 'meses' || el.dataset.fxG === 'fimmes') {
+      const ms = mesesPainel(M), alt = w < 520 ? 200 : 230;
+      const cats = ms.map(m => ({ rotulo: mesCurto(m.ym), dica: mesNome(m.ym) + (m.fut ? ' (previsto)' : m.atual ? ' (até agora + previsto)' : '') }));
+      const iAtual = ms.findIndex(m => m.atual);
+      el.innerHTML = el.dataset.fxG === 'meses'
+        ? colunas({ largura: w, altura: alt, ladoALado: true, rotuloTopo: false, formato: realCompacto, categorias: cats,
+            series: [{ id: 'fx-ent', nome: 'Entra', valores: ms.map(m => m.entra / 100) }, { id: 'fx-sai', nome: 'Sai', valores: ms.map(m => m.sai2 / 100) }] })
+        : colunas({ largura: w, altura: alt, formato: realCompacto, categorias: cats, destaque: iAtual,
+            series: [{ id: 'fx-saldo', nome: 'Saldo no fim', valores: ms.map(m => Math.max(0, (m.saldoFim || 0) / 100)) }] });
+      return;
+    }
     el.innerHTML = graficoSaldo(M.serie, { largura: w, altura: w < 520 ? 200 : 240, reserva: M.reserva, hoje: M.hoje });
   }
   function ligar() {
     $$('[data-fx-aba]', area).forEach(b => b.addEventListener('click', () => { S.aba = b.dataset.fxAba; S.armado = null; render(); window.scrollTo?.({ top: 0 }); }));
     $$('[data-fx-g]', area).forEach(el => { desenhar(el); obs?.observe(el); });
+    ligarDicas();
+    $$('[data-fx-ir-conta]', area).forEach(b => b.addEventListener('click', () => { S.filtroConta = b.dataset.fxIrConta; S.mesLanc = monthOf(hoje()); S.busca = ''; S.aba = 'lanc'; render(); window.scrollTo?.({ top: 0 }); }));
+    $$('[data-fx-ir-mes]', area).forEach(b => { const ir = () => { S.mes = b.dataset.fxIrMes; S.aba = 'mes'; render(); window.scrollTo?.({ top: 0 }); };
+      b.addEventListener('click', ir); if (b.tagName === 'TR') b.addEventListener('keydown', e => { if (e.key === 'Enter') ir(); }); });
     $$('[data-fx-abrir]', area).forEach(b => b.addEventListener('click', () => abrirForm(b.dataset.fxAbrir)));
     $$('[data-fx-baixa]', area).forEach(b => b.addEventListener('click', () => darBaixa(b.dataset.fxBaixa)));
     $$('[data-fx-fatura]', area).forEach(b => b.addEventListener('click', () => confirmarFatura(b.dataset.fxFatura)));

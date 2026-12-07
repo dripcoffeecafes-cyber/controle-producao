@@ -621,3 +621,25 @@ body.ge-com-lado { overflow: hidden; }
 .g-s-st-inactive { fill: var(--g-zero); background: var(--g-zero); }
 .g-s-st-finalized { fill: var(--line); background: var(--line); }
 .g-seg-parte.g-s-st-paused span, .g-seg-parte.g-s-st-inactive span, .g-seg-parte.g-s-st-finalized span { color: #0b0b0b; }
+
+/* ---------- Fluxo: visão geral ---------- */
+.g-s-fx-ent { fill: var(--sobe); background: var(--sobe); }
+.g-s-fx-sai { fill: var(--serie-2); background: var(--serie-2); }
+.g-s-fx-saldo { fill: var(--serie-1); background: var(--serie-1); }
+.fx-neg { color: var(--desce); }
+.fx-contas-cartao { margin-top: 12px; }
+.fx-contas { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.fx-conta { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 14px; text-align: left;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); color: inherit; font: inherit; cursor: pointer; }
+.fx-conta:hover, .fx-conta:focus-visible { border-color: var(--serie-1); }
+.fx-conta-nome { display: flex; flex-direction: column; font-weight: 600; font-size: 14px; }
+.fx-conta-nome small, .fx-conta-ult { font-weight: 400; font-size: 12px; color: var(--g-texto); }
+.fx-conta strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.fx-tiles-2 { margin-top: 12px; }
+.fx-tile-clique { text-align: left; font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--line); }
+.fx-tile-clique:hover, .fx-tile-clique:focus-visible { border-color: var(--serie-1); }
+.fx-clique { cursor: pointer; }
+.fx-tab-meses { margin-top: 10px; }
+.fx-tab-meses tr.fx-mes-atual td { font-weight: 600; }
+.fx-tab-meses tr.fx-mes-fut td { color: var(--g-texto); }
+.fx-tab-meses tr.fx-mes-fut td b { color: var(--ink); }
