@@ -78,6 +78,7 @@
           <button data-area="painel" id="botaoPainel" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="8" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="3.5" y="14.5" width="7" height="6" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/></svg><span>Painel</span></button>
           <button data-area="vendas" class="area-lateral" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M5 15l4.5-4.5 3.5 3 6-6.5"/><path d="M15 7h4v4"/></svg><span>Vendas</span></button>
           <button data-area="clientes" class="area-lateral" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5"/></svg><span>Clientes</span></button>
+          <button data-area="relatorios" class="area-lateral" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7.5l4 4v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1Z"/><path d="M14.5 3.5v4h4M9 16.5v-3M12 16.5v-6M15 16.5v-4"/></svg><span>Relatórios</span></button>
           <button data-area="financeiro" class="area-lateral" id="botaoFinanceiro" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16.5v-4M10.5 16.5v-8M14.5 16.5v-6M18.5 16.5v-10"/></svg><span>Recebíveis</span></button>
           <button data-area="fluxo" class="area-lateral" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg><span>Fluxo de caixa</span></button>
           <button data-area="direta" class="area-lateral" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M12 9.5v5M9.5 12h5"/></svg><span>Venda direta</span></button>
@@ -229,10 +230,11 @@
     <!-- Financeiro: recebíveis do Pagar.me e do Mercado Pago (a tela é montada pelo financeiro.js) -->
     <main id="areaFinanceiro" class="pagina ge-area" hidden></main>
 
-    <!-- Gestão: Painel, Vendas e Clientes (montados pelo painel.js com os dados do coletor gestao-coletor) -->
+    <!-- Gestão: Painel, Vendas e Clientes (montados pelo painel.js; Relatórios pelo relatorios.js com os dados do coletor gestao-coletor) -->
     <main id="areaPainel" class="pagina ge-area" hidden></main>
     <main id="areaVendas" class="pagina ge-area" hidden></main>
     <main id="areaClientes" class="pagina ge-area" hidden></main>
+    <main id="areaRelatorios" class="pagina ge-area" hidden></main>
     <main id="areaDireta" class="pagina ge-area" hidden></main>
     <main id="areaFluxo" class="pagina ge-area" hidden></main>
 
@@ -265,7 +267,8 @@
       <nav class="gc-lista" aria-label="Telas da gestão">
         <button type="button" class="gc-item" data-ir-cel="painel"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="8" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="3.5" y="14.5" width="7" height="6" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/></svg><span><b>Painel</b><small>Resumo do dia e do mês</small></span></button>
         <button type="button" class="gc-item" data-ir-cel="vendas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M5 15l4.5-4.5 3.5 3 6-6.5"/><path d="M15 7h4v4"/></svg><span><b>Vendas</b><small>Por canal e por mês</small></span></button>
-        <button type="button" class="gc-item" data-ir-cel="clientes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5"/></svg><span><b>Clientes</b><small>Quem compra e quanto</small></span></button>
+        <button type="button" class="gc-item" data-ir-cel="clientes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5"/></svg><span><b>Clientes</b><small>Cadastro, perfil e histórico</small></span></button>
+        <button type="button" class="gc-item" data-ir-cel="relatorios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7.5l4 4v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1Z"/><path d="M14.5 3.5v4h4M9 16.5v-3M12 16.5v-6M15 16.5v-4"/></svg><span><b>Relatórios</b><small>Monte, baixe em CSV ou imprima</small></span></button>
         <button type="button" class="gc-item" data-ir-cel="financeiro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16.5v-4M10.5 16.5v-8M14.5 16.5v-6M18.5 16.5v-10"/></svg><span><b>Recebíveis</b><small>O que cai em 7, 30 e 60 dias</small></span></button>
         <button type="button" class="gc-item" data-ir-cel="fluxo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg><span><b>Fluxo de caixa</b><small>Saldo, a pagar e a receber</small></span></button>
         <button type="button" class="gc-item" data-ir-cel="direta"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M12 9.5v5M9.5 12h5"/></svg><span><b>Venda direta</b><small>Lançar e ver vendas dos sócios</small></span></button>

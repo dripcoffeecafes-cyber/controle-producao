@@ -62,7 +62,8 @@ export function criarVendaDireta(ctx) {
       <form class="vd-form ge-cartao" id="formVendaDireta" novalidate>
         <header><div><h3>${l ? 'Editar venda' : 'Lançar venda'}</h3><p>Venda feita fora da loja e do Mercado Livre.</p></div></header>
         ${emp.length > 1 ? `<fieldset><legend>Empresa</legend><div class="segmentado">${opcoes('empresa', emp, empresa)}</div></fieldset>` : `<input type="hidden" name="empresa" value="${esc(empresa)}">`}
-        <label>Cliente<input name="cliente" autocomplete="off" placeholder="Nome do cliente ou empresa" value="${esc(l?.cliente || '')}"></label>
+        <label>Cliente<input name="cliente" list="vdClientes" autocomplete="off" placeholder="Nome do cliente ou empresa" value="${esc(l?.cliente || '')}"></label>
+        <datalist id="vdClientes">${[...new Set((ctx.nomesClientes?.() || []).filter(Boolean))].slice(0, 3000).map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist>
         <label>O que vendeu<input name="descricao" autocomplete="off" placeholder="Ex.: 2 cafés 250 g, 50 drips" value="${esc(l?.descricao || '')}"></label>
         <div class="grid2">
           <label>Valor (R$)<input name="valor" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(paraCampo(l?.valor))}"></label>

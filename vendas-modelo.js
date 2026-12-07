@@ -46,6 +46,7 @@ export function diretasDe(lancamentos = [], pedidos = []) {
       itens: [{ nome: primeiraLinha(x.descricao) || 'Venda direta', qtd: 1, valor }],
       cliente: nomeCli ? { id: `d:${chaveNome(nomeCli)}`, nome: nomeCli } : null,
       descricao: x.descricao || '', obs: x.obs || '',
+      fonte: origem === 'pedido' ? 'Pedido da Produção' : 'Venda direta', manual: true, situacao: 'Recebida',
     });
   };
   for (const l of lancamentos) {
@@ -102,6 +103,7 @@ export function vendasDe(docs = {}, diretas = []) {
           canal: itens.some(i => ehClube(i.nome)) ? 'clube' : 'loja',
           valor, liquido: null, forma: p.forma || null, itens,
           cliente: p.cliente?.id ? { id: String(p.cliente.id), nome: p.cliente.nome || 'Cliente sem nome' } : null,
+          fonte: 'Pagar.me', manual: false, situacao: 'Paga', ref: String(p.id),
         };
         lista.push(v); doPagarme.push(v);
         for (const c of p.cobrancas || []) if (c.transacao) porTransacao.set(String(c.transacao), v);
@@ -117,6 +119,7 @@ export function vendasDe(docs = {}, diretas = []) {
           id: `mp-${p.id}`, data: p.data, mes: p.data.slice(0, 7),
           canal: p.canal === 'mercadolivre' ? 'ml' : 'outros',
           valor, liquido: p.liquido != null ? n(p.liquido) : null, forma: p.forma || null, itens, cliente: null,
+          fonte: 'Mercado Pago', manual: false, situacao: 'Aprovada', ref: String(p.id),
         });
       }
     } else if (/^betalabs_\d{4}-\d{2}$/.test(id)) {
@@ -129,6 +132,13 @@ export function vendasDe(docs = {}, diretas = []) {
   const juntar = (v, b) => {
     usados.add(v);
     v.betalabs = String(b.id);
+    v.fonte = 'Betalabs e Pagar.me';
+    if (b.status) v.situacao = String(b.status);
+    // o mesmo cliente com o código da Betalabs: a tela de Clientes junta os dois
+    if (b.cliente?.id) {
+      if (!v.cliente) v.cliente = { id: `bl:${b.cliente.id}`, nome: b.cliente.nome || 'Cliente sem nome' };
+      else if (v.cliente.id !== `bl:${b.cliente.id}`) v.outrosIds = [`bl:${b.cliente.id}`];
+    }
     if ((b.assinaturas || []).length) v.canal = 'clube';
     if (b.custo != null) v.custo = n(b.custo);
   };
@@ -153,6 +163,7 @@ export function vendasDe(docs = {}, diretas = []) {
       valor: total, liquido: null, forma: FORMA_BL[b.formaTipo] || null, itens,
       cliente: b.cliente?.id ? { id: `bl:${b.cliente.id}`, nome: b.cliente.nome || 'Cliente sem nome' } : null,
       ...(b.custo != null ? { custo: n(b.custo) } : {}), betalabs: String(b.id),
+      fonte: 'Betalabs', manual: false, situacao: String(b.status || 'Paga'), ref: String(b.id),
     });
   }
   return lista.sort((a, b) => a.data.localeCompare(b.data));
