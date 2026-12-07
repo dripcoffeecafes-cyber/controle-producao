@@ -150,6 +150,16 @@ const RegrasBC = (() => {
       const v = reais(restante(id, cent(d.orcamento)));
       if (!igual(d.valor, v) && consumo.has(id)) mudancas.push({ op: "alterar", id, antes: d, depois: Object.assign({}, d, { valor: v }), campos: ["valor"] });
     }
+    // taxa do mês atual: acompanha o saldo do orçamento do cartão (a taxa do que já liberou vem no relatório do Pagar.me)
+    if (S.astx && S.asct) {
+      const idT = idDe(mesAtual, S.astx.dia, "astx"), idC = idDe(mesAtual, S.asct.dia, "asct");
+      const t = docs.get(idT), c = docs.get(idC);
+      if (t && c && t.status === "previsto" && t.fixo !== true && t.orcamentoTaxa && c.orcamento != null && !desejado.has(idT)) {
+        const rest = restante(idC, cent(c.orcamento)), v = reais(Math.round(rest * Number(P.taxaCartao || 0)));
+        if (!igual(t.valor, v)) mudancas.push({ op: "alterar", id: idT, antes: t, depois: Object.assign({}, t, { valor: v,
+          obs: "Gerado pelas regras do painel: " + pct(P.taxaCartao) + " sobre o orçamento restante das assinaturas no cartão (" + brl(rest) + ")." }), campos: ["valor"] });
+      }
+    }
     mudancas.sort((a, b) => (a.id < b.id ? -1 : 1));
     return { mudancas, avisos: [...new Set(avisos)], meses, faturamento: (ym) => faturamento(ym) };
   }
