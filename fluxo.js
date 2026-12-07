@@ -1,0 +1,674 @@
+// Fluxo de caixa: o painel Fluxo de Caixa BLOOMING trazido para o sistema novo.
+// Mesmas contas, categorias, regras e o mesmo cálculo (fluxo/calculo.js); a importação de extratos usa o mesmo código
+// do painel (fluxo/importar.js, relatorios.js, chaves.js, rotina.js, motor.js), carregado só quando esta tela abre.
+// Dados no Firebase em fluxo/banco/{lancamentos|contas|categorias|config|registro}: só quem tem financeiro: true lê e grava.
+// O app só registra e lê dinheiro: nunca paga nem transfere nada.
+// Conciliação automática: o coletor grava os recebíveis do Pagar.me linha a linha (financeiro/fluxo_pagarme); ao abrir esta
+// tela, o que é novo entra sozinho (cada linha tem uma chave, nada entra duas vezes) e fica no registro para desfazer.
+// O que não bate vai para Pendentes. Pagamento a sócio sempre pergunta antes de classificar. Nada é separado por sócio.
+
+import {
+  addDays, monthOf, addMonths, validDate, cent, dm, mesNome, mesCurto, money, FORMAS,
+  montarEstado, calcular, resultadoMes, aClassificar, marcarSocios, lerCopia, iso,
+} from './fluxo/calculo.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hojeISO = () => iso(new Date());
+const NOMES_COL = ['lancamentos', 'contas', 'categorias', 'config', 'registro'];
+const ABAS = [['hoje', 'Hoje'], ['agenda', 'A pagar e receber'], ['lanc', 'Lançamentos'], ['mes', 'Mês'], ['importar', 'Importar'], ['pend', 'Pendentes']];
+
+// ---------- motor de importação do painel (scripts clássicos, carregados uma vez) ----------
+export const VERSAO_MOTOR = '';
+const MOTOR = ['fluxo/importar.js', 'fluxo/relatorios.js', 'fluxo/chaves.js', 'fluxo/rotina.js', 'fluxo/motor.js'];
+const motor = () => ({
+  R: typeof RotinaBC !== 'undefined' ? RotinaBC : null, // eslint-disable-line no-undef
+  G: typeof RegrasBC !== 'undefined' ? RegrasBC : null, // eslint-disable-line no-undef
+  X: typeof RelatoriosBC !== 'undefined' ? RelatoriosBC : null, // eslint-disable-line no-undef
+  C: typeof ChavesBC !== 'undefined' ? ChavesBC : null, // eslint-disable-line no-undef
+});
+let motorP = null;
+function carregarMotor() {
+  if (motor().R && motor().G) return Promise.resolve();
+  if (!motorP) motorP = MOTOR.reduce((p, src) => p.then(() => new Promise((ok, erro) => {
+    const s = document.createElement('script'); s.src = src + VERSAO_MOTOR; s.onload = ok;
+    s.onerror = () => { motorP = null; erro(new Error('motor')); };
+    document.head.appendChild(s);
+  })), Promise.resolve());
+  return motorP;
+}
+
+// xlsx: abre o zip no navegador (mesmo código do painel)
+async function inflar(bytes) {
+  const ds = new DecompressionStream('deflate-raw'), w = ds.writable.getWriter(); w.write(bytes); w.close();
+  return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+}
+async function abrirXlsx(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); let e = -1;
+  for (let i = bytes.length - 22; i >= 0 && i > bytes.length - 70000; i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('zip');
+  const n = dv.getUint16(e + 10, true), dec = new TextDecoder('utf-8'), z = {}; let p = dv.getUint32(e + 16, true);
+  for (let i = 0; i < n; i++) {
+    const met = dv.getUint16(p + 10, true), cs = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const nome = dec.decode(bytes.subarray(p + 46, p + 46 + nl));
+    if (/^xl\/(worksheets\/[^/]+\.xml|sharedStrings\.xml)$/.test(nome)) { const ini = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), dados = bytes.subarray(ini, ini + cs); z[nome] = dec.decode(met === 8 ? await inflar(dados) : dados); }
+    p += 46 + nl + el + cl;
+  }
+  const folha = z['xl/worksheets/sheet1.xml'] || z[Object.keys(z).find(k => /worksheets/.test(k))];
+  if (!folha) throw new Error('xlsx');
+  return motor().X.xmlParaLinhas(folha, z['xl/sharedStrings.xml'] || '');
+}
+
+// ---------- gráfico do saldo (linha: realizado cheio, projeção tracejada) ----------
+function escala(lo, hi, marcas = 4) {
+  if (hi <= lo) hi = lo + 1;
+  const bruto = (hi - lo) / marcas, pot = 10 ** Math.floor(Math.log10(bruto));
+  const passo = [1, 2, 2.5, 5, 10].map(m => m * pot).find(p => p >= bruto);
+  const a = Math.floor(lo / passo) * passo, b = Math.ceil(hi / passo) * passo;
+  const passos = []; for (let v = a; v <= b + passo / 2; v += passo) passos.push(Math.round(v * 100) / 100);
+  return { a, b, passos };
+}
+const eixo = v => (Math.abs(v) >= 1e3 ? `${(v / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : v.toLocaleString('pt-BR'));
+export function graficoSaldo(serie, { largura = 640, altura = 220, reserva = 0, hoje = '' } = {}) {
+  if (!serie.length) return '';
+  const esq = 56, dir = 10, topo = 12, base = 24, W = Math.max(280, largura), H = altura, pw = W - esq - dir, ph = H - topo - base;
+  const vals = serie.map(p => p.c / 100), res = reserva / 100;
+  const { a, b, passos } = escala(Math.min(0, res, ...vals), Math.max(res, ...vals));
+  const x = i => esq + (serie.length === 1 ? pw / 2 : (i / (serie.length - 1)) * pw), y = v => topo + ph - ((v - a) / (b - a)) * ph;
+  let s = `<svg class="g-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-hidden="true">`;
+  for (const p of passos) s += `<line class="g-grade${p === 0 ? ' g-zero' : ''}" x1="${esq}" x2="${W - dir}" y1="${y(p)}" y2="${y(p)}"/><text class="g-eixo" x="${esq - 8}" y="${y(p) + 4}" text-anchor="end">${esc(eixo(p))}</text>`;
+  if (res > 0) s += `<line class="fx-reserva" x1="${esq}" x2="${W - dir}" y1="${y(res)}" y2="${y(res)}"/>`;
+  let ultimoMes = '';
+  serie.forEach((p, i) => { const m = p.data.slice(0, 7); if (p.data.slice(8) === '01' && m !== ultimoMes) { ultimoMes = m; s += `<text class="g-eixo" x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(mesCurto(m))}</text>`; } });
+  const iHoje = serie.findIndex(p => p.data === hoje);
+  const caminho = pts => pts.map(([i, v], k) => `${k ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
+  const pass = [], fut = [];
+  serie.forEach((p, i) => { if (!p.fut) pass.push([i, vals[i]]); if (p.fut || i === iHoje) fut.push([i, vals[i]]); });
+  if (fut.length > 1) s += `<path class="fx-linha fx-futuro" d="${caminho(fut)}"/>`;
+  if (pass.length > 1) s += `<path class="fx-linha" d="${caminho(pass)}"/>`;
+  if (iHoje >= 0) s += `<line class="fx-hoje" x1="${x(iHoje)}" x2="${x(iHoje)}" y1="${topo}" y2="${topo + ph}"/><circle class="fx-ponto" cx="${x(iHoje)}" cy="${y(vals[iHoje])}" r="4"/>`;
+  const passo = pw / Math.max(1, serie.length - 1);
+  serie.forEach((p, i) => {
+    s += `<rect class="g-alvo" x="${(x(i) - passo / 2).toFixed(1)}" y="${topo}" width="${Math.max(1, passo).toFixed(1)}" height="${ph}" tabindex="-1" data-tip="${esc(JSON.stringify([[dm(p.data) + (p.data === hoje ? ' (hoje)' : ''), p.fut ? 'previsto' : 'realizado', 'titulo'], ['Saldo', money(p.c), p.fut ? 'futuro' : 'saldo']]))}"/>`;
+  });
+  return s + '</svg>';
+}
+
+// ---------- tela ----------
+export function criarFluxo(ctx) {
+  // ctx: { store, pode, toast, quem, hoje? }
+  const area = $('#areaFluxo');
+  const S = { col: {}, pg: undefined, receb: null, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, versao: 0 };
+  const hoje = () => (ctx.hoje ? ctx.hoje() : hojeISO());
+  const visivel = () => area && !area.hidden;
+  let memo = null;
+
+  function conectar() {
+    S.col = {}; S.pg = undefined; S.receb = null; S.erro = null; S.imp = null; memo = null;
+    const s = ctx.store();
+    if (!ctx.pode() || !s?.onFluxo) return [];
+    const re = () => { memo = null; S.versao++; if (visivel()) render(); };
+    const fins = NOMES_COL.map(n => s.onFluxo(n, m => { S.col[n] = m; re(); }, err => { S.erro = err; re(); }));
+    if (s.onFluxoPagarme) fins.push(s.onFluxoPagarme(d => { S.pg = d; re(); }, () => { S.pg = null; re(); }));
+    if (s.onFinanceiro) fins.push(s.onFinanceiro(d => { S.receb = d; re(); }, () => {}));
+    return fins;
+  }
+  const carregado = () => NOMES_COL.every(n => S.col[n] !== undefined);
+  const cfg = id => S.col.config?.get(id) || {};
+  const nomeConta = id => S.col.contas?.get(id)?.nome || id || 'sem conta';
+  const nomeCat = id => S.col.categorias?.get(id)?.nome || (id ? id : 'Sem categoria');
+
+  function modelo() {
+    if (memo && memo.hoje === hoje()) return memo;
+    const E = montarEstado({ contas: S.col.contas, categorias: S.col.categorias, docs: S.col.lancamentos, config: { geral: cfg('geral') } });
+    memo = { hoje: hoje(), E, M: calcular(E, hoje()) };
+    return memo;
+  }
+
+  // ---------- gravação com registro (para desfazer) ----------
+  const ridNovo = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '') + '-' + Math.random().toString(36).slice(2, 6);
+  async function gravarLote(titulo, tipo, itens, extra = {}) {
+    const s = ctx.store(), agora = new Date().toISOString(), rid = ridNovo();
+    const enxuto = itens.map(x => ({ id: x.id, antes: x.antes || null, depois: x.depois || null }));
+    await s.gravarFluxo('registro', [{ id: rid, dados: { em: agora, titulo, tipo, n: itens.length, itens: enxuto, por: ctx.quem?.() || '', ...extra } }]);
+    await s.gravarFluxo('lancamentos', itens.map(x => ({ id: x.id, dados: x.depois || null })));
+    return rid;
+  }
+  function idNovo(data, usados = new Set()) {
+    const docs = S.col.lancamentos, dia = data.replace(/-/g, '');
+    for (let i = 1; i < 1000; i++) { const id = `${dia}-n${String(i).padStart(3, '0')}`; if (!docs.has(id) && !usados.has(id)) { usados.add(id); return id; } }
+    return `${dia}-n${Date.now()}`;
+  }
+  const erroGravar = e => (e?.code === 'permission-denied' ? 'Sem permissão para gravar no fluxo de caixa.' : 'Não consegui gravar. Confira a internet e tente de novo.');
+
+  // ---------- conciliação automática do Pagar.me ----------
+  // Pagar.me: o coletor grava os recebíveis de hora em hora; quando chega uma leitura nova, o app concilia sozinho
+  const pagarmePendente = () => !S.auto && carregado() && !!S.pg?.itens?.length && S.col.contas.has('pagarme')
+    && !(S.pg.atualizadoEm && S.pg.atualizadoEm <= (cfg('auto').pagarmeEm || ''));
+  async function conciliarPagarme() {
+    if (!pagarmePendente()) return false;
+    S.auto = 'rodando';
+    try {
+      await carregarMotor();
+      const { R, C } = motor(), agora = new Date().toISOString(), data = (S.pg.atualizadoEm || agora).slice(0, 10);
+      const arq = { formato: 'pagarme-recebiveis', conta: 'pagarme', itens: S.pg.itens };
+      // rede de segurança: recebível que já está no fluxo lançado à mão, sem chave (pela transação, como faz o painel), não vira lançamento de novo
+      const docs0 = new Map(S.col.lancamentos), car = C ? C.carimbar(arq, docs0, null).add : new Map();
+      const r = R.processar(arq, { docs: new Map(docs0), contas: new Map(S.col.contas), R: cfg('regras'), planos: cfg('planos'), legado: car.size ? { lancamentos: Object.fromEntries(car) } : null, hoje: hoje(), agora, nome: `Pagar.me pelo coletor (${dm(data)})` });
+      for (const [id, ks] of car) {
+        const x = r.itens.find(i => i.id === id), base = x ? x.depois : docs0.get(id); if (!base) continue;
+        const chaves = [...new Set([...(base.chaves || []), ...ks])];
+        if (x) x.depois = { ...x.depois, chaves }; else r.itens.push({ id, antes: docs0.get(id), depois: { ...base, chaves } });
+      }
+      marcarSocios(r.itens);
+      // o coletor relê a mesma janela a cada hora: o que já foi para Pendentes não volta a cada leitura
+      const ja = new Set(); for (const [, g] of S.col.registro) if (g && !g.desfeito) for (const a of g.analisar || []) ja.add(a);
+      const analisar = r.analisar.filter(a => !ja.has(a));
+      const resumo = { lidas: r.imp?.lidas || 0, novas: r.imp?.novas || 0, gravados: r.itens.length, analisar: analisar.length };
+      if (r.itens.length || analisar.length) await gravarLote(`Pagar.me automático (${r.itens.length} ${r.itens.length === 1 ? 'lançamento' : 'lançamentos'})`, 'automatico', r.itens, { analisar: analisar.slice(0, 40), fonte: 'pagarme' });
+      await ctx.store().gravarFluxo('config', [{ id: 'auto', dados: { ...cfg('auto'), pagarmeEm: S.pg.atualizadoEm || agora, pagarmeRodouEm: agora, pagarme: resumo } }]);
+      S.auto = '';
+      if (r.itens.length && visivel()) ctx.toast?.(`Pagar.me: ${r.itens.length} ${r.itens.length === 1 ? 'lançamento conciliado' : 'lançamentos conciliados'}`);
+      return true;
+    } catch (e) {
+      S.auto = 'erro'; console.warn('conciliação Pagar.me', e); return false;
+    }
+  }
+
+  // ---------- pedaços de tela ----------
+  const cartao = (titulo, corpo, { sub = '', acao = '', classe = '' } = {}) => `
+    <section class="ge-cartao ${classe}"><header><div><h3>${esc(titulo)}</h3>${sub ? `<p>${sub}</p>` : ''}</div>${acao}</header>${corpo}</section>`;
+  const tile = (rot, val, extra = '') => `<div class="ge-tile"><span>${esc(rot)}</span><strong>${val}</strong>${extra}</div>`;
+  const sinal = (l, c = l.c) => `<span class="fx-v ${l.tipo === 'entrada' ? 'fx-ent' : l.tipo === 'saida' ? 'fx-sai' : ''}">${l.tipo === 'entrada' ? '+ ' : l.tipo === 'saida' ? '− ' : ''}${esc(money(c).replace('−', ''))}</span>`;
+  function pendentes() {
+    if (!carregado()) return { lista: [], notas: [], n: 0 };
+    const lista = aClassificar(S.col.lancamentos);
+    const notas = [];
+    for (const [id, r] of S.col.registro) if ((r.analisar || []).length && !r.conferido && !r.desfeito) notas.push({ id, r });
+    notas.sort((a, b) => (a.r.em < b.r.em ? 1 : -1));
+    return { lista, notas, n: lista.length + notas.reduce((t, x) => t + x.r.analisar.length, 0) };
+  }
+
+  function abas() {
+    const n = pendentes().n;
+    return `<div class="ge-filtros fx-abas" role="toolbar" aria-label="Telas do fluxo de caixa"><div class="ge-segmento" role="radiogroup" aria-label="Tela">
+      ${ABAS.map(([id, nome]) => `<button type="button" role="radio" aria-checked="${S.aba === id}" data-fx-aba="${id}">${esc(nome)}${id === 'pend' && n ? ` <b class="fx-badge">${n}</b>` : ''}</button>`).join('')}
+    </div><button type="button" class="btn btn-primary ge-acao-venda" data-fx="novo">+ Lançamento</button></div>`;
+  }
+
+  // ---------- Hoje ----------
+  function htmlHoje() {
+    const { M } = modelo(), h = hoje();
+    const lim7 = addDays(h, 7);
+    const prox = M.pagar.concat(M.receber).filter(l => l.ref <= lim7).sort((a, b) => (a.ref < b.ref ? -1 : 1));
+    const alerta = M.abaixo ? `<p class="fin-aviso">${M.abaixo.agora ? 'O saldo de hoje está' : `O saldo previsto fica`} abaixo do caixa mínimo (${esc(money(M.reserva))})${M.abaixo.agora ? '' : ` em ${dm(M.abaixo.data)}`}: ${esc(money(M.abaixo.c))}.</p>` : '';
+    const pgSaldo = S.receb?.fontes?.pagarme?.saldo?.disponivel;
+    const conf = pgSaldo != null && M.saldos.has('pagarme') ? (() => {
+      const no = M.saldos.get('pagarme'), api = Math.round(pgSaldo * 100), ok = no === api;
+      return `<p class="ge-nota ${ok ? '' : 'fx-alerta'}">Pagar.me: saldo disponível no fluxo ${esc(money(no))}, no Pagar.me ${esc(money(api))}${ok ? ' (confere).' : '. A diferença aparece quando há saque ou ajuste que ainda não entrou: confira em Pendentes.'}</p>`;
+    })() : '';
+    const auto = cfg('auto');
+    return `
+      ${alerta}
+      <div class="ge-grade ge-topo">
+        <div class="ge-hero"><span>Saldo hoje · todas as contas</span><strong>${esc(money(M.saldoHoje))}</strong><small class="ge-delta">${M.projHoje !== M.saldoHoje ? `${esc(money(M.projHoje))} com o previsto para hoje` : `${esc(dm(h))}`}</small></div>
+        ${tile('A receber em 30 dias', esc(money(M.rr.v30)), `<small class="ge-delta neutro">${M.rr.n30} ${M.rr.n30 === 1 ? 'lançamento' : 'lançamentos'}${M.rr.nVenc ? `, ${M.rr.nVenc} atrasado${M.rr.nVenc > 1 ? 's' : ''}` : ''}</small>`)}
+        ${tile('A pagar em 30 dias', esc(money(M.rp.v30)), `<small class="ge-delta neutro">${M.rp.n30} ${M.rp.n30 === 1 ? 'lançamento' : 'lançamentos'}${M.rp.nVenc ? `, ${M.rp.nVenc} vencido${M.rp.nVenc > 1 ? 's' : ''}` : ''}</small>`)}
+        ${tile('Saldo em 30 dias', esc(money(M.em30)), M.menor ? `<small class="ge-delta neutro">menor saldo: ${esc(money(M.menor.c))} em ${dm(M.menor.data)}</small>` : '')}
+      </div>
+      ${cartao('Saldo dia a dia', `<div class="ge-g fx-g" data-fx-g="saldo"></div>
+        <ul class="g-legenda"><li><i class="g-chave-linha fx-k-saldo"></i>Realizado</li><li><i class="g-chave-linha fx-k-futuro"></i>Previsto (realizado + a pagar e a receber)</li>${M.reserva ? '<li><i class="g-chave-linha fx-k-reserva"></i>Caixa mínimo</li>' : ''}</ul>`, { sub: `Últimos 30 dias e os próximos ${M.horiz}.` })}
+      <div class="ge-grade ge-2-1">
+        ${cartao('Próximos 7 dias', prox.length ? `<ul class="fx-lista">${prox.slice(0, 12).map(linhaAgenda).join('')}</ul>${prox.length > 12 ? `<p class="ge-nota">Mais ${prox.length - 12} em A pagar e receber.</p>` : ''}` : '<p class="ge-vazio">Nada a pagar ou receber nos próximos 7 dias.</p>', { acao: '<button type="button" class="ge-link" data-fx-aba="agenda">Tudo →</button>' })}
+        ${cartao('Saldo por conta', `<ul class="ge-lista-canais">${M.contas.map(c => `<li><span>${esc(c.nome)}</span><b class="${(M.saldos.get(c.id) || 0) < 0 ? 'fx-sai' : ''}">${esc(money(M.saldos.get(c.id) || 0))}</b></li>`).join('')}</ul>${conf}`, { sub: 'Realizado até hoje.' })}
+      </div>
+      <p class="ge-rodape">${auto.pagarmeRodouEm ? `Pagar.me conciliado sozinho pela última vez ${esc(quando(auto.pagarmeRodouEm))}. ` : ''}${M.semCat ? `${M.semCat} ${M.semCat === 1 ? 'lançamento está' : 'lançamentos estão'} sem categoria (veja Pendentes). ` : ''}Regime de caixa: o que conta é a data em que o dinheiro entra ou sai.</p>`;
+  }
+  function quando(isoHora) {
+    const t = new Date(isoHora); if (isNaN(t)) return '';
+    const min = Math.round((Date.now() - t) / 60000);
+    if (min < 2) return 'agora'; if (min < 60) return `há ${min} min`; if (min < 1440) return `há ${Math.round(min / 60)} h`;
+    return `em ${t.toLocaleDateString('pt-BR')}`;
+  }
+
+  // ---------- A pagar e receber ----------
+  function linhaAgenda(l) {
+    const atraso = l.atraso > 0 ? `<span class="ge-selo fx-atraso">${l.tipo === 'entrada' ? 'atrasado' : 'vencido'} há ${l.atraso} d</span>` : '';
+    const meta = [nomeConta(l.conta), l.fatura ? `${l.itens.length} compras` : l.relatorio ? `${l.itens.length} lançamentos, baixa automática` : nomeCat(l.categoria)].filter(Boolean).join(' · ');
+    const acao = l.relatorio ? '' : l.fatura ? (l.tipo === 'saida' ? `<button type="button" class="btn fx-mini" data-fx-fatura="${esc(l.id)}">${S.armado === l.id ? 'Confirmar?' : 'Fatura paga'}</button>` : '')
+      : `<button type="button" class="btn fx-mini" data-fx-baixa="${esc(l.id)}">${l.tipo === 'entrada' ? 'Recebido' : 'Pago'}</button>`;
+    return `<li class="fx-item"><button type="button" class="fx-item-corpo" ${l.fatura || l.relatorio ? `data-fx-grupo="${esc(l.id)}"` : `data-fx-abrir="${esc(l.id)}"`}>
+      <span class="fx-data">${dm(l.data)}</span><span class="fx-desc">${esc(l.descricao || l.contraparte || 'Sem descrição')}${atraso}<small>${esc(meta)}</small></span>${sinal(l)}</button>${acao}</li>`;
+  }
+  function htmlAgenda() {
+    const { M } = modelo();
+    const bloco = (titulo, lista, r) => cartao(titulo, lista.length ? `<ul class="fx-lista">${lista.map(linhaAgenda).join('')}</ul>` : '<p class="ge-vazio">Nada previsto.</p>',
+      { sub: `${esc(money(r.total))} no total${r.nVenc ? `, ${esc(money(r.vVenc))} em atraso` : ''}. Em 30 dias: ${esc(money(r.v30))}.` });
+    return `<div class="ge-grade fx-2">${bloco('A receber', M.receber, M.rr)}${bloco('A pagar', M.pagar, M.rp)}</div>
+      <p class="ge-rodape">Cartões: as compras com o mesmo vencimento viram uma fatura. Pagar.me e Mercado Pago: o que está a liberar aparece numa linha só e a baixa vem da conciliação. "Pago" e "Recebido" só registram aqui: o app nunca paga nem transfere.</p>`;
+  }
+  function grupoPorId(id) { const { M } = modelo(); return M.pagar.concat(M.receber).find(l => l.id === id); }
+
+  // ---------- Lançamentos ----------
+  function htmlLanc() {
+    const { M } = modelo(), mes = S.mesLanc || monthOf(hoje());
+    const q = S.busca.trim().toLowerCase();
+    const lista = modelo().E.lancs.filter(l => l.data.slice(0, 7) === mes && (!S.filtroConta || l.conta === S.filtroConta || l.contaDestino === S.filtroConta)
+      && (!q || [l.descricao, l.contraparte, l.obs, nomeCat(l.categoria)].join(' ').toLowerCase().includes(q)))
+      .sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : a.id < b.id ? 1 : -1));
+    const ent = lista.filter(l => l.tipo === 'entrada').reduce((t, l) => t + l.c, 0), sai = lista.filter(l => l.tipo === 'saida').reduce((t, l) => t + l.c, 0);
+    return `
+      <div class="ge-filtros">
+        <div class="vd-meses"><button type="button" class="icon-btn" data-fx-mesl="${addMonths(mes, -1)}" aria-label="Mês anterior">‹</button><strong>${esc(mesNome(mes))}</strong><button type="button" class="icon-btn" data-fx-mesl="${addMonths(mes, 1)}" aria-label="Próximo mês">›</button></div>
+        <select data-fx-conta aria-label="Conta"><option value="">Todas as contas</option>${M.contas.map(c => `<option value="${esc(c.id)}"${S.filtroConta === c.id ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select>
+        <input type="search" class="fx-busca" data-fx-busca placeholder="Buscar" value="${esc(S.busca)}" aria-label="Buscar lançamento">
+      </div>
+      ${cartao(`${lista.length} ${lista.length === 1 ? 'lançamento' : 'lançamentos'}`, lista.length ? `<ul class="fx-lista">${lista.map(l => `<li class="fx-item"><button type="button" class="fx-item-corpo" data-fx-abrir="${esc(l.id)}">
+          <span class="fx-data">${dm(l.data)}</span><span class="fx-desc">${esc(l.descricao || l.contraparte || 'Sem descrição')}${l.status === 'previsto' ? ' <span class="ge-selo">previsto</span>' : ''}<small>${esc(l.tipo === 'transferencia' ? `${nomeConta(l.conta)} → ${nomeConta(l.contaDestino)}` : `${nomeConta(l.conta)} · ${nomeCat(l.categoria)}`)}</small></span>${sinal(l)}</button></li>`).join('')}</ul>` : '<p class="ge-vazio">Nenhum lançamento neste mês com esse filtro.</p>',
+        { sub: `Entradas ${esc(money(ent))} · saídas ${esc(money(sai))} (transferências não contam).` })}`;
+  }
+
+  // ---------- Mês ----------
+  function htmlMes() {
+    const { M } = modelo(), ym = S.mes || monthOf(hoje()), R = resultadoMes(M, ym);
+    const linhaCat = k => `<tr><td>${esc(k.nome)}</td><td class="num">${esc(money(k.real))}</td><td class="num">${k.prev ? esc(money(k.prev)) : '<span class="ge-fraco">–</span>'}</td></tr>`;
+    const grupos = R.grupos.map(g => `<details class="fx-grupo"><summary><span>${esc(g.nome)}</span><b class="${g.tipo === 'entrada' ? 'fx-ent' : 'fx-sai'}">${esc(money(g.real + g.prev))}</b></summary>
+      <div class="ge-tabela-caixa"><table class="ge-tabela"><thead><tr><th>Categoria</th><th class="num">Realizado</th><th class="num">Previsto</th></tr></thead><tbody>${g.cats.map(linhaCat).join('')}</tbody></table></div></details>`).join('');
+    const mensal = M.mensal.find(p => p.ym === ym);
+    return `
+      <div class="ge-filtros"><div class="vd-meses"><button type="button" class="icon-btn" data-fx-mes="${addMonths(ym, -1)}" aria-label="Mês anterior">‹</button><strong>${esc(mesNome(ym))}</strong><button type="button" class="icon-btn" data-fx-mes="${addMonths(ym, 1)}" aria-label="Próximo mês">›</button></div></div>
+      <div class="ge-grade ge-topo">
+        <div class="ge-hero"><span>Resultado do mês · realizado</span><strong>${esc(money(R.resultado))}</strong><small class="ge-delta">receitas menos custos e despesas, sem transferências e sem o não operacional</small></div>
+        ${tile('Receitas', esc(money(R.receita)))}
+        ${tile('Custos', esc(money(R.custo)))}
+        ${tile('Despesas', esc(money(R.despesa)))}
+      </div>
+      ${cartao('Por grupo', grupos || '<p class="ge-vazio">Sem lançamentos neste mês.</p>', { sub: `Toque num grupo para ver as categorias. Ainda previsto no mês: entradas ${esc(money(R.entP))}, saídas ${esc(money(R.saiP))}.` })}
+      <p class="ge-rodape">${mensal ? `Saldo no fim do mês: ${esc(money(mensal.c))}${mensal.fut || mensal.atual ? ' (com o previsto)' : ''}; menor saldo no mês: ${esc(money(mensal.min))} em ${dm(mensal.minData)}. ` : ''}Não operacional (fora do resultado): entradas ${esc(money(R.entNao))}, saídas ${esc(money(R.saiNao))}.</p>`;
+  }
+
+  // ---------- Importar ----------
+  function htmlImportar() {
+    const I = S.imp;
+    const ultimo = ultimoRegistro();
+    const res = I ? `
+      ${cartao(I.feito ? 'Importação gravada' : 'Confira e grave', `
+        <ul class="fx-arqs">${I.res.map(x => `<li><b>${esc(x.rotulo)}</b><small class="${x.ruim ? 'fx-alerta' : ''}">${esc(x.nota)}</small></li>`).join('')}</ul>
+        <p class="fx-resumo">${esc(I.feito || I.resumo)}</p>
+        ${I.itens.length && !I.feito ? `<details class="fx-grupo"><summary><span>Ver ${I.itens.length} ${I.itens.length === 1 ? 'lançamento' : 'lançamentos'}</span></summary><ul class="fx-lista">${I.itens.map(x => {
+          const d = x.depois; return `<li class="fx-item"><div class="fx-item-corpo"><span class="fx-data">${dm(d.data)}</span><span class="fx-desc">${esc(d.descricao || '')}<small>${esc([x.antes ? (x.antes.status === 'previsto' && d.status === 'realizado' ? 'Baixa do previsto' : 'Ajuste') : 'Novo', nomeConta(d.conta), nomeCat(d.categoria), d.perguntaSocio ? 'pagamento a sócio: vai para Pendentes' : ''].filter(Boolean).join(' · '))}</small></span>${sinal({ tipo: d.tipo }, cent(d.valor))}</div></li>`;
+        }).join('')}</ul></details>` : ''}
+        ${I.analisar.length ? `<details class="fx-grupo"><summary><span>Para conferir (${I.analisar.length})</span></summary><ul class="fx-notas">${I.analisar.map(a => `<li>${esc(a)}</li>`).join('')}</ul></details>` : ''}
+        <p class="erro" id="fxImpErro" role="alert"></p>
+        <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx="imp-fechar">${I.feito ? 'Fechar' : 'Agora não'}</button>${I.feito ? '' : `<button type="button" class="btn btn-primary" data-fx="imp-gravar">${I.itens.length ? `Gravar ${I.itens.length} ${I.itens.length === 1 ? 'lançamento' : 'lançamentos'}` : 'Guardar o que conferir'}</button>`}</div>`)}` : '';
+    const auto = cfg('auto');
+    return `
+      ${res}
+      <div class="ge-grade ge-2-1">
+        ${cartao('Importar extratos e relatórios', `
+          <p class="ge-nota fx-nota-topo">Extrato do Sicredi (OFX), faturas do cartão Sicredi e do Itaú, relatórios do Pagar.me e do Mercado Pago (xlsx ou csv). O que já está no fluxo é ignorado; só o que é novo entra, e nada é gravado antes do seu toque em Gravar.</p>
+          <label class="btn btn-primary fx-arquivo">${S.ocupado ? 'Lendo…' : 'Escolher arquivos'}<input type="file" multiple data-fx-arquivos accept=".ofx,.OFX,.csv,.CSV,.xlsx,.XLSX,.txt,.TXT"${S.ocupado ? ' disabled' : ''}></label>
+          <p class="erro" id="fxArqErro" role="alert"></p>`)}
+        ${cartao('Automático', `
+          <ul class="ge-lista-canais">
+            <li><span>Pagar.me (pelo coletor)</span><b>${auto.pagarmeRodouEm ? esc(quando(auto.pagarmeRodouEm)) : S.pg ? 'ao abrir' : 'aguardando'}</b></li>
+            <li><span>Mercado Pago</span><b>relatório</b></li>
+          </ul>
+          <p class="ge-nota">O Pagar.me entra sozinho: os recebíveis chegam de hora em hora e o que é novo vira lançamento (o que cai no futuro fica previsto). O Mercado Pago ainda entra pelo relatório de liberação.${auto.pagarme ? ` Última rodada: ${auto.pagarme.lidas} linhas lidas, ${auto.pagarme.gravados} gravados.` : ''}</p>`)}
+      </div>
+      ${ultimo ? cartao('Última gravação', `<p class="ge-nota fx-nota-topo">${esc(ultimo.r.titulo)} · ${esc(quando(ultimo.r.em))}${ultimo.r.por ? ` · ${esc(ultimo.r.por)}` : ''}</p>
+        <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx="desfazer">${S.armado === 'desfazer' ? `Confirmar: desfazer ${ultimo.r.n} ${ultimo.r.n === 1 ? 'alteração' : 'alterações'}` : 'Desfazer'}</button></div>`) : ''}`;
+  }
+  function ultimoRegistro() {
+    let u = null;
+    for (const [id, r] of S.col.registro || []) if (!r.desfeito && (r.itens || []).length && (!u || r.em > u.r.em)) u = { id, r };
+    return u;
+  }
+
+  async function lerArquivos(files) {
+    const erro = $('#fxArqErro', area);
+    if (!files.length || S.ocupado) return;
+    S.ocupado = true; render();
+    try {
+      await carregarMotor();
+      const { R } = motor(), contas = new Map(S.col.contas), lidos = [];
+      for (const f of files) {
+        let arq = null, falha = '';
+        try {
+          const b = new Uint8Array(await f.arrayBuffer()), zip = b[0] === 0x50 && b[1] === 0x4b;
+          let linhas = null; if (zip) { try { linhas = await abrirXlsx(b); } catch { linhas = null; } }
+          arq = R.ler(f.name, b, linhas, contas);
+        } catch { falha = 'não consegui abrir o arquivo'; }
+        lidos.push({ nome: f.name, arq, falha });
+      }
+      const ordem = x => { const i = x.arq ? R.ORDEM.indexOf(x.arq.formato) : 99; return i < 0 ? 98 : i; };
+      lidos.sort((a, b) => ordem(a) - ordem(b));
+      const docs = new Map(S.col.lancamentos), agora = new Date().toISOString(), porId = new Map(), res = [], analisar = []; let extratoAte = null, contaOfx = '';
+      for (const x of lidos) {
+        if (!x.arq) { res.push({ rotulo: x.nome, nota: `Não importado: ${x.falha || 'formato que o fluxo ainda não lê'}.`, ruim: true }); continue; }
+        let r;
+        try { r = R.processar(x.arq, { docs, contas, R: cfg('regras'), planos: cfg('planos'), legado: null, hoje: hoje(), agora, nome: x.nome }); }
+        catch (e) { res.push({ rotulo: x.nome, nota: `Erro ao importar (${String(e?.message || e).slice(0, 80)}).`, ruim: true }); continue; }
+        for (const it of r.itens) { const ja = porId.get(it.id); if (ja) ja.depois = it.depois; else porId.set(it.id, { id: it.id, antes: it.antes, depois: it.depois }); }
+        if (r.extratoAte) { extratoAte = r.extratoAte; contaOfx = x.arq.conta; }
+        analisar.push(...r.analisar);
+        const i = r.imp, p = [`${i.lidas} ${i.lidas === 1 ? 'linha' : 'linhas'}`, `${i.jaExistiam} já ${i.jaExistiam === 1 ? 'estava' : 'estavam'} no fluxo`, `${i.novas} ${i.novas === 1 ? 'nova' : 'novas'}`];
+        let ruim = !!i.erro; if (i.erro) p.push(i.erro);
+        else if (i.saldoArquivo != null) { if (i.saldoArquivo === i.saldoPainel) p.push(`saldo confere: ${money(i.saldoArquivo)}`); else { p.push(`saldo no fluxo ${money(i.saldoPainel)}, no arquivo ${money(i.saldoArquivo)}`); ruim = true; } }
+        else if (i.totalArquivo != null) { if (i.totalArquivo === i.totalPainel) p.push(`total confere: ${money(i.totalArquivo)}`); else { p.push(`total no fluxo ${money(i.totalPainel)}, no arquivo ${money(i.totalArquivo)}`); ruim = true; } }
+        res.push({ rotulo: `${i.rotulo}${i.vencimentoArquivo ? `, vencimento ${dm(i.vencimentoArquivo)}` : ''}`, nota: `${p.join(' · ')}.`, ruim });
+      }
+      const itens = marcarSocios([...porId.values()].sort((a, b) => (a.depois.data < b.depois.data ? -1 : a.depois.data > b.depois.data ? 1 : a.id < b.id ? -1 : 1)));
+      const cri = itens.filter(x => !x.antes).length, bx = itens.filter(x => x.antes && x.antes.status === 'previsto' && x.depois.status === 'realizado').length, aj = itens.length - cri - bx;
+      const partes = []; if (cri) partes.push(`${cri} ${cri === 1 ? 'lançamento novo' : 'lançamentos novos'}`); if (bx) partes.push(`${bx} ${bx === 1 ? 'previsto baixado' : 'previstos baixados'}`); if (aj) partes.push(`${aj} ${aj === 1 ? 'ajustado' : 'ajustados'}`);
+      const resumo = (itens.length ? `${partes.join(', ')}.` : 'Nada novo: tudo o que está nesses arquivos já estava no fluxo.') + (analisar.length ? ` ${analisar.length} ${analisar.length === 1 ? 'item vai' : 'itens vão'} para Pendentes, para conferir.` : '');
+      S.imp = { res, itens, analisar, extratoAte, contaOfx, resumo, feito: '', versao: S.versao, arquivos: lidos.filter(x => x.arq).length };
+    } catch (e) {
+      if (erro) erro.textContent = e?.message === 'motor' ? 'A importação não carregou. Confira a internet e recarregue.' : `A leitura falhou (${String(e?.message || e).slice(0, 80)}).`;
+    }
+    S.ocupado = false; render();
+  }
+  async function gravarImportacao() {
+    const I = S.imp, err = $('#fxImpErro', area); if (!I || I.feito) return;
+    try {
+      if (I.itens.length || I.analisar.length) {
+        const cs = I.contaOfx ? S.col.contas.get(I.contaOfx) : null;
+        await gravarLote(`Importação de ${I.arquivos} ${I.arquivos === 1 ? 'arquivo' : 'arquivos'}`, 'importacao', I.itens, { analisar: I.analisar.slice(0, 60), ...(cs ? { conta: I.contaOfx, extratoAteAntes: cs.extratoAte || '' } : {}) });
+        if (cs && I.extratoAte && I.extratoAte > (cs.extratoAte || '')) await ctx.store().gravarFluxo('contas', [{ id: I.contaOfx, dados: { ...cs, extratoAte: I.extratoAte } }]);
+      }
+      I.feito = `${I.itens.length ? `${I.itens.length} ${I.itens.length === 1 ? 'lançamento gravado' : 'lançamentos gravados'}.` : 'Nada para gravar.'}${I.analisar.length ? ' O que precisa de conferência está em Pendentes.' : ''}${I.itens.length ? ' Para voltar atrás, use Desfazer.' : ''}`;
+      render();
+    } catch (e) { if (err) err.textContent = erroGravar(e); }
+  }
+  async function desfazer() {
+    const u = ultimoRegistro(); if (!u) return;
+    if (S.armado !== 'desfazer') { S.armado = 'desfazer'; render(); setTimeout(() => { if (S.armado === 'desfazer') { S.armado = null; render(); } }, 8000); return; }
+    S.armado = null;
+    const docs = S.col.lancamentos, mesmo = (a, b) => !!a && !!b && ['valor', 'status', 'data', 'conta', 'categoria', 'tipo'].every(k => String(a[k] ?? '') === String(b[k] ?? ''));
+    const ops = []; let pulados = 0;
+    for (const x of u.r.itens.slice().reverse()) {
+      const cur = docs.get(x.id);
+      if (x.depois ? !mesmo(cur, x.depois) : !!cur) { pulados++; continue; }
+      ops.push({ id: x.id, dados: x.antes || null });
+    }
+    try {
+      await ctx.store().gravarFluxo('lancamentos', ops);
+      if (u.r.tipo === 'importacao' && u.r.conta && 'extratoAteAntes' in u.r) { const c = S.col.contas.get(u.r.conta); if (c) await ctx.store().gravarFluxo('contas', [{ id: u.r.conta, dados: { ...c, extratoAte: u.r.extratoAteAntes || null } }]); }
+      await ctx.store().gravarFluxo('registro', [{ id: u.id, dados: { ...u.r, desfeito: true, desfeitoEm: new Date().toISOString(), desfeitos: ops.length, pulados } }]);
+      ctx.toast?.(pulados ? `Desfeito, menos ${pulados} alterado${pulados > 1 ? 's' : ''} depois` : 'Desfeito');
+    } catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+
+  // ---------- Pendentes ----------
+  function opcoesCat(tipo, atual = '') {
+    const cats = [...S.col.categorias].map(([id, d]) => ({ id, ...d })).filter(c => (c.tipo === 'entrada' ? 'entrada' : 'saida') === tipo && !/^a-classificar/.test(c.id))
+      .sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0));
+    const grupos = new Map(); for (const c of cats) { const g = c.grupo || 'Outras'; if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push(c); }
+    return `<option value="">Escolha a categoria</option>${[...grupos].map(([g, cs]) => `<optgroup label="${esc(g)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === atual ? ' selected' : ''}>${esc(c.nome || c.id)}</option>`).join('')}</optgroup>`).join('')}`;
+  }
+  function htmlPend() {
+    const { lista, notas } = pendentes();
+    const regras = ajustesRegras();
+    const itens = lista.map(({ id, d, socio }) => `
+      <li class="fx-pend" data-fx-pend="${esc(id)}">
+        <div class="fx-item-corpo"><span class="fx-data">${dm(d.data)}</span><span class="fx-desc">${esc(d.descricao || d.contraparte || 'Sem descrição')}<small>${esc([nomeConta(d.conta), d.contraparte].filter(Boolean).join(' · '))}</small></span>${sinal({ tipo: d.tipo }, cent(d.valor))}</div>
+        ${socio ? `<p class="fx-pergunta">Pagamento a sócio: é retirada, reembolso de uma despesa da empresa ou outra coisa?</p>
+          <div class="fx-opcoes"><button type="button" class="btn" data-fx-socio="retirada">Retirada de sócio</button><button type="button" class="btn" data-fx-socio="reembolso">Reembolso</button><button type="button" class="btn" data-fx-socio="outra">Outra coisa</button></div>` : ''}
+        <div class="fx-classificar"${socio ? ' hidden' : ''}><select data-fx-cat aria-label="Categoria">${opcoesCat(d.tipo)}</select><button type="button" class="btn btn-primary" data-fx-classificar>Salvar</button></div>
+      </li>`).join('');
+    return `
+      ${cartao('A classificar', lista.length ? `<ul class="fx-lista fx-pends">${itens}</ul>` : '<p class="ge-vazio">Tudo classificado.</p>', { sub: 'Lançamentos sem categoria e pagamentos a sócio que esperam a sua resposta.' })}
+      ${notas.length ? cartao('Para conferir', notas.map(({ id, r }) => `<div class="fx-nota-reg"><p><b>${esc(r.titulo)}</b> · ${esc(quando(r.em))}</p><ul class="fx-notas">${r.analisar.map(a => `<li>${esc(a)}</li>`).join('')}</ul>
+        <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx-conferido="${esc(id)}">Conferido</button></div></div>`).join(''), { sub: 'Linhas dos extratos que o fluxo não conseguiu casar sozinho. Confira e lance pelo botão + Lançamento, se faltar.' }) : ''}
+      ${regras ? cartao('Previstos das regras', regras.mudancas.length ? `<p class="ge-nota fx-nota-topo">${regras.mudancas.length} ${regras.mudancas.length === 1 ? 'previsto precisa' : 'previstos precisam'} de ajuste pelas regras do painel (assinaturas, contas fixas, orçamentos). Nunca mexe em realizado.</p>
+        <details class="fx-grupo"><summary><span>Ver os ajustes</span></summary><ul class="fx-lista">${regras.mudancas.slice(0, 80).map(m => { const d = m.depois; return `<li class="fx-item"><div class="fx-item-corpo"><span class="fx-data">${dm(d.data)}</span><span class="fx-desc">${esc(d.descricao || '')}<small>${m.op === 'criar' ? 'Novo' : `Ajuste${m.antes && Number(m.antes.valor) !== Number(d.valor) ? ` de ${esc(money(cent(m.antes.valor)))}` : ''}`}</small></span>${sinal({ tipo: d.tipo }, cent(d.valor))}</div></li>`; }).join('')}</ul></details>
+        <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn btn-primary" data-fx="regras">Aplicar ${regras.mudancas.length}</button></div>${regras.avisos.length ? `<ul class="fx-notas">${regras.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}` : '<p class="ge-vazio">Os previstos estão em dia com as regras.</p>', { sub: 'Os previstos que o painel gerava sozinho.' }) : ''}`;
+  }
+  let regrasMemo = null;
+  function ajustesRegras() {
+    const { G } = motor(); if (!G) return null;
+    if (regrasMemo && regrasMemo.v === S.versao) return regrasMemo.p;
+    let p = null; try { p = G.planejar(new Map(S.col.lancamentos), cfg('regras'), cfg('planos'), hoje()); } catch (e) { p = { mudancas: [], avisos: [`As regras não rodaram (${String(e?.message || e).slice(0, 60)}).`] }; }
+    regrasMemo = { v: S.versao, p }; return p;
+  }
+  async function aplicarRegras() {
+    const p = ajustesRegras(); if (!p?.mudancas.length) return;
+    const agora = new Date().toISOString();
+    const itens = p.mudancas.map(m => ({ id: m.id, antes: m.antes || null, depois: { ...m.depois, ...(m.op === 'criar' ? { criadoEm: agora } : { alteradoEm: agora }) } }));
+    try { await gravarLote(`Previstos das regras (${itens.length})`, 'regras', itens); ctx.toast?.(`${itens.length} previstos ajustados`); }
+    catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+  async function classificar(id, categoria, nota = '') {
+    const d = S.col.lancamentos.get(id); if (!d || !categoria) return;
+    const depois = { ...d, categoria, alteradoEm: new Date().toISOString() };
+    delete depois.perguntaSocio;
+    if (nota) depois.obs = `${(d.obs || '').replace(/\s*Pagamento a sócio: retirada, reembolso ou outra coisa\? Confirmar antes de classificar\./, '')} ${nota}`.trim();
+    try { await gravarLote(`Classificado: ${d.descricao || id}`, 'classificar', [{ id, antes: d, depois }]); ctx.toast?.(`Classificado como ${nomeCat(categoria)}`); }
+    catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+
+  // ---------- baixa e fatura ----------
+  async function darBaixa(id) {
+    const d = S.col.lancamentos.get(id); if (!d) return;
+    const depois = { ...d, status: 'realizado', alteradoEm: new Date().toISOString() };
+    if (d.data > hoje()) depois.data = hoje();
+    try {
+      const rid = await gravarLote(`${d.tipo === 'entrada' ? 'Recebido' : 'Pago'}: ${d.descricao || id}`, 'baixa', [{ id, antes: d, depois }]);
+      ctx.toast?.(`${d.tipo === 'entrada' ? 'Recebido' : 'Pago'}: ${money(cent(d.valor))}`, { texto: 'Desfazer', fn: () => desfazerUm(rid, id, d) });
+    } catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+  async function desfazerUm(rid, id, antes) {
+    const s = ctx.store(), r = S.col.registro.get(rid);
+    await s.gravarFluxo('lancamentos', [{ id, dados: antes }]);
+    if (r) await s.gravarFluxo('registro', [{ id: rid, dados: { ...r, desfeito: true, desfeitoEm: new Date().toISOString() } }]);
+  }
+  async function confirmarFatura(fid) {
+    const f = grupoPorId(fid); if (!f?.fatura) return;
+    if (S.armado !== fid) { S.armado = fid; render(); setTimeout(() => { if (S.armado === fid) { S.armado = null; render(); } }, 8000); return; }
+    S.armado = null;
+    const agora = new Date().toISOString(), itens = [];
+    const conta = S.col.contas.get(f.conta), de = conta?.pagaPor ? { id: conta.pagaPor, ...S.col.contas.get(conta.pagaPor) } : null;
+    const pagFeito = modelo().E.lancs.some(l => l.tipo === 'transferencia' && l.status !== 'previsto' && l.contaDestino === f.conta && l.data === f.data);
+    if (!f.pag.length && !pagFeito && f.c > 0 && de?.nome) {
+      const id = idNovo(f.data);
+      itens.push({ id, antes: null, depois: { tipo: 'transferencia', conta: de.id, contaDestino: f.conta, data: f.data, valor: f.c / 100, status: 'realizado', forma: 'outro', origem: 'app', criadoEm: agora,
+        descricao: `Pagamento da ${f.descricao.replace(/^F/, 'f')}, vencimento ${dm(f.data)}`, obs: `Criado ao confirmar a fatura no app: total das compras (${money(f.c)}), saindo de ${de.nome}.` } });
+    }
+    for (const l of f.itens.concat(f.pag)) itens.push({ id: l.id, antes: l.raw, depois: { ...l.raw, status: 'realizado', alteradoEm: agora } });
+    try { await gravarLote(`Fatura confirmada: ${f.descricao}`, 'fatura', itens); ctx.toast?.(`Fatura confirmada: ${itens.length} lançamentos`); }
+    catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+
+  // ---------- formulário do lançamento ----------
+  let dlg = null, editando = null, apagarArmado = false;
+  function montarDialogo() {
+    if (dlg) return dlg;
+    dlg = document.createElement('dialog'); dlg.className = 'sheet'; dlg.id = 'dlgFluxo';
+    dlg.innerHTML = `<form method="dialog" novalidate id="formFluxo">
+      <div class="sheet-topo"><h2 id="fxTitulo">Lançamento</h2><button type="button" class="icon-btn" data-fechar aria-label="Fechar"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6.7 5.3a1 1 0 0 0-1.4 1.4L10.6 12l-5.3 5.3a1 1 0 1 0 1.4 1.4l5.3-5.3 5.3 5.3a1 1 0 0 0 1.4-1.4L13.4 12l5.3-5.3a1 1 0 0 0-1.4-1.4L12 10.6 6.7 5.3Z"/></svg></button></div>
+      <div class="sheet-corpo fx-form">
+        <fieldset><legend>Tipo</legend><div class="segmentado"><label><input type="radio" name="tipo" value="saida"><span>Saída</span></label><label><input type="radio" name="tipo" value="entrada"><span>Entrada</span></label><label><input type="radio" name="tipo" value="transferencia"><span>Transferência</span></label></div></fieldset>
+        <fieldset><legend>Situação</legend><div class="segmentado"><label><input type="radio" name="status" value="realizado"><span id="fxRotReal">Já pago</span></label><label><input type="radio" name="status" value="previsto"><span id="fxRotPrev">A pagar</span></label></div></fieldset>
+        <div class="grid2"><label>Valor (R$)<input name="valor" inputmode="decimal" autocomplete="off" placeholder="0,00"></label><label><span id="fxRotData">Data</span><input type="date" name="data"></label></div>
+        <label>Descrição<input name="descricao" autocomplete="off"></label>
+        <div class="grid2"><label><span id="fxRotConta">Sai da conta</span><select name="conta"></select></label><label id="fxCampoDestino">Para a conta<select name="contaDestino"></select></label><label id="fxCampoCat">Categoria<select name="categoria"></select></label></div>
+        <div class="grid2"><label>Quem (empresa ou pessoa)<input name="contraparte" autocomplete="off"></label><label>Forma<select name="forma"><option value="">—</option>${Object.entries(FORMAS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label></div>
+        <div class="grid2"><label>Competência (opcional)<input type="month" name="competencia"></label><span></span></div>
+        <label>Observação<input name="obs" autocomplete="off"></label>
+        <p class="erro" id="fxErro" role="alert"></p>
+      </div>
+      <div class="sheet-rodape"><button type="button" class="btn btn-perigo" data-fx-apagar hidden>Apagar</button><span class="espaco"></span><button type="button" class="btn" data-fechar>Cancelar</button><button type="submit" class="btn btn-primary">Salvar</button></div>
+    </form>`;
+    document.body.appendChild(dlg);
+    const f = $('#formFluxo', dlg);
+    $$('[data-fechar]', dlg).forEach(b => b.addEventListener('click', () => dlg.close()));
+    f.addEventListener('change', e => { if (e.target.name === 'tipo') { montarCats(); ajustar(); } if (e.target.name === 'status') ajustar(); });
+    f.addEventListener('submit', e => { e.preventDefault(); salvarForm(); });
+    $('[data-fx-apagar]', dlg).addEventListener('click', apagarForm);
+    return dlg;
+  }
+  const campo = n => $('#formFluxo', dlg).elements.namedItem(n);
+  const valorRadio = n => [...$('#formFluxo', dlg).querySelectorAll(`input[name="${n}"]`)].find(i => i.checked)?.value || '';
+  const marcarRadio = (n, v) => $$(`#formFluxo input[name="${n}"]`, dlg).forEach(i => { i.checked = i.value === v; });
+  function montarCats(atual = '') { const t = valorRadio('tipo'); if (t !== 'transferencia') campo('categoria').innerHTML = opcoesCat(t, atual).replace('Escolha a categoria', 'A classificar'); }
+  function ajustar() {
+    const t = valorRadio('tipo'), prev = valorRadio('status') === 'previsto', ent = t === 'entrada', tr = t === 'transferencia';
+    $('#fxCampoDestino', dlg).hidden = !tr; $('#fxCampoCat', dlg).hidden = tr;
+    $('#fxRotConta', dlg).textContent = ent ? 'Entra na conta' : 'Sai da conta';
+    $('#fxRotData', dlg).textContent = prev ? (ent ? 'Previsto para' : tr ? 'Agendada para' : 'Vencimento') : 'Data';
+    $('#fxRotReal', dlg).textContent = ent ? 'Já recebido' : tr ? 'Já feita' : 'Já pago';
+    $('#fxRotPrev', dlg).textContent = ent ? 'A receber' : tr ? 'Agendada' : 'A pagar';
+  }
+  function abrirForm(id = null) {
+    montarDialogo();
+    const d = id ? S.col.lancamentos.get(id) : null;
+    editando = d ? id : null; apagarArmado = false;
+    const f = $('#formFluxo', dlg); f.reset(); $('#fxErro', dlg).textContent = '';
+    $('#fxTitulo', dlg).textContent = d ? 'Editar lançamento' : 'Novo lançamento';
+    const bA = $('[data-fx-apagar]', dlg); bA.hidden = !d; bA.textContent = 'Apagar';
+    const contas = modelo().M.contas, opc = contas.map(c => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('');
+    campo('conta').innerHTML = opc; campo('contaDestino').innerHTML = opc;
+    marcarRadio('tipo', d?.tipo || 'saida'); marcarRadio('status', d?.status === 'previsto' ? 'previsto' : 'realizado');
+    campo('valor').value = d ? String(d.valor).replace('.', ',') : '';
+    campo('data').value = d?.data || hoje();
+    campo('descricao').value = d?.descricao || ''; campo('contraparte').value = d?.contraparte || ''; campo('obs').value = d?.obs || '';
+    campo('forma').value = d?.forma && FORMAS[d.forma] ? d.forma : '';
+    campo('competencia').value = d?.competencia || '';
+    if (d?.conta) { if (!contas.some(c => c.id === d.conta)) campo('conta').insertAdjacentHTML('beforeend', `<option value="${esc(d.conta)}">${esc(d.conta)}</option>`); campo('conta').value = d.conta; }
+    campo('contaDestino').value = d?.contaDestino || contas[1]?.id || '';
+    montarCats(d?.categoria || ''); ajustar();
+    if (d?.categoria && /^a-classificar/.test(d.categoria)) campo('categoria').value = '';
+    dlg.showModal();
+  }
+  function lerValor(txt) {
+    let s = String(txt ?? '').replace(/[^\d,.-]/g, '');
+    if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+    const n = parseFloat(s); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+  }
+  async function salvarForm() {
+    const erro = $('#fxErro', dlg), tipo = valorRadio('tipo'), status = valorRadio('status');
+    const valor = lerValor(campo('valor').value), data = campo('data').value, conta = campo('conta').value;
+    if (!(valor > 0)) { erro.textContent = 'Preencha o valor.'; campo('valor').focus(); return; }
+    if (!validDate(data)) { erro.textContent = 'Preencha a data.'; campo('data').focus(); return; }
+    if (!conta) { erro.textContent = 'Escolha a conta.'; return; }
+    if (tipo === 'transferencia' && campo('contaDestino').value === conta) { erro.textContent = 'A conta de destino tem de ser outra.'; return; }
+    const antes = editando ? S.col.lancamentos.get(editando) : null, agora = new Date().toISOString();
+    const depois = { ...(antes || {}), tipo, status, valor, data, conta, descricao: campo('descricao').value.trim(), contraparte: campo('contraparte').value.trim(), forma: campo('forma').value, obs: campo('obs').value.trim() };
+    if (tipo === 'transferencia') { depois.contaDestino = campo('contaDestino').value; delete depois.categoria; }
+    else { depois.categoria = campo('categoria').value || (tipo === 'entrada' ? 'a-classificar-entrada' : 'a-classificar-saida'); delete depois.contaDestino; }
+    const comp = campo('competencia').value; if (comp && comp !== data.slice(0, 7)) depois.competencia = comp; else delete depois.competencia;
+    if (antes) depois.alteradoEm = agora; else { depois.origem = 'app'; depois.criadoEm = agora; }
+    if (antes?.perguntaSocio && depois.categoria && !/^a-classificar/.test(depois.categoria)) delete depois.perguntaSocio;
+    const id = editando || idNovo(data);
+    try { await gravarLote(`${antes ? 'Editado' : 'Lançado'}: ${depois.descricao || money(cent(valor))}`, 'manual', [{ id, antes, depois }]); }
+    catch (e) { erro.textContent = erroGravar(e); return; }
+    dlg.close(); ctx.toast?.(antes ? 'Lançamento salvo' : `Lançamento de ${money(cent(valor))} gravado`);
+  }
+  async function apagarForm() {
+    if (!editando) return;
+    const b = $('[data-fx-apagar]', dlg);
+    if (!apagarArmado) { apagarArmado = true; b.textContent = 'Confirmar: apagar'; setTimeout(() => { apagarArmado = false; b.textContent = 'Apagar'; }, 6000); return; }
+    const antes = S.col.lancamentos.get(editando);
+    try { await gravarLote(`Apagado: ${antes?.descricao || editando}`, 'manual', [{ id: editando, antes, depois: null }]); }
+    catch (e) { $('#fxErro', dlg).textContent = erroGravar(e); return; }
+    dlg.close(); ctx.toast?.('Lançamento apagado (dá para desfazer em Importar)');
+  }
+
+  // ---------- migração: cópia do painel antigo ----------
+  function htmlMigrar() {
+    return `<div class="ge-grade ge-2-1">
+      ${cartao('Trazer o fluxo de caixa do painel antigo', `
+        <p class="ge-nota fx-nota-topo">O fluxo de caixa ainda está vazio aqui. Escolha o arquivo da cópia de segurança do painel Fluxo de Caixa BLOOMING: as contas, as 39 categorias, as regras e todos os lançamentos entram de uma vez. O painel antigo não muda.</p>
+        <label class="btn btn-primary fx-arquivo">${S.ocupado ? 'Trazendo…' : 'Escolher o arquivo da cópia'}<input type="file" data-fx-copia accept=".json,application/json"${S.ocupado ? ' disabled' : ''}></label>
+        ${window.__PREVIA?.fluxoCopia ? '<button type="button" class="btn" data-fx="copia-previa">Usar a cópia de 19/11 (prévia)</button>' : ''}
+        <p class="erro" id="fxCopiaErro" role="alert"></p>`)}
+      ${cartao('Como fica', `<ul class="fx-notas"><li>Mesmas contas, categorias e regras do painel.</li><li>Pagar.me concilia sozinho, de hora em hora.</li><li>Extratos do Sicredi, faturas e relatórios entram pela tela Importar, com a mesma proteção contra lançamento repetido.</li><li>Pagamento a sócio sempre pergunta antes de classificar.</li><li>O app só registra: nunca paga nem transfere.</li></ul>`)}
+    </div>`;
+  }
+  async function migrar(texto) {
+    const erro = $('#fxCopiaErro', area);
+    let j; try { j = JSON.parse(texto); } catch { if (erro) erro.textContent = 'Este arquivo não é a cópia do painel (não abriu como JSON).'; return; }
+    const c = lerCopia(j, j.legado || window.__PREVIA?.fluxoLegado || null);
+    if (c.erro) { if (erro) erro.textContent = c.erro; return; }
+    if (S.col.contas?.size) { if (erro) erro.textContent = 'O fluxo já tem contas: a cópia não foi trazida de novo.'; return; }
+    S.ocupado = true; render();
+    try {
+      const s = ctx.store(), agora = new Date().toISOString();
+      await s.gravarFluxo('categorias', Object.entries(c.categorias).map(([id, dados]) => ({ id, dados })));
+      await s.gravarFluxo('config', Object.entries(c.config).map(([id, dados]) => ({ id, dados })).concat([{ id: 'migracao', dados: { em: agora, copiaFeitaEm: c.feitaEm, ...c.resumo, por: ctx.quem?.() || '' } }]));
+      await s.gravarFluxo('lancamentos', Object.entries(c.lancamentos).map(([id, dados]) => ({ id, dados })));
+      await s.gravarFluxo('registro', [{ id: ridNovo(), dados: { em: agora, titulo: `Trazido do painel antigo: ${c.resumo.lancamentos} lançamentos (cópia de ${c.feitaEm ? new Date(c.feitaEm).toLocaleDateString('pt-BR') : 'data desconhecida'})`, tipo: 'migracao', n: c.resumo.lancamentos, itens: [], por: ctx.quem?.() || '' } }]);
+      await s.gravarFluxo('contas', Object.entries(c.contas).map(([id, dados]) => ({ id, dados }))); // contas por último: a tela só sai da migração quando tudo entrou
+      ctx.toast?.(`Fluxo trazido: ${c.resumo.lancamentos} lançamentos, ${c.resumo.contas} contas, ${c.resumo.categorias} categorias`);
+    } catch (e) { if (erro) erro.textContent = erroGravar(e); }
+    S.ocupado = false; render();
+  }
+
+  // ---------- render ----------
+  function render() {
+    if (!area) return;
+    if (!ctx.pode()) { area.innerHTML = '<div class="ge-pagina"><div class="ge-vazio-grande"><h2>Sem acesso</h2><p>Esta área aparece só para os sócios.</p></div></div>'; return; }
+    if (S.erro) {
+      const msg = S.erro?.code === 'permission-denied' ? 'Sem permissão para ler o fluxo de caixa. As regras de acesso do fluxo ainda não foram publicadas no Firebase, ou a sua conta não tem o Financeiro ligado.' : 'Não foi possível carregar o fluxo de caixa agora. Verifique a internet.';
+      area.innerHTML = `<div class="ge-pagina"><div class="ge-vazio-grande"><h2>Ops</h2><p>${esc(msg)}</p></div></div>`; return;
+    }
+    if (!carregado()) { area.innerHTML = '<div class="ge-pagina"><p class="ge-carregando">Carregando o fluxo de caixa…</p></div>'; return; }
+    if (!S.col.contas.size) { area.innerHTML = `<div class="ge-pagina">${htmlMigrar()}</div>`; ligar(); return; }
+    if (pagarmePendente()) conciliarPagarme().then(feito => { if (feito && visivel()) render(); });
+    if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
+    const corpo = { hoje: htmlHoje, agenda: htmlAgenda, lanc: htmlLanc, mes: htmlMes, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;
+    const y = window.scrollY;
+    area.innerHTML = `<div class="ge-pagina">${abas()}${corpo()}</div>`;
+    ligar();
+    if (y) window.scrollTo?.({ top: y });
+  }
+  const obs = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(es => es.forEach(e => desenhar(e.target))) : null;
+  function desenhar(el) {
+    const w = Math.floor(el.clientWidth); if (!w || !carregado() || !S.col.contas.size) return;
+    const { M } = modelo();
+    el.innerHTML = graficoSaldo(M.serie, { largura: w, altura: w < 520 ? 200 : 240, reserva: M.reserva, hoje: M.hoje });
+  }
+  function ligar() {
+    $$('[data-fx-aba]', area).forEach(b => b.addEventListener('click', () => { S.aba = b.dataset.fxAba; S.armado = null; render(); window.scrollTo?.({ top: 0 }); }));
+    $$('[data-fx-g]', area).forEach(el => { desenhar(el); obs?.observe(el); });
+    $$('[data-fx-abrir]', area).forEach(b => b.addEventListener('click', () => abrirForm(b.dataset.fxAbrir)));
+    $$('[data-fx-baixa]', area).forEach(b => b.addEventListener('click', () => darBaixa(b.dataset.fxBaixa)));
+    $$('[data-fx-fatura]', area).forEach(b => b.addEventListener('click', () => confirmarFatura(b.dataset.fxFatura)));
+    $$('[data-fx-grupo]', area).forEach(b => b.addEventListener('click', () => { const li = b.closest('li'); const g = grupoPorId(b.dataset.fxGrupo); if (!g || li.querySelector('.fx-sub')) { li.querySelector('.fx-sub')?.remove(); return; }
+      li.insertAdjacentHTML('beforeend', `<ul class="fx-sub">${g.itens.concat(g.pag || []).map(l => `<li><button type="button" class="fx-item-corpo" data-fx-abrir2="${esc(l.id)}"><span class="fx-data">${dm(l.raw.dataCompra || l.data)}</span><span class="fx-desc">${esc(l.descricao || '')}</span>${sinal(l)}</button></li>`).join('')}</ul>`);
+      $$('[data-fx-abrir2]', li).forEach(x => x.addEventListener('click', () => abrirForm(x.dataset.fxAbrir2))); }));
+    $$('[data-fx-mes]', area).forEach(b => b.addEventListener('click', () => { S.mes = b.dataset.fxMes; render(); }));
+    $$('[data-fx-mesl]', area).forEach(b => b.addEventListener('click', () => { S.mesLanc = b.dataset.fxMesl; render(); }));
+    $('[data-fx-conta]', area)?.addEventListener('change', e => { S.filtroConta = e.target.value; render(); });
+    const busca = $('[data-fx-busca]', area);
+    busca?.addEventListener('input', e => { S.busca = e.target.value; clearTimeout(S.tBusca); S.tBusca = setTimeout(() => { render(); const b = $('[data-fx-busca]', area); if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } }, 250); });
+    $('[data-fx-arquivos]', area)?.addEventListener('change', e => lerArquivos([...e.target.files]));
+    $('[data-fx-copia]', area)?.addEventListener('change', async e => { const f = e.target.files[0]; if (f) migrar(await f.text()); });
+    $$('[data-fx]', area).forEach(b => b.addEventListener('click', async () => {
+      const a = b.dataset.fx;
+      if (a === 'novo') abrirForm();
+      else if (a === 'imp-fechar') { S.imp = null; render(); }
+      else if (a === 'imp-gravar') { b.disabled = true; b.textContent = 'Gravando…'; await gravarImportacao(); }
+      else if (a === 'desfazer') desfazer();
+      else if (a === 'regras') { b.disabled = true; aplicarRegras(); }
+      else if (a === 'copia-previa') { b.disabled = true; try { const r = await fetch(window.__PREVIA.fluxoCopia); migrar(await r.text()); } catch { $('#fxCopiaErro', area).textContent = 'Não consegui abrir a cópia da prévia.'; } }
+    }));
+    $$('[data-fx-pend]', area).forEach(li => {
+      const id = li.dataset.fxPend, sel = $('[data-fx-cat]', li);
+      $('[data-fx-classificar]', li)?.addEventListener('click', () => { if (!sel.value) { sel.focus(); return; } classificar(id, sel.value, li.dataset.nota || ''); });
+      $$('[data-fx-socio]', li).forEach(b => b.addEventListener('click', () => {
+        const op = b.dataset.fxSocio;
+        if (op === 'retirada') { classificar(id, 'retiradas-socios', 'Confirmado: retirada de sócio.'); return; }
+        li.dataset.nota = op === 'reembolso' ? 'Confirmado: reembolso de despesa da empresa paga pelo sócio.' : 'Confirmado: não é retirada de sócio.';
+        $('.fx-classificar', li).hidden = false; $$('[data-fx-socio]', li).forEach(x => x.setAttribute('aria-pressed', String(x === b))); sel.focus();
+      }));
+    });
+    $$('[data-fx-conferido]', area).forEach(b => b.addEventListener('click', async () => {
+      const id = b.dataset.fxConferido, r = S.col.registro.get(id); if (!r) return;
+      try { await ctx.store().gravarFluxo('registro', [{ id, dados: { ...r, conferido: true, conferidoEm: new Date().toISOString(), conferidoPor: ctx.quem?.() || '' } }]); } catch (e) { ctx.toast?.(erroGravar(e)); }
+    }));
+  }
+
+  return { conectar, render, pendentes: () => pendentes().n, abrirForm };
+}

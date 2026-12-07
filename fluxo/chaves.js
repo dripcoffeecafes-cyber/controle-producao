@@ -1,0 +1,291 @@
+// ChavesBC: identidade de cada movimento dos arquivos (para o mesmo movimento nunca entrar duas vezes,
+// qualquer que seja o período do relatório) e leitores dos formatos que faltavam.
+// Cada linha de arquivo vira uma chave estável; cada lançamento guarda em `chaves` as linhas que ele cobre.
+// Linha com chave já conhecida = já está no painel: é ignorada na importação.
+const ChavesBC = (() => {
+  const brData = (t) => { const m = /(\d{2})[\/-](\d{2})[\/-](\d{4})/.exec(String(t || "")); if (m) return m[3] + "-" + m[2] + "-" + m[1]; const i = /(\d{4})-(\d{2})-(\d{2})/.exec(String(t || "")); return i ? i[1] + "-" + i[2] + "-" + i[3] : ""; };
+  const valor = (v) => { if (v == null || v === "" || v === "-") return 0; if (typeof v === "number") return Math.round(v * 100); const s = String(v).replace(/R\$|\s/g, ""); const n = s.includes(",") ? parseFloat(s.replace(/\./g, "").replace(",", ".")) : parseFloat(s); return Number.isFinite(n) ? Math.round(n * 100) : 0; };
+  const cent = (v) => Math.round(Number(v) * 100);
+  // data de célula de planilha: texto (dd/mm/aaaa ou aaaa-mm-dd) ou número de série do Excel
+  const dataCel = (v) => { if (typeof v === "number" && v > 30000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10); return brData(v); };
+  const idNum = (v) => String(v == null ? "" : v).replace(/\.0+$/, "").trim();
+
+  // ----- leitores novos (recebem as linhas já lidas do xlsx: matriz de células) -----
+  // fatura aberta do Itaú (xlsx do app): cabeçalho "Data | Lançamento | Parcelamento | Valor"
+  function lerItau(linhas) {
+    const hi = linhas.findIndex((l) => (l || []).some((c) => String(c || "").trim() === "Lançamento") && (l || []).some((c) => String(c || "").trim() === "Parcelamento"));
+    if (hi < 0) return null;
+    const h = linhas[hi].map((c) => String(c || "").trim()), ix = (n) => h.indexOf(n);
+    let venc = "", parcial = null, final = "";
+    for (const l of linhas.slice(0, hi)) for (let i = 0; i < (l || []).length; i++) {
+      const c = String(l[i] == null ? "" : l[i]);
+      if (/final\s*\d{2,4}/i.test(c)) { final = (/final\s*(\d{2,4})/i.exec(c) || [])[1] || ""; const ds = l.map(dataCel).filter(Boolean); if (ds.length) venc = ds[ds.length - 1]; const nums = l.filter((x) => (typeof x === "number" && !dataCel(x)) || /^\d+[.,]\d{2}$/.test(String(x || ""))); if (nums.length) parcial = valor(nums[0]); }
+    }
+    const movs = [];
+    for (const l of linhas.slice(hi + 1)) {
+      const dc = dataCel(l[ix("Data")]); if (!dc) continue;
+      const v = valor(l[ix("Valor")]); if (!v) continue;
+      const memo = String(l[ix("Lançamento")] || "").replace(/\s+/g, " ").trim(), p = /(\d+)\s*de\s*(\d+)/i.exec(String(l[ix("Parcelamento")] || ""));
+      movs.push({ dataCompra: dc, memo, parcela: p ? [Number(p[1]), Number(p[2])] : null, c: Math.abs(v), tipo: v > 0 ? "saida" : "entrada", pagamento: /^pagamento/i.test(memo), final });
+    }
+    return { formato: "fatura-itau", conta: "cartao-itau", venc, parcial, final, movs };
+  }
+  // extrato de conta do Mercado Pago (xlsx): RELEASE_DATE | TRANSACTION_TYPE | REFERENCE_ID | TRANSACTION_NET_AMOUNT | PARTIAL_BALANCE
+  function lerMpConta(linhas) {
+    const hi = linhas.findIndex((l) => (l || []).some((c) => String(c || "").trim() === "RELEASE_DATE"));
+    if (hi < 0) return null;
+    const h = linhas[hi].map((c) => String(c || "").trim()), ix = (n) => h.indexOf(n);
+    const r0 = linhas.findIndex((l) => (l || []).some((c) => String(c || "").trim() === "INITIAL_BALANCE")), res = r0 >= 0 ? linhas[r0 + 1] || [] : [];
+    const itens = [];
+    for (const l of linhas.slice(hi + 1)) {
+      const d = brData(l[ix("RELEASE_DATE")]); if (!d) continue;
+      itens.push({ data: d, tipo: String(l[ix("TRANSACTION_TYPE")] || "").trim(), id: idNum(l[ix("REFERENCE_ID")]), liquido: valor(l[ix("TRANSACTION_NET_AMOUNT")]), saldo: valor(l[ix("PARTIAL_BALANCE")]) });
+    }
+    return { formato: "mp-conta", conta: "mercado-pago", saldoInicial: valor(res[0]), saldo: valor(res[3]), itens };
+  }
+  // resumo da fatura fechada do Cartão Sicredi (CSV): total, encargos, vencimento
+  function resumoFaturaSicredi(txt) {
+    const pega = (re) => { const m = re.exec(txt); return m ? valor(m[1].replace(/"/g, "")) : null; };
+    return { fechada: /Situa[cç][aã]o\s*;\s*Fechada/i.test(txt), total: pega(/\(=\) Total desta fatura \(R\$\)\s*;\s*"?(R\$[^;"]+)/i), encargos: pega(/\(\+\) Encargos \(R\$\)\s*;\s*"?(R\$[^;"]+)/i), venc: brData((/Data de Vencimento\s*;\s*([\d\/]+)/i.exec(txt) || [])[1]) };
+  }
+
+  // ----- chave de cada linha -----
+  // classes: "mov" (vira ou já virou lançamento), "pagamento" (pagamento da fatura anterior: a transferência vem do extrato do banco),
+  // "liquidacao" (acerto interno da Pagar.me: os recebíveis já contam), "info" (não mexe em nada).
+  // Pagar.me, recebíveis: pg|transação|C ou E|n. Na planilha, n = ordem da linha na transação; o coletor (API) traz o número
+  // da parcela, que vale como n (é a mesma ordem quando a planilha tem a transação inteira, e não muda se a janela de datas corta parcelas).
+  function chavePg() {
+    const occ = new Map(), usadas = new Set();
+    return (r) => {
+      const b = ["pg", idNum(r.transacao), /estorno/i.test(r.tipo) ? "E" : "C"].join("|"), i = (occ.get(b) || 0) + 1; occ.set(b, i);
+      const p = Number(r.parcela); let k = b + "|" + (p > 0 ? p : i);
+      if (usadas.has(k)) { let j = 2; while (usadas.has(k + "." + j)) j++; k = k + "." + j; }
+      usadas.add(k); return k;
+    };
+  }
+  function chavesDe(arq) {
+    const out = [], occ = new Map(), n = (k) => { const i = (occ.get(k) || 0) + 1; occ.set(k, i); return k + "|" + i; };
+    const f = arq.formato;
+    if (f === "ofx") for (const m of arq.movs) out.push({ k: "ofx|" + m.id, classe: "mov", row: m });
+    else if (f === "fatura" || f === "fatura-itau") {
+      const pre = f === "fatura" ? "cs" : "it";
+      for (const m of arq.movs) {
+        const pag = m.pagamento || /^pagamento\b/i.test(m.memo || "");
+        const base = [pre, pag ? "pag" : "c", m.dataCompra, m.parcela ? m.parcela.join("/") : "-", m.tipo === "entrada" ? -m.c : m.c].join("|");
+        out.push({ k: n(base), classe: pag ? "pagamento" : "mov", row: m });
+      }
+    } else if (f === "pagarme-recebiveis") { const c = chavePg(); for (const it of arq.itens) out.push({ k: c(it), classe: "mov", row: it }); }
+    else if (f === "pagarme-movimentacoes") for (const it of arq.itens) out.push({ k: "pgm|" + idNum(it.id), classe: /liquida/i.test(it.tipo) ? "liquidacao" : "mov", row: it });
+    else if (f === "mp-liberacao") for (const it of arq.itens) out.push({ k: "mpl|" + idNum(it.pagamentoId), classe: "mov", row: it });
+    else if (f === "mp-conta") for (const it of arq.itens) out.push({ k: "mpl|" + idNum(it.id), classe: "mov", row: it });
+    else if (f === "mp-vendas") for (const it of arq.itens) out.push({ k: "mpv|" + idNum(it.pagamentoId || it.operacao), classe: "mov", row: it });
+    return out;
+  }
+
+  // chaves que o banco já conhece: campo `chaves` de cada lançamento e, no OFX, o `extrato.id` (FITID; "a+b" e sufixos "-taxa", "-estoque")
+  // `legado` = documento config/chaves ({lancamentos: {id: [chaves]}}): carimbo das importações feitas antes de existir o campo `chaves`
+  function conhecidas(docs, legado) {
+    const mapa = new Map();
+    for (const [id, ks] of Object.entries((legado && legado.lancamentos) || {})) for (const k of ks) if (!mapa.has(k)) mapa.set(k, id);
+    for (const [id, d] of docs) {
+      if (!d) continue;
+      for (const k of d.chaves || []) if (!mapa.has(k)) mapa.set(k, id);
+      const e = d.extrato && d.extrato.id;
+      if (e && /^\d{8,}/.test(String(e))) for (const p of String(e).split("+")) { const k = "ofx|" + p.replace(/-[a-z]+$/, ""); if (!mapa.has(k)) mapa.set(k, id); }
+    }
+    return mapa;
+  }
+
+  // separa as linhas do arquivo em já conhecidas e novas; devolve o arquivo só com as novas (para o importador antigo propor)
+  function filtrar(arq, docs, legado) {
+    const con = conhecidas(docs, legado), ks = chavesDe(arq), novas = [], vistas = [], fora = [];
+    for (const x of ks) { if (x.classe !== "mov") fora.push(x); else if (con.has(x.k)) vistas.push(Object.assign({ id: con.get(x.k) }, x)); else novas.push(x); }
+    const resto = Object.assign({}, arq); const campo = arq.movs ? "movs" : "itens"; const set = new Set(novas.map((x) => x.row));
+    resto[campo] = (arq[campo] || []).filter((r) => set.has(r));
+    return { lidas: ks.length, jaExistiam: vistas.length, novas, vistas, fora, resto };
+  }
+
+  // ----- carimbo: liga as linhas de um arquivo já importado à mão aos lançamentos que as cobrem -----
+  function carimbar(arq, docs, legado) {
+    const con = conhecidas(docs, legado), ks = chavesDe(arq), add = new Map(), sem = [];
+    const poe = (id, k) => { if (!add.has(id)) add.set(id, []); add.get(id).push(k); con.set(k, id); };
+    const usados = new Set();
+    const lista = (conta) => [...docs].filter(([, d]) => d && (d.conta === conta || d.contaDestino === conta));
+    const tem = (d, s) => !!s && (((d.extrato && d.extrato.id) || "").includes(s) || (d.obs || "").includes(s) || (d.descricao || "").includes(s));
+    const pend = [];
+    for (const x of ks) {
+      if (x.classe !== "mov" || con.has(x.k)) continue;
+      const r = x.row, f = arq.formato; let alvo = null;
+      if (f === "fatura" || f === "fatura-itau") {
+        const conta = arq.conta || "cartao-sicredi";
+        const c = lista(conta).filter(([id, d]) => !usados.has(id) && d.tipo === r.tipo && d.dataCompra === r.dataCompra && cent(d.valor) === r.c && (!r.parcela || new RegExp("parcela " + r.parcela[0] + " de " + r.parcela[1] + "\\b").test(d.descricao || "")) && (!arq.venc || !d.data || Math.abs(new Date(d.data) - new Date(arq.venc)) < 12 * 864e5));
+        // lançamento antigo sem dataCompra: vale parcela + valor + vencimento
+        const c2 = c.length || !r.parcela ? c : lista(conta).filter(([id, d]) => !usados.has(id) && !d.dataCompra && d.tipo === r.tipo && cent(d.valor) === r.c && new RegExp("parcela " + r.parcela[0] + " de " + r.parcela[1] + "\\b").test(d.descricao || "") && (!arq.venc || Math.abs(new Date(d.data) - new Date(arq.venc)) < 12 * 864e5));
+        if (c2.length) { alvo = c2[0][0]; usados.add(alvo); } else pend.push(x);
+      } else if (f === "pagarme-recebiveis") {
+        const tx = idNum(r.transacao), est = /estorno/i.test(r.tipo), dia = lista("pagarme").filter(([, d]) => d.conta === "pagarme" && d.data === r.pagamento && d.tipo !== "transferencia");
+        let c = dia.filter(([, d]) => tem(d, tx) && (est ? d.tipo === "saida" : d.tipo === "entrada"));
+        if (!c.length) c = dia.filter(([, d]) => tem(d, tx));
+        const ddmm = (r.criacao || "").slice(8, 10) + "/" + (r.criacao || "").slice(5, 7);
+        if (!c.length && !est) c = dia.filter(([, d]) => d.tipo === "entrada" && cent(d.valor) === r.bruto && !/lote/i.test(d.descricao || "") && (d.descricao || "").includes(ddmm));
+        if (!c.length) c = dia.filter(([, d]) => d.tipo === "entrada" && /lote|cobran[cç]a de 0?5\/|\(\d+ assinantes\)|\(\d+ vendas/i.test(d.descricao || ""));
+        if (!c.length && r.pagamento < "2026-11-01") c = dia.filter(([, d]) => d.tipo === "entrada");
+        if (c.length) alvo = c[0][0];
+      } else if (f === "pagarme-movimentacoes") {
+        const c = lista("pagarme").filter(([, d]) => tem(d, idNum(r.id)));
+        if (c.length) alvo = c[0][0];
+        else if (/transfer/i.test(r.tipo)) { const t = lista("pagarme").filter(([, d]) => d.tipo === "transferencia" && d.conta === "pagarme" && cent(d.valor) === Math.abs(r.saida) && Math.abs(new Date(d.data) - new Date(r.data)) < 3 * 864e5); if (t.length) alvo = t[0][0]; }
+      } else if (f === "mp-liberacao" || f === "mp-conta" || f === "mp-vendas") {
+        const pid = idNum(r.pagamentoId || r.id), op = idNum(r.operacao || "");
+        let c = lista("mercado-pago").filter(([, d]) => d.tipo === "entrada" && (tem(d, pid) || tem(d, op)));
+        if (!c.length) c = lista("mercado-pago").filter(([, d]) => tem(d, pid) || tem(d, op));
+        const liq = r.liquido != null ? r.liquido : r.bruto, dt = r.liberacao || r.data || "";
+        if (!c.length && liq < 0) c = lista("mercado-pago").filter(([, d]) => (d.tipo === "transferencia" && d.conta === "mercado-pago" || d.tipo === "saida") && cent(d.valor) === Math.abs(liq) && d.data === dt);
+        if (c.length) alvo = c[0][0];
+      }
+      if (alvo) poe(alvo, x.k); else if (!(f === "fatura" || f === "fatura-itau")) sem.push(x);
+    }
+    // cartão: duas linhas do mesmo dia que somam um lançamento (compra em dólar + IOF)
+    for (let i = 0; i < pend.length; i++) {
+      const a = pend[i]; if (!a) continue; let ok = false;
+      for (let j = i + 1; j < pend.length && !ok; j++) {
+        const b = pend[j]; if (!b || b.row.dataCompra !== a.row.dataCompra) continue;
+        const c = lista(arq.conta || "cartao-sicredi").filter(([id, d]) => !usados.has(id) && d.dataCompra === a.row.dataCompra && cent(d.valor) === a.row.c + b.row.c);
+        if (c.length) { usados.add(c[0][0]); poe(c[0][0], a.k); poe(c[0][0], b.k); pend[j] = null; ok = true; }
+      }
+      if (!ok) sem.push(a);
+    }
+    return { add, sem, lidas: ks.length };
+  }
+
+
+  // ----- extrato de conta do Mercado Pago: só o que não vem pelos relatórios de vendas e de liberação -----
+  const dif = (a, b) => Math.round((new Date(a + "T12:00:00") - new Date(b + "T12:00:00")) / 864e5);
+  const dm = (t) => t.slice(8) + "/" + t.slice(5, 7);
+  function proporConta(arq, ctx) {
+    const { docs, classificar } = ctx, itens = [], usados = new Set(ctx.ligados || []); // ligados: lançamentos que já têm linha do Mercado Pago
+    for (const r of arq.itens) {
+      const it = { mov: r, conta: arq.conta, acao: "revisar", nota: "", alvo: null };
+      if (r.liquido < 0) {
+        const c = Math.abs(r.liquido);
+        const t = [...docs].find(([id, d]) => !usados.has(id) && d.tipo === "transferencia" && d.conta === arq.conta && cent(d.valor) === c && Math.abs(dif(d.data, r.data)) <= 3 && !(d.chaves || []).some((k) => k.startsWith("mpl|")));
+        const s = [...docs].find(([id, d]) => !usados.has(id) && d.tipo === "saida" && d.conta === arq.conta && cent(d.valor) === c && Math.abs(dif(d.data, r.data)) <= 3 && !(d.chaves || []).some((k) => k.startsWith("mpl|")));
+        if (t || s) { const a = t || s; usados.add(a[0]); it.acao = "ligar"; it.alvo = a[0]; it.nota = "Já lançado: " + a[1].descricao + "."; }
+        else if (/transfer|pix enviad|retirada|saque/i.test(r.tipo)) { it.acao = "novo"; it.transferencia = true; }
+        else { it.acao = "novo"; it.regra = classificar ? classificar("saida", r.tipo) : null; if (!it.regra) it.nota = "Saída do Mercado Pago sem regra de categoria: ficou em A classificar."; }
+      } else if (r.liquido > 0) it.nota = "Entrada no extrato de conta que não está no painel: se for liberação de venda, falta o relatório de conciliação por liberação deste período.";
+      else { it.acao = "ignorar"; }
+      itens.push(it);
+    }
+    return { conta: arq.conta, itens, saldoArquivo: arq.saldo };
+  }
+  function montarConta(prop, ctx, arquivo) {
+    const { docs, agora, hoje } = ctx, out = [], ids = new Set(docs.keys());
+    const novoId = (data) => { const dia = data.replace(/-/g, ""); for (let i = 1; i < 100; i++) { const id = dia + "-mp" + String(i).padStart(2, "0"); if (!ids.has(id)) { ids.add(id); return id; } } return dia + "-mp" + Date.now(); };
+    for (const it of prop.itens) {
+      const r = it.mov, k = "mpl|" + idNum(r.id);
+      if (it.acao === "ligar") { const a = docs.get(it.alvo); out.push({ id: it.alvo, antes: a, depois: Object.assign({}, a, { chaves: (a.chaves || []).concat([k]), alteradoEm: agora }) }); continue; }
+      if (it.acao !== "novo") continue;
+      const base = { data: r.data, valor: Math.abs(r.liquido) / 100, conta: prop.conta, status: r.data <= hoje ? "realizado" : "previsto", forma: "outro", origem: "extrato", criadoEm: agora, chaves: [k], extrato: { arquivo, em: agora, id: idNum(r.id) }, obs: "Extrato de conta do Mercado Pago (" + arquivo + "): " + r.tipo + "." };
+      if (it.transferencia) Object.assign(base, { tipo: "transferencia", contaDestino: "sicredi", forma: "pix", descricao: "Transferência do Mercado Pago para o Sicredi (Pix)" });
+      else { const g = it.regra || {}; Object.assign(base, { tipo: "saida", categoria: g.categoria || "a-classificar-saida", descricao: g.descricao || r.tipo.slice(0, 80) }); if (g.contraparte) base.contraparte = g.contraparte; }
+      out.push({ id: novoId(r.data), antes: null, depois: base });
+    }
+    return out;
+  }
+
+  // ----- Pagar.me, extrato de recebíveis: lançamentos das linhas novas, com as regras do dono -----
+  // valor de tabela = assinatura (criada no dia 5 = lote do mês, ligado ao orçamento; outro dia = adesão);
+  // tabela + frete quebrado = adesão com frete (vai para a lista de análise); o resto = venda B2B, sem cliente;
+  // cobrança e estorno que se anulam = só a taxa que sobra; estorno parcial = devolução.
+  function proporPagarme(novo, inteiro, ctx) {
+    const { docs, hoje, agora, precos, arquivo } = ctx, out = [], analisar = [], ids = new Set(docs.keys());
+    const pId = (data) => { const dia = data.replace(/-/g, ""); for (let i = 1; i < 1000; i++) { const id = dia + "-p" + String(i).padStart(3, "0"); if (!ids.has(id)) { ids.add(id); return id; } } return dia + "-p" + Date.now(); };
+    const brl = (c) => (c / 100).toFixed(2).replace(".", ",");
+    const tabela = new Map(); for (const [pl, v] of Object.entries(precos || {})) if (!tabela.has(cent(v))) tabela.set(cent(v), pl);
+    const orc = (suf, ym) => { for (const [id, d] of docs) if (id.endsWith("-" + suf) && String(d.data || "").slice(0, 7) === ym && d.orcamento != null) return id; return ""; };
+    const ehEst = (r) => /estorno/i.test(r.tipo), tx = (r) => idNum(r.transacao);
+    const chave = new Map(), cPg = chavePg(); for (const r of inteiro.itens) chave.set(r, cPg(r));
+    const novas = new Set(novo.itens), porTx = new Map(); for (const r of inteiro.itens) { if (!porTx.has(tx(r))) porTx.set(tx(r), []); porTx.get(tx(r)).push(r); }
+    const base = (data, extra) => Object.assign({ data, conta: "pagarme", status: data <= hoje ? "realizado" : "previsto", origem: "extrato", criadoEm: agora }, extra);
+    const marca = (id) => ({ arquivo, em: agora, id });
+    const fora = new Set(); // linhas que não entram nos grupos do dia
+    const taxas = new Map(); function taxaDia(d, c) { taxas.set(d, (taxas.get(d) || 0) + c); }
+    for (const [t, rs] of porTx) {
+      const est = rs.filter(ehEst); if (!est.length || !rs.some((r) => novas.has(r))) continue;
+      const bruto = rs.reduce((s, r) => s + r.bruto, 0), liq = rs.reduce((s, r) => s + r.liquido, 0), cob = rs.filter((r) => !ehEst(r));
+      if (bruto === 0 && rs.every((r) => novas.has(r))) { // par que se anula: sobra a taxa
+        rs.forEach((r) => fora.add(r));
+        const data = rs.reduce((a, r) => (r.pagamento > a ? r.pagamento : a), "");
+        if (liq < 0) out.push({ id: pId(data), antes: null, depois: base(data, { tipo: "saida", categoria: "taxas-pagamento", contraparte: "Pagar.me", forma: "outro", valor: -liq / 100, descricao: "Taxa de cobrança estornada (R$ " + brl(cob.reduce((s, r) => s + r.bruto, 0)) + " de " + dm(cob[0] ? cob[0].criacao : data) + ")", obs: "Transação " + t + ": cobrança e estorno se anulam, mas a Pagar.me fica com a taxa (" + arquivo + ").", chaves: rs.map((r) => chave.get(r)), extrato: marca("pagarme-" + t) }) });
+        continue;
+      }
+      for (const r of est) { // estorno parcial, ou estorno de cobrança que já estava no painel: devolução
+        if (!novas.has(r)) continue; fora.add(r);
+        out.push({ id: pId(r.pagamento), antes: null, depois: base(r.pagamento, { tipo: "saida", categoria: "devolucoes", forma: "cartao-credito", valor: -r.bruto / 100, descricao: (bruto === 0 ? "Estorno de cobrança" : "Estorno parcial de cobrança") + " (R$ " + brl(-r.bruto) + " de R$ " + brl(cob.reduce((s, x) => s + x.bruto, 0)) + ")", obs: "Extrato de recebíveis da Pagar.me (" + arquivo + "): transação " + t + ", estorno em " + dm(r.criacao || r.pagamento) + ".", chaves: [chave.get(r)], extrato: marca("pagarme-" + t + "-estorno") }) });
+        if (r.taxa) taxaDia(r.pagamento, r.taxa);
+      }
+    }
+    // cobranças novas, por dia de pagamento e por transação
+    const dias = new Map();
+    for (const r of novo.itens) { if (fora.has(r) || ehEst(r)) continue; const k = r.pagamento + "|" + tx(r); const g = dias.get(k) || { data: r.pagamento, t: tx(r), bruto: 0, n: 0, criacao: r.criacao, metodo: r.metodo, rows: [] }; g.bruto += r.bruto; g.n++; g.rows.push(r); dias.set(k, g); taxaDia(r.pagamento, r.taxa); }
+    const lotes = new Map(), boletos = new Map();
+    for (const g of [...dias.values()].sort((a, b) => (a.data + a.t < b.data + b.t ? -1 : 1))) {
+      const ks = g.rows.map((r) => chave.get(r)), comp = g.criacao && g.criacao.slice(0, 7) !== g.data.slice(0, 7) ? g.criacao.slice(0, 7) : null;
+      if (g.metodo === "boleto") { const b = boletos.get(g.data) || { c: 0, n: 0, ks: [], ts: [], cri: g.criacao }; b.c += g.bruto; b.n++; b.ks.push(...ks); b.ts.push(g.t); boletos.set(g.data, b); continue; }
+      const plano = tabela.get(g.bruto);
+      if (plano && (g.criacao || "").slice(8) === "05") { const l = lotes.get(g.data) || { c: 0, n: 0, ks: [], cri: g.criacao }; l.c += g.bruto; l.n++; l.ks.push(...ks); lotes.set(g.data, l); continue; }
+      let e;
+      if (plano) e = { categoria: "assinaturas", descricao: "Assinatura no cartão (" + plano + "), cobrança de " + dm(g.criacao) + ", a liberar na Pagar.me em " + dm(g.data), obs: "Valor de tabela fora do lote do dia 5: adesão ou cobrança refeita. Não liga ao orçamento do mês." };
+      else {
+        const frete = [...tabela].map(([c, pl]) => [g.bruto - c, pl]).filter(([d]) => d >= 1000 && d <= 4500 && d % 100 !== 0).sort((a, b) => a[0] - b[0])[0];
+        if (frete) { e = { categoria: "assinaturas", descricao: "Assinatura nova no cartão (" + frete[1] + "), adesão em " + dm(g.criacao) + ", com frete de R$ " + brl(frete[0]), obs: "Valor = tabela + frete: tratado como adesão de assinante. Conferir com o relatório de assinantes." }; analisar.push("Pagar.me " + dm(g.data) + ": R$ " + brl(g.bruto) + " lançado como adesão (" + frete[1] + " + frete R$ " + brl(frete[0]) + "); conferir se não é venda B2B. Transação " + g.t + "."); }
+        else e = { categoria: "vendas-b2b", descricao: "Venda B2B no cartão (Pagar.me), cobrança de " + dm(g.criacao) + (g.n > 1 ? " em " + g.n + "x" : ""), obs: "Valor fora da tabela de assinaturas: venda B2B (regra do dono, 19/11/2026). Sem nome no extrato; cliente a informar." };
+      }
+      const d = base(g.data, Object.assign({ tipo: "entrada", forma: "cartao-credito", valor: g.bruto / 100, chaves: ks, extrato: marca("pagarme-" + g.t) }, e)); d.obs += " Transação " + g.t + " (" + arquivo + "). Valor bruto; taxas em lançamento próprio."; if (comp) d.competencia = comp;
+      out.push({ id: pId(g.data), antes: null, depois: d });
+    }
+    for (const [data, l] of lotes) { const o = orc("asct", data.slice(0, 7)); const d = base(data, { tipo: "entrada", categoria: "assinaturas", forma: "cartao-credito", valor: l.c / 100, chaves: l.ks, descricao: "Assinaturas no cartão, lote do dia 5, a liberar na Pagar.me em " + dm(data) + " (" + l.n + ")", obs: "Extrato de recebíveis da Pagar.me (" + arquivo + "): " + l.n + " cobranças de " + dm(l.cri) + ". Valor bruto; taxas em lançamento próprio.", extrato: marca("pagarme-" + data) }); if (o) d.orcamentoDe = o; out.push({ id: pId(data), antes: null, depois: d }); }
+    for (const [data, b] of boletos) { const o = orc("asbl", data.slice(0, 7)); const d = base(data, { tipo: "entrada", categoria: "assinaturas", forma: "boleto", valor: b.c / 100, chaves: b.ks, descricao: (b.n === 1 ? "Assinatura por boleto, liberada" : "Assinaturas por boleto, liberadas") + " na Pagar.me em " + dm(data) + (b.n > 1 ? " (" + b.n + ")" : ""), obs: "Extrato de recebíveis da Pagar.me (" + arquivo + "): transações " + b.ts.join(", ") + ".", extrato: marca("pagarme-" + b.ts[0]) }); if (o) d.orcamentoDe = o; out.push({ id: pId(data), antes: null, depois: d }); }
+    for (const [data, c] of taxas) if (c > 0) out.push({ id: pId(data), antes: null, depois: base(data, { tipo: "saida", categoria: "taxas-pagamento", contraparte: "Pagar.me", forma: "outro", valor: c / 100, descricao: "Taxas Pagar.me da liberação de " + dm(data), obs: "Operação e antecipação das cobranças novas liberadas em " + dm(data) + " (" + arquivo + ").", extrato: marca("pagarme-" + data + "-taxas") }) });
+    out.sort((a, b) => (a.id < b.id ? -1 : 1));
+    return { out, analisar };
+  }
+
+  // linha que o painel já conhece e cujo dia chegou: o previsto vira realizado (e muda de dia, se o arquivo trouxer outro)
+  function realizarVistas(arq, vistas, ctx) {
+    const { docs, hoje, agora } = ctx, out = [], f = arq.formato; if (f !== "pagarme-recebiveis" && f !== "mp-liberacao") return out;
+    const porDoc = new Map(); for (const v of vistas) { const d = v.row.pagamento || v.row.liberacao; if (!d) continue; if (!porDoc.has(v.id)) porDoc.set(v.id, new Set()); porDoc.get(v.id).add(d); }
+    for (const [id, datas] of porDoc) {
+      const a = docs.get(id); if (!a || a.status !== "previsto" || datas.size !== 1) continue;
+      const data = [...datas][0]; if (data > hoje) { if (data !== a.data && a.orcamento == null) out.push({ id, antes: a, depois: Object.assign({}, a, { data, alteradoEm: agora }) }); continue; }
+      out.push({ id, antes: a, depois: Object.assign({}, a, { status: "realizado", data, alteradoEm: agora }) });
+      // taxas e tarifas previstas para o mesmo dia, na mesma conta, acompanham
+      for (const [tid, t] of docs) if (tid !== id && t.conta === a.conta && t.status === "previsto" && t.data === a.data && t.tipo === "saida" && t.categoria === "taxas-pagamento" && !t.orcamentoTaxa && !t.regra && !out.some((x) => x.id === tid)) out.push({ id: tid, antes: t, depois: Object.assign({}, t, { status: "realizado", data, alteradoEm: agora }) });
+    }
+    return out;
+  }
+
+  // ----- fatura de cartão: onde a fatura está no painel, total e linhas que mudaram -----
+  // dia em que o painel guarda esta fatura (pode ser o dia útil seguinte ao vencimento): o das linhas já conhecidas
+  function vencNoPainel(vistas, docs) {
+    const n = new Map(); for (const v of vistas) { const d = docs.get(v.id); if (d && d.data) n.set(d.data, (n.get(d.data) || 0) + 1); }
+    let m = "", q = 0; for (const [d, c] of n) if (c > q) { m = d; q = c; } return m;
+  }
+  // lançamentos desta fatura cujas linhas não estão mais no arquivo (valor em dólar reajustado, compra cancelada): nunca apaga, só avisa
+  function sumidos(arq, docs, legado, venc) {
+    const noArq = new Set(chavesDe(arq).map((x) => x.k)), pre = arq.formato === "fatura" ? "cs|" : "it|", out = [];
+    const doLegado = (legado && legado.lancamentos) || {};
+    for (const [id, d] of docs) {
+      if (!d || d.conta !== arq.conta || d.tipo === "transferencia" || d.data !== venc) continue;
+      const ks = (d.chaves || []).concat(doLegado[id] || []).filter((k) => k.startsWith(pre));
+      if (ks.length && !ks.some((k) => noArq.has(k))) out.push({ id, d });
+    }
+    return out;
+  }
+  // total das compras reais da fatura (sem orçamentos nem previstos gerados pelas regras, como a média do Leadteam)
+  function totalFatura(docs, conta, venc) { let s = 0; for (const [, d] of docs) if (d && d.conta === conta && d.data === venc && d.tipo !== "transferencia" && d.orcamento == null && !d.regra) s += d.tipo === "entrada" ? -cent(d.valor) : cent(d.valor); return s; }
+
+  return { lerItau, lerMpConta, resumoFaturaSicredi, chavesDe, conhecidas, filtrar, carimbar, proporConta, montarConta, proporPagarme, realizarVistas, vencNoPainel, sumidos, totalFatura, brData, valor };
+})();
+if (typeof module !== "undefined") module.exports = { ChavesBC };

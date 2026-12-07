@@ -69,8 +69,29 @@ export function criarStoreLocal() {
     onPublico(nome, cb) { return this.onColecao('pub_' + nome, cb); },
     salvarPublico(nome, d) { return this.salvarDoc('pub_' + nome, d); },
     excluirPublico(nome, id) { return this.excluirDoc('pub_' + nome, id); },
+
+    // Fluxo de caixa (fluxo/banco/{nome} no Firebase). No teste fica no aparelho; na prévia, só na memória.
+    onFluxo(nome, cb) { const c = fluxoLocal(nome); c.ouvintes.add(cb); cb(new Map(c.docs)); return () => c.ouvintes.delete(cb); },
+    async gravarFluxo(nome, ops) {
+      const c = fluxoLocal(nome);
+      for (const o of ops) { if (o.dados) c.docs.set(o.id, limparDoc(o.dados)); else c.docs.delete(o.id); }
+      c.salvar(); c.emitir();
+    },
+    onFluxoPagarme(cb) { cb(window.__PREVIA?.fluxoPagarme || null); return () => {}; },
   };
 }
+
+const fluxosLocais = {};
+function fluxoLocal(nome) {
+  if (fluxosLocais[nome]) return fluxosLocais[nome];
+  const chave = `cp_fluxo_${nome}_v1`, memoria = !!window.__PREVIA;
+  const c = { docs: new Map(memoria ? [] : Object.entries(lerLocal(chave, {}))), ouvintes: new Set() };
+  c.emitir = () => c.ouvintes.forEach(cb => cb(new Map(c.docs)));
+  c.salvar = () => { if (!memoria && !gravarLocalOk(chave, Object.fromEntries(c.docs))) throw new Error('sem-espaco'); };
+  return (fluxosLocais[nome] = c);
+}
+// Firestore não aceita undefined: o documento vai como JSON puro
+const limparDoc = d => JSON.parse(JSON.stringify(d));
 
 const colecoesLocais = {};
 function colecaoLocal(nome) {
@@ -184,6 +205,30 @@ export async function criarStoreFirebase(firebaseConfig, chave) {
     onVendas(cb, onErro) {
       return fs.onSnapshot(fs.collection(db, 'vendas'),
         snap => cb(Object.fromEntries(snap.docs.map(d => [d.id, d.data()]))),
+        err => onErro && onErro(err));
+    },
+
+    // Fluxo de caixa: fluxo/banco/{lancamentos|contas|categorias|config|registro}. Lê e grava só quem tem financeiro: true.
+    // Entrega Map(id -> dados). Gravação em lotes (até 400 por vez); dados null = apagar.
+    onFluxo(nome, cb, onErro) {
+      return fs.onSnapshot(fs.collection(db, 'fluxo', 'banco', nome),
+        snap => cb(new Map(snap.docs.map(d => [d.id, d.data()]))),
+        err => onErro && onErro(err));
+    },
+    async gravarFluxo(nome, ops) {
+      for (let i = 0; i < ops.length; i += 400) {
+        const lote = fs.writeBatch(db);
+        for (const o of ops.slice(i, i + 400)) {
+          const ref = fs.doc(db, 'fluxo', 'banco', nome, o.id);
+          if (o.dados) lote.set(ref, limparDoc(o.dados)); else lote.delete(ref);
+        }
+        await lote.commit();
+      }
+    },
+    // Recebíveis do Pagar.me linha a linha (financeiro/fluxo_pagarme), gravados pelo coletor: a conciliação automática lê daqui
+    onFluxoPagarme(cb, onErro) {
+      return fs.onSnapshot(fs.doc(db, 'financeiro', 'fluxo_pagarme'),
+        snap => cb(snap.exists() ? snap.data() : null),
         err => onErro && onErro(err));
     },
   };

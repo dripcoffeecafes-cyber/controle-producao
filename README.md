@@ -90,6 +90,9 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
 | `graficos.js` | Gráficos em SVG sem biblioteca: colunas empilhadas, ranking, barra de partes, dica ao tocar |
 | `tema.css` | Visual do sistema de gestão (entra depois do `styles.css`) |
 | `gestao/index.html` | O endereço `/gestao` abre o app |
+| `fluxo.js` | Área Fluxo de caixa (telas, migração do painel antigo, importação de extratos, conciliação automática do Pagar.me) |
+| `fluxo/calculo.js` | Contas do fluxo: saldos, previstos, resultado do mês, leitura da cópia do painel (funções puras) |
+| `fluxo/importar.js`, `relatorios.js`, `chaves.js`, `rotina.js`, `motor.js` | Motor do painel Fluxo de Caixa BLOOMING, reaproveitado sem mudar a lógica: lê OFX, faturas, relatórios do Pagar.me e do Mercado Pago, evita duplicidade por chave e gera os previstos pelas regras. Carregado só quando a área abre |
 
 ## Página do cliente (Monte seu kit)
 
@@ -121,6 +124,18 @@ Sistema de gestão dos sócios, dentro deste mesmo app (mesmo login, mesmo ender
 - **Pedido pago vira venda direta (sem lançar de novo):** ao marcar Pago num pedido com valor (no cartão ou no formulário), o app pergunta a empresa e onde o dinheiro caiu, e grava no pedido `empresa` e `contaRecebimento`. Cancelar a pergunta não marca o pedido como pago. Conta pela data `pagoEm` e pelo `valor`. Não conta: pedido pago pela loja ou pelo Mercado Livre (`contaRecebimento: 'loja'`, porque essa venda já chega pelo coletor), pedido cancelado, pedido só com sinal e pedido pago antes de 07/12/2026 sem a conta (assim nada é contado duas vezes). Na tela Venda direta, tocar num pedido pago troca a conta.
 - **Quem vê:** os sócios (perfil com `financeiro: true`); entram direto no Painel. A Operação (Produção, Kits, Leads, Custos, Notas, Extração) continua igual, com o visual novo.
 - **Dados:** `vendas/*` e `financeiro/recebiveis`, gravados de hora em hora pelo coletor `gestao-coletor` (repositório privado). O README de lá é o mapa completo do sistema.
+
+## Fluxo de caixa (em prévia, ainda não no ar)
+
+Substitui o painel Fluxo de Caixa BLOOMING (artefato do claude.ai), com as mesmas contas, as 39 categorias e as regras dele. Está no ramo `fluxo-caixa`, **fora do `main`**: entra no ar só com o ok do Adriano (decisão de 07/12/2026). O painel antigo não é alterado; ele segue oficial até a migração. O Fluxo de Caixa ADRIANO (pessoal) fica fora.
+
+- **Abas:** Hoje (saldo das contas, o que vence, gráfico do saldo até 90 dias com a reserva mínima), A pagar e receber, Lançamentos (busca, lançar à mão), Mês (resultado por grupo de categoria), Importar (OFX do Sicredi, faturas Sicredi e Itaú, relatórios do Pagar.me e do Mercado Pago), Pendentes (a classificar, retirada de sócio a confirmar, o que a importação não conseguiu casar).
+- **Só lê dinheiro:** o app nunca paga nem transfere; só registra o que os extratos e relatórios mostram.
+- **Pagar.me automático:** o coletor grava `financeiro/fluxo_pagarme` (recebíveis com transação e parcela); quando chega uma leitura nova, o app concilia sozinho: o que já estava no fluxo vira realizado no dia, cobrança nova vira previsto (lote do dia 5 ligado ao orçamento do mês), estorno e taxa em lançamento próprio. Saque para o Sicredi é transferência. Duplicidade: cada linha tem a chave `pg|transação|C ou E|parcela`; recebível lançado à mão sem chave é reconhecido pela transação antes (como o painel faz). Conferido em 07/12/2026 com os 126 recebíveis reais contra os lançamentos do painel: nenhum repetido. O que não casa vai para Pendentes uma vez só.
+- **Mercado Pago:** por enquanto pela importação do relatório (aba Importar), como no painel.
+- **Sócios:** nada é separado por sócio; retirada de sócio pergunta antes de classificar.
+- **Migração (no dia de pôr no ar):** 1) no painel antigo, Rotina > "Fazer cópia agora"; 2) baixar a cópia (com as chaves antigas das importações juntas) e guardar no computador; 3) no app, Fluxo de caixa > "Trazer do painel antigo" com esse arquivo. Só roda com o fluxo vazio. Desfazer: cada gravação fica no registro e volta com dois toques.
+- **Dados:** `fluxo/banco/{lancamentos|contas|categorias|config|registro}` no Firestore. Leitura e escrita só para membro ativo com `financeiro: true`. O bloco dessas regras está no `gestao-coletor` (`src/regras-firebase.js`, workflow `regras-firebase`) e é publicado junto com o ok de pôr no ar.
 
 ## Recebíveis
 

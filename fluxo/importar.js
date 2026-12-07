@@ -1,0 +1,212 @@
+// ---------- importação de extratos: lê o arquivo e propõe o que fazer com cada movimento ----------
+// Função pura. Nada é gravado aqui: o painel mostra a proposta, o dono confere e só então grava.
+const ImportarBC = (() => {
+  const pad = (n) => String(n).padStart(2, "0");
+  const cent = (v) => Math.round(Number(v) * 100);
+  const semAc = (t) => String(t || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const diff = (a, b) => Math.round((new Date(a + "T12:00:00") - new Date(b + "T12:00:00")) / 864e5);
+  const addM = (data, n) => { const [y, m, d] = data.split("-").map(Number); const x = new Date(y, m - 1 + n, 1); const ult = new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate(); return x.getFullYear() + "-" + pad(x.getMonth() + 1) + "-" + pad(Math.min(d, ult)); };
+  const brData = (t) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(t).trim()); return m ? m[3] + "-" + m[2] + "-" + m[1] : ""; };
+  const valorBR = (t) => { const s = String(t).replace(/R\$|\s|"/g, ""); const neg = /^-|-$/.test(s); const n = Math.round(parseFloat(s.replace(/-/g, "").replace(/\./g, "").replace(",", ".")) * 100); return Number.isFinite(n) ? (neg ? -n : n) : NaN; };
+  const palavras = (t) => new Set(semAc(t).split(/[^A-Z0-9]+/).filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !PARADAS.has(w)));
+  const PARADAS = new Set(["PAGAMENTO", "RECEBIMENTO", "LIQUIDACAO", "BOLETO", "SICREDI", "LTDA", "PIX_DEB", "PIX_CRE", "PIX_CRED", "COMERCIO", "SERVICOS", "INDUSTRIAL", "VENDA", "ASSINATURA", "PREVISTO", "MENSALIDADE", "CLUBE", "PARCELA", "ORCAMENTO"]);
+  const nomeBate = (memo, d) => { const a = palavras(memo); for (const w of palavras((d.contraparte || "") + " " + (d.descricao || ""))) if (a.has(w)) return true; return false; };
+
+  // ----- leitura dos arquivos -----
+  function lerOFX(txt) {
+    const tag = (bloco, t) => { const m = new RegExp("<" + t + ">([^<\\r\\n]*)", "i").exec(bloco); return m ? m[1].trim() : ""; };
+    const data = (t) => (t && t.length >= 8 ? t.slice(0, 4) + "-" + t.slice(4, 6) + "-" + t.slice(6, 8) : "");
+    const movs = [];
+    for (const m of txt.matchAll(/<STMTTRN>([\s\S]*?)<\/STMTTRN>/gi)) {
+      const b = m[1], c = Math.round(parseFloat(tag(b, "TRNAMT").replace(",", ".")) * 100);
+      if (!Number.isFinite(c) || c === 0) continue;
+      movs.push({ id: tag(b, "FITID") || tag(b, "REFNUM"), data: data(tag(b, "DTPOSTED")), tipo: c > 0 ? "entrada" : "saida", c: Math.abs(c), memo: tag(b, "MEMO").replace(/\s+/g, " ") });
+    }
+    const bal = /<LEDGERBAL>[\s\S]*?<BALAMT>([^<\r\n]+)/i.exec(txt);
+    return { formato: "ofx", banco: tag(txt, "BANKID"), conta: tag(txt, "ACCTID"), movs, saldo: bal ? Math.round(parseFloat(bal[1]) * 100) : null };
+  }
+
+  function lerFaturaSicredi(txt) {
+    const linhas = txt.replace(/^﻿/, "").split(/\r?\n/);
+    let venc = "", final = "";
+    const movs = [];
+    for (const l of linhas) {
+      const cols = l.split(";").map((x) => x.trim());
+      if (/^Data de Vencimento/i.test(cols[0])) venc = brData(cols[1]);
+      else if (/^Cart[aã]o$/i.test(cols[0]) && /X{2}/.test(cols[1] || "")) final = (cols[1].match(/(\d{4})\s*$/) || [])[1] || "";
+      else if (/^\d{2}\/\d{2}\/\d{4}$/.test(cols[0]) && cols.length >= 4) {
+        const v = valorBR(cols[3]); if (!Number.isFinite(v) || v === 0) continue;
+        const p = /\((\d+)\/(\d+)\)/.exec(cols[2] || "");
+        movs.push({ dataCompra: brData(cols[0]), memo: cols[1].replace(/\s+/g, " "), parcela: p ? [Number(p[1]), Number(p[2])] : null, c: Math.abs(v), tipo: v > 0 ? "saida" : "entrada", final });
+      }
+    }
+    return { formato: "fatura", venc, movs };
+  }
+
+  function ler(nome, txt) {
+    if (/<OFX>/i.test(txt) || /OFXHEADER/i.test(txt)) return lerOFX(txt);
+    if (/Data de Vencimento/i.test(txt) && /Hist[oó]rico de Despesas/i.test(txt)) return lerFaturaSicredi(txt);
+    return null;
+  }
+
+  // ----- classificação por regra do fornecedor -----
+  function classificar(R, conta, tipo, memo) {
+    const M = semAc(memo);
+    for (const r of R.classificacao || []) {
+      if (r.conta && r.conta !== conta) continue;
+      if (r.tipo && r.tipo !== tipo) continue;
+      try { if (new RegExp(r.padrao, "i").test(M)) return r; } catch (e) {}
+    }
+    return null;
+  }
+  const budgetDoMes = (docs, suf, ym) => { for (const [id, d] of docs) if (id.endsWith("-" + suf) && String(d.data || "").slice(0, 7) === ym && d.orcamento != null) return id; return ""; };
+  const budgetDaData = (docs, suf, data) => { const id = data.replace(/-/g, "") + "-" + suf; return docs.has(id) ? id : budgetDoMes(docs, suf, data.slice(0, 7)); };
+
+  // combinações de vendas por Pix que, com a taxa do Safe2Pay descontada, dão o valor creditado
+  function combinacoes(cands, alvoC, taxa) {
+    const out = [], lista = cands.slice(0, 14);
+    const rec = (i, soma, esc) => {
+      if (out.length > 3) return;
+      if (esc.length) { const liq = soma - Math.round(soma * taxa); if (Math.abs(liq - alvoC) <= esc.length) out.push(esc.slice()); }
+      for (let j = i; j < lista.length; j++) { if (soma + lista[j].c > alvoC * 1.05 + 100) continue; esc.push(lista[j]); rec(j + 1, soma + lista[j].c, esc); esc.pop(); }
+    };
+    rec(0, 0, []);
+    return out;
+  }
+
+  // ----- proposta para cada movimento -----
+  function propor(arq, ctx) {
+    const { docs, R, hoje, contas } = ctx; // docs: Map id -> dados (todos os lançamentos)
+    const itens = [];
+    const usados = new Set();
+    const cfgI = R.importacao || {};
+    if (arq.formato === "ofx") {
+      const conta = (cfgI.bancos || {})[arq.banco] || "";
+      if (!conta) return { erro: "Este extrato é do banco " + arq.banco + ", que não está ligado a nenhuma conta do painel." };
+      const cdoc = contas.get(conta) || {};
+      const ate = cdoc.extratoAte || "";
+      const fitids = new Set(); for (const [, d] of docs) if (d.extrato && d.extrato.id) fitids.add(String(d.extrato.id));
+      const prevs = []; for (const [id, d] of docs) {
+        if (d.status !== "previsto" || d.orcamento != null || d.orcamentoTaxa) continue;
+        const mexe = d.tipo === "transferencia" ? d.conta === conta || d.contaDestino === conta : d.conta === conta;
+        if (mexe) prevs.push({ id, d, c: cent(d.valor), tipoAqui: d.tipo === "transferencia" ? (d.conta === conta ? "saida" : "entrada") : d.tipo });
+      }
+      // "já lançado" só vale para lançamento que ainda não está ligado a outra linha do banco (senão dois Pix de mesmo valor na mesma semana se confundem)
+      const jaLigado = (d) => (d.extrato && /^\d{8,}/.test(String(d.extrato.id || ""))) || (d.chaves || []).some((k) => k.startsWith("ofx|"));
+      const reais = []; for (const [id, d] of docs) if (d.status === "realizado" && !jaLigado(d) && (d.conta === conta || d.contaDestino === conta)) reais.push({ id, d, c: cent(d.valor), tipoAqui: d.tipo === "transferencia" ? (d.conta === conta ? "saida" : "entrada") : d.tipo });
+      for (const m of arq.movs) {
+        const it = { mov: m, conta, acao: "novo", alvo: null, cands: [], nota: "" };
+        if (m.id && fitids.has(m.id)) { it.acao = "ignorar"; it.nota = "Já importado antes."; it.oculto = true; itens.push(it); continue; }
+        const dup = reais.find((r) => r.tipoAqui === m.tipo && r.c === m.c && Math.abs(diff(r.d.data, m.data)) <= 3 && !usados.has(r.id));
+        if (dup) { usados.add(dup.id); it.acao = "ignorar"; it.alvo = dup.id; it.nota = "Já lançado: " + dup.d.descricao + "."; it.dup = true; itens.push(it); continue; }
+        if (ate && m.data <= ate) { it.acao = "ignorar"; it.nota = "Data anterior à última conciliação desta conta (" + ate.split("-").reverse().join("/") + ") e sem lançamento igual: confira antes de gravar."; it.antigo = true; }
+        const mesmo = prevs.filter((p) => p.tipoAqui === m.tipo && p.c === m.c && Math.abs(diff(p.d.data, m.data)) <= 10 && !usados.has(p.id));
+        const comNome = mesmo.filter((p) => nomeBate(m.memo, p.d));
+        let exato = mesmo.length === 1 ? mesmo[0] : comNome.length === 1 ? comNome[0] : null;
+        if (exato && !it.antigo) { usados.add(exato.id); it.acao = "conciliar"; it.alvo = exato.id; itens.push(it); continue; }
+        if (mesmo.length > 1) it.cands = mesmo.map((p) => p.id);
+        // repasse do Safe2Pay: um crédito pode juntar várias vendas por Pix, com a taxa descontada
+        if (m.tipo === "entrada" && /SAFE2PAY/.test(semAc(m.memo)) && cfgI.taxaSafe2Pay) {
+          const pix = prevs.filter((p) => p.tipoAqui === "entrada" && p.d.conta === conta && !usados.has(p.id) && Math.abs(diff(p.d.data, m.data)) <= 21).sort((a, b) => a.d.data < b.d.data ? -1 : 1);
+          const cs = combinacoes(pix, m.c, cfgI.taxaSafe2Pay);
+          if (cs.length === 1 && !it.antigo) { it.acao = "repasse"; it.combo = cs[0].map((p) => p.id); cs[0].forEach((p) => usados.add(p.id)); itens.push(it); continue; }
+          if (cs.length > 1) { it.combos = cs.map((c) => c.map((p) => p.id)); it.nota = "Repasse do Safe2Pay com mais de uma combinação de vendas possível."; }
+        }
+        if (!it.cands.length) {
+          const pert = prevs.filter((p) => p.tipoAqui === m.tipo && !usados.has(p.id) && Math.abs(diff(p.d.data, m.data)) <= 20 && nomeBate(m.memo, p.d) && Math.abs(p.c - m.c) <= Math.max(500, p.c * 0.2));
+          if (pert.length) { it.cands = pert.map((p) => p.id); if (!it.nota) it.nota = "Previsto parecido (nome igual, valor ou data diferente): confira."; }
+        }
+        const r = classificar(R, conta, m.tipo, m.memo);
+        it.regra = r;
+        if (it.cands.length || it.combos) it.acao = it.antigo ? "ignorar" : "revisar";
+        else if (r && r.transferencia) it.acao = it.antigo ? "ignorar" : "novo";
+        itens.push(it);
+      }
+      // saldo: o que o painel terá nesta conta depois de gravar, para comparar com o banco
+      return { conta, itens, saldoBanco: arq.saldo, ultimo: arq.movs.reduce((a, m) => (m.data > a ? m.data : a), "") };
+    }
+    if (arq.formato === "fatura") {
+      const conta = arq.conta || cfgI.faturaSicredi || "cartao-sicredi";
+      if (!arq.venc) return { erro: "Não achei a data de vencimento na planilha da fatura." };
+      const prevs = []; for (const [id, d] of docs) if (d.conta === conta && d.tipo !== "transferencia" && d.orcamento == null) prevs.push({ id, d, c: cent(d.valor) });
+      for (const m of arq.movs) {
+        const it = { mov: Object.assign({ data: arq.venc }, m), conta, acao: "novo", alvo: null, cands: [], nota: "" };
+        const ja = prevs.find((p) => !usados.has(p.id) && p.d.data === arq.venc && p.c === m.c && (!p.d.dataCompra || p.d.dataCompra === m.dataCompra));
+        if (ja) { usados.add(ja.id); it.acao = "ignorar"; it.alvo = ja.id; it.nota = "Já lançado: " + ja.d.descricao + "."; it.dup = true; itens.push(it); continue; }
+        const quase = prevs.filter((p) => !usados.has(p.id) && p.d.data === arq.venc && p.c === m.c);
+        if (quase.length) { it.cands = quase.map((p) => p.id); it.acao = "revisar"; it.nota = "Mesmo valor nesta fatura, com outra data de compra: confira."; }
+        it.regra = classificar(R, conta, m.tipo, m.memo);
+        itens.push(it);
+      }
+      return { conta, itens, venc: arq.venc };
+    }
+    return { erro: "Formato de arquivo não reconhecido." };
+  }
+
+  // ----- documentos a gravar, a partir da proposta e das escolhas do dono -----
+  function montar(prop, ctx, arquivo) {
+    const { docs, R, agora } = ctx, out = []; // [{id, antes, depois}]
+    const ids = new Set(docs.keys());
+    const novoId = (data, letra) => { const dia = data.replace(/-/g, ""); for (let i = 1; i < 1000; i++) { const id = dia + "-" + letra + pad(i).padStart(3, "0"); if (!ids.has(id)) { ids.add(id); return id; } } return dia + "-" + letra + Date.now(); };
+    const dm = (t) => t.slice(8) + "/" + t.slice(5, 7);
+    const forma = (memo) => /PIX/.test(semAc(memo)) ? "pix" : /BOLETO/.test(semAc(memo)) ? "boleto" : /^TED|DOC/.test(semAc(memo)) ? "transferencia" : "";
+    const marca = { id: "", arquivo, em: agora };
+    for (const it of prop.itens) {
+      const m = it.mov;
+      if (it.acao === "ignorar") continue;
+      if (it.acao === "conciliar" && it.alvo) {
+        const a = docs.get(it.alvo), d = Object.assign({}, a, { status: "realizado", data: m.data, valor: m.c / 100, alteradoEm: agora, extrato: Object.assign({}, marca, { id: m.id || "" }) });
+        if (a.data !== m.data) d.obs = ((a.obs ? a.obs + " " : "") + "Conciliado com o extrato em " + dm(m.data) + " (previsto para " + dm(a.data) + ").").trim();
+        out.push({ id: it.alvo, antes: a, depois: d });
+        // pagamento de fatura: as compras previstas dessa fatura também passam para realizado
+        if (a.tipo === "transferencia" && ctx.contas.get(a.contaDestino) && ctx.contas.get(a.contaDestino).tipo === "cartao") {
+          for (const [id, x] of docs) if (x.conta === a.contaDestino && x.status === "previsto" && x.data === a.data && x.tipo !== "transferencia") out.push({ id, antes: x, depois: Object.assign({}, x, { status: "realizado", alteradoEm: agora }) });
+        }
+        continue;
+      }
+      if (it.acao === "repasse" && it.combo) {
+        let bruto = 0;
+        for (const id of it.combo) { const a = docs.get(id); bruto += Math.round(a.valor * 100); out.push({ id, antes: a, depois: Object.assign({}, a, { status: "realizado", data: m.data, alteradoEm: agora, obs: ((a.obs ? a.obs + " " : "") + "Recebido em " + dm(m.data) + " pelo repasse do Safe2Pay (" + (m.c / 100).toFixed(2).replace(".", ",") + " creditados).").trim(), extrato: Object.assign({}, marca, { id: m.id || "" }) }) }); }
+        const taxa = bruto - m.c;
+        if (taxa > 0) { const id = novoId(m.data, "i"); out.push({ id, antes: null, depois: { tipo: "saida", data: m.data, valor: taxa / 100, descricao: "Taxa Safe2Pay do repasse de vendas Pix de " + dm(m.data), categoria: "taxas-pagamento", conta: prop.conta, status: "realizado", forma: "outro", contraparte: "Safe2Pay", obs: "Safe2Pay: repasse de vendas Pix. Diferença entre o bruto das vendas e o valor creditado.", origem: "extrato", criadoEm: agora, extrato: Object.assign({}, marca, { id: (m.id || "") + "-taxa" }) } }); }
+        continue;
+      }
+      if (it.acao === "conciliar-com" && it.escolhido) { // revisão confirmada pelo dono
+        const a = docs.get(it.escolhido), d = Object.assign({}, a, { status: "realizado", data: m.data, valor: m.c / 100, alteradoEm: agora, extrato: Object.assign({}, marca, { id: m.id || "" }), obs: ((a.obs ? a.obs + " " : "") + "Conciliado com o extrato em " + dm(m.data) + (cent(a.valor) !== m.c ? " (valor previsto " + String(a.valor).replace(".", ",") + ")" : "") + ".").trim() });
+        out.push({ id: it.escolhido, antes: a, depois: d });
+        continue;
+      }
+      // novo lançamento
+      const r = it.regra || {}, fat = prop.venc;
+      const cat = it.categoria || r.categoria || (m.tipo === "entrada" ? "a-classificar-entrada" : "a-classificar-saida");
+      const base = { data: m.data, valor: m.c / 100, conta: prop.conta, origem: "extrato", criadoEm: agora };
+      if (r.transferencia && !it.categoria) {
+        Object.assign(base, { tipo: "transferencia", descricao: r.descricao || "Transferência", status: "realizado" });
+        if (m.tipo === "entrada") { base.conta = r.transferencia; base.contaDestino = prop.conta; } else base.contaDestino = r.transferencia;
+      } else Object.assign(base, { tipo: m.tipo, categoria: cat, descricao: r.descricao || m.memo.slice(0, 80), status: fat ? "previsto" : "realizado" });
+      const f = fat ? (m.tipo === "saida" ? "cartao-credito" : "outro") : forma(m.memo); if (f) base.forma = f;
+      if (r.contraparte) base.contraparte = r.contraparte;
+      base.obs = fat ? "Planilha da fatura (" + arquivo + ")" + (m.final ? ", cartão final " + m.final : "") + "." : "Extrato: " + m.memo + ".";
+      if (r.obs) base.obs += " " + r.obs;
+      if (fat) base.dataCompra = m.dataCompra;
+      if (!fat) base.extrato = Object.assign({}, marca, { id: m.id || "" });
+      if (r.orcamento && base.tipo !== "transferencia") { const b = budgetDaData(docs, r.orcamento, m.data); if (b) base.orcamentoDe = b; }
+      if (m.parcela && m.parcela[1] > 1) base.descricao = (r.descricao || m.memo.slice(0, 60)) + ", parcela " + m.parcela[0] + " de " + m.parcela[1];
+      const id = novoId(m.data, fat ? "c" : "i");
+      out.push({ id, antes: null, depois: base });
+      if (fat && m.parcela && m.parcela[0] < m.parcela[1]) {
+        for (let k = m.parcela[0] + 1; k <= m.parcela[1]; k++) {
+          const dk = addM(fat, k - m.parcela[0]);
+          const dup = [...docs.values()].some((x) => x.conta === prop.conta && x.data === dk && cent(x.valor) === m.c && x.dataCompra === m.dataCompra);
+          if (dup) continue;
+          out.push({ id: novoId(dk, "c"), antes: null, depois: Object.assign({}, base, { data: dk, descricao: (r.descricao || m.memo.slice(0, 60)) + ", parcela " + k + " de " + m.parcela[1], obs: base.obs + " Parcela estimada com o valor da primeira; ajustar quando a fatura mostrar o valor certo.", orcamentoDe: undefined }) });
+        }
+      }
+    }
+    for (const o of out) if (o.depois) for (const k of Object.keys(o.depois)) if (o.depois[k] === undefined) delete o.depois[k];
+    return out;
+  }
+
+  return { ler, propor, montar, classificar };
+})();
+if (typeof module !== "undefined") module.exports = { ImportarBC };
