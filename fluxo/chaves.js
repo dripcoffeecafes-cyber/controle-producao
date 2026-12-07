@@ -172,7 +172,7 @@ const ChavesBC = (() => {
         const s = [...docs].find(([id, d]) => !usados.has(id) && d.tipo === "saida" && d.conta === arq.conta && cent(d.valor) === c && Math.abs(dif(d.data, r.data)) <= 3 && !(d.chaves || []).some((k) => k.startsWith("mpl|")));
         if (t || s) { const a = t || s; usados.add(a[0]); it.acao = "ligar"; it.alvo = a[0]; it.nota = "Já lançado: " + a[1].descricao + "."; }
         else if (/transfer|pix enviad|retirada|saque/i.test(r.tipo)) { it.acao = "novo"; it.transferencia = true; }
-        else { it.acao = "novo"; it.regra = (classificar ? classificar("saida", r.tipo) : null) || (/^Tarifa/i.test(r.tipo) ? { categoria: "taxas-pagamento", descricao: r.tipo.replace(/ \([^)]*\)$/, "") + " do Mercado Pago", contraparte: "Mercado Pago" } : null); if (!it.regra) it.nota = "Saída do Mercado Pago sem regra de categoria: ficou em A classificar."; }
+        else { it.acao = "novo"; it.regra = (classificar ? classificar("saida", r.tipo) : null) || (/^Tarifa/i.test(r.tipo) ? { categoria: "taxas-pagamento", descricao: r.tipo.replace(/ \([^)]*\)$/, "") + " do Mercado Pago", contraparte: "Mercado Pago" } : /^Frete/i.test(r.tipo) ? { categoria: "fretes", descricao: "Frete cobrado pelo Mercado Livre", contraparte: "Mercado Livre" } : null); if (!it.regra) it.nota = "Saída do Mercado Pago sem regra de categoria: ficou em A classificar."; }
       } else if (r.liquido > 0) it.nota = "Entrada no extrato de conta que não está no painel: se for liberação de venda, falta o relatório de conciliação por liberação deste período.";
       else { it.acao = "ignorar"; }
       itens.push(it);
