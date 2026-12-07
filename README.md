@@ -110,7 +110,7 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
 
 ## Gestão (Painel, Vendas, Clientes, Recebíveis)
 
-Sistema de gestão dos sócios, dentro deste mesmo app (mesmo login, mesmo endereço; `/gestao` também abre). No ar desde 07/12/2026, com o ok do Adriano (veio do ramo `sistema-novo`). Para voltar à versão anterior, o último commit antes dele é `f490a95`. Plano: este sistema faz tudo o que o app de gestão antigo fazia; desligar o antigo só com novo ok do Adriano (decisão de 07/12/2026).
+Sistema de gestão dos sócios, dentro deste mesmo app (mesmo login, mesmo endereço; `/gestao` também abre). No ar desde 07/12/2026, com o ok do Adriano (veio do ramo `sistema-novo`); ele conferiu Produção, Orçar kit com fotos e Recebíveis com os dados reais no mesmo dia. Para voltar à versão anterior, o último commit antes dele é `f490a95`. Plano: este sistema faz tudo o que o app de gestão antigo fazia; desligar o antigo só com novo ok do Adriano (decisão de 07/12/2026).
 
 - **Painel:** faturamento do período com comparação, pedidos, ticket médio, a receber em 30 dias, faturamento mês a mês por canal, divisão por canal, mais vendidos, clientes da loja, a receber por dia.
 - **Vendas:** filtro por período e canal, gráfico por dia ou por mês, tabela por canal (com líquido do Mercado Pago), formas de pagamento, produtos.
