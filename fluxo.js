@@ -863,6 +863,13 @@ export function criarFluxo(ctx) {
       ${cartao('Como fica', `<ul class="fx-notas"><li>Mesmas contas, categorias e regras do painel.</li><li>Pagar.me concilia sozinho, de hora em hora.</li><li>Extratos do Sicredi, faturas e relatórios entram pela tela Importar, com a mesma proteção contra lançamento repetido.</li><li>Pagamento a sócio sempre pergunta antes de classificar.</li><li>O app só registra: nunca paga nem transfere.</li></ul>`)}
     </div>`;
   }
+  async function copiaPrevia() {
+    let texto = null;
+    try { const r = await fetch(window.__PREVIA.fluxoCopia); if (r.ok) texto = await r.text(); } catch {}
+    if (texto == null) { render(); const e = $('#fxCopiaErro', area); if (e) e.textContent = 'Não consegui abrir a cópia da prévia.'; return; }
+    await migrar(texto);
+    if (!S.col.contas?.size && !S.ocupado) render();
+  }
   async function migrar(texto) {
     const erro = $('#fxCopiaErro', area);
     let j; try { j = JSON.parse(texto); } catch { if (erro) erro.textContent = 'Este arquivo não é a cópia do painel (não abriu como JSON).'; return; }
@@ -891,7 +898,11 @@ export function criarFluxo(ctx) {
       area.innerHTML = `<div class="ge-pagina"><div class="ge-vazio-grande"><h2>Ops</h2><p>${esc(msg)}</p></div></div>`; return;
     }
     if (!carregado()) { area.innerHTML = '<div class="ge-pagina"><p class="ge-carregando">Carregando o fluxo de caixa…</p></div>'; return; }
-    if (!S.col.contas.size) { area.innerHTML = `<div class="ge-pagina">${htmlMigrar()}</div>`; ligar(); return; }
+    if (!S.col.contas.size) {
+      // prévia: a cópia de exemplo entra sozinha, para a Visão geral abrir já com os dados
+      if (window.__PREVIA?.fluxoCopia && !S.copiaAuto && !S.ocupado) { S.copiaAuto = true; area.innerHTML = '<div class="ge-pagina"><p class="ge-carregando">Carregando o fluxo de caixa de exemplo…</p></div>'; copiaPrevia(); return; }
+      area.innerHTML = `<div class="ge-pagina">${htmlMigrar()}</div>`; ligar(); return;
+    }
     // uma rodada por vez: Pagar.me e Mercado Pago, depois vendas e pedidos, depois os previstos das regras
     if (algumPendente()) conciliarAuto().then(feito => { if (feito && visivel()) render(); });
     else integracaoAuto().then(feito => feito ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); }));
@@ -949,7 +960,7 @@ export function criarFluxo(ctx) {
       else if (a === 'imp-gravar') { b.disabled = true; b.textContent = 'Gravando…'; await gravarImportacao(); }
       else if (a === 'desfazer') desfazer();
       else if (a === 'regras') { b.disabled = true; aplicarRegras(); }
-      else if (a === 'copia-previa') { b.disabled = true; try { const r = await fetch(window.__PREVIA.fluxoCopia); migrar(await r.text()); } catch { $('#fxCopiaErro', area).textContent = 'Não consegui abrir a cópia da prévia.'; } }
+      else if (a === 'copia-previa') { b.disabled = true; copiaPrevia(); }
     }));
     $$('[data-fx-pend]', area).forEach(li => {
       const id = li.dataset.fxPend, sel = $('[data-fx-cat]', li);
