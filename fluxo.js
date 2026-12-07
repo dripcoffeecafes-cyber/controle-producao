@@ -474,9 +474,9 @@ export function criarFluxo(ctx) {
       ${cartao('A classificar', lista.length ? `<ul class="fx-lista fx-pends">${itens}</ul>` : '<p class="ge-vazio">Tudo classificado.</p>', { sub: 'Lançamentos sem categoria e pagamentos a sócio que esperam a sua resposta.' })}
       ${notas.length ? cartao('Para conferir', notas.map(({ id, r }) => `<div class="fx-nota-reg"><p><b>${esc(r.titulo)}</b> · ${esc(quando(r.em))}</p><ul class="fx-notas">${r.analisar.map(a => `<li>${esc(a)}</li>`).join('')}</ul>
         <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx-conferido="${esc(id)}">Conferido</button></div></div>`).join(''), { sub: 'Linhas dos extratos que o fluxo não conseguiu casar sozinho. Confira e lance pelo botão + Lançamento, se faltar.' }) : ''}
-      ${regras ? cartao('Previstos das regras', regras.mudancas.length ? `<p class="ge-nota fx-nota-topo">${regras.mudancas.length} ${regras.mudancas.length === 1 ? 'previsto precisa' : 'previstos precisam'} de ajuste pelas regras do painel (assinaturas, contas fixas, orçamentos). Nunca mexe em realizado.</p>
+      ${regras ? cartao('Previstos das regras', regras.mudancas.length ? `<p class="ge-nota fx-nota-topo">${regras.mudancas.length} ${regras.mudancas.length === 1 ? 'previsto vencido precisa' : 'previstos vencidos precisam'} de ajuste pelas regras do painel (assinaturas, contas fixas, orçamentos). Os de hoje em diante entram sozinhos; os vencidos esperam o seu toque. Nunca mexe em realizado.</p>
         <details class="fx-grupo"><summary><span>Ver os ajustes</span></summary><ul class="fx-lista">${regras.mudancas.slice(0, 80).map(m => { const d = m.depois; return `<li class="fx-item"><div class="fx-item-corpo"><span class="fx-data">${dm(d.data)}</span><span class="fx-desc">${esc(d.descricao || '')}<small>${m.op === 'criar' ? 'Novo' : `Ajuste${m.antes && Number(m.antes.valor) !== Number(d.valor) ? ` de ${esc(money(cent(m.antes.valor)))}` : ''}`}</small></span>${sinal({ tipo: d.tipo }, cent(d.valor))}</div></li>`; }).join('')}</ul></details>
-        <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn btn-primary" data-fx="regras">Aplicar ${regras.mudancas.length}</button></div>${regras.avisos.length ? `<ul class="fx-notas">${regras.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}` : '<p class="ge-vazio">Os previstos estão em dia com as regras.</p>', { sub: 'Os previstos que o painel gerava sozinho.' }) : ''}`;
+        <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn btn-primary" data-fx="regras">Aplicar ${regras.mudancas.length}</button></div>${regras.avisos.length ? `<ul class="fx-notas">${regras.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}` : '<p class="ge-vazio">Em dia. Os previstos das regras entram sozinhos ao abrir o fluxo.</p>', { sub: 'Assinaturas, contas fixas e orçamentos, como no painel.' }) : ''}`;
   }
   let regrasMemo = null;
   function ajustesRegras() {
@@ -491,6 +491,23 @@ export function criarFluxo(ctx) {
     const itens = p.mudancas.map(m => ({ id: m.id, antes: m.antes || null, depois: { ...m.depois, ...(m.op === 'criar' ? { criadoEm: agora } : { alteradoEm: agora }) } }));
     try { await gravarLote(`Previstos das regras (${itens.length})`, 'regras', itens); ctx.toast?.(`${itens.length} previstos ajustados`); }
     catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+  // Previstos das regras entram sozinhos (escolha do Adriano, 07/12/2026: "Entrar sozinhos"): ao abrir o fluxo, cria e
+  // atualiza os previstos de hoje em diante. Nunca mexe em realizado, em lançamento fixo nem em previsto vencido (esses
+  // ficam em Pendentes, com o botão Aplicar). Cada rodada fica no registro e pode ser desfeita em Importar.
+  let regrasAutoV = -1;
+  const regrasAutoLista = p => { const h = hoje(); return (p?.mudancas || []).filter(m => m.depois?.data >= h && (!m.antes || m.antes.data >= h)); };
+  async function regrasAuto() {
+    if (S.regrasRodando || regrasAutoV === S.versao || !ctx.pode()) return false;
+    regrasAutoV = S.versao;
+    try { await carregarMotor(); } catch { return false; }
+    const lista = regrasAutoLista(ajustesRegras()); if (!lista.length) return false;
+    S.regrasRodando = true;
+    const agora = new Date().toISOString();
+    const itens = lista.map(m => ({ id: m.id, antes: m.antes || null, depois: { ...m.depois, ...(m.op === 'criar' ? { criadoEm: agora } : { alteradoEm: agora }) } }));
+    try { await gravarLote(`Previstos das regras, automático (${itens.length})`, 'regras', itens); return true; }
+    catch { return false; }
+    finally { S.regrasRodando = false; }
   }
   async function classificar(id, categoria, nota = '') {
     const d = S.col.lancamentos.get(id); if (!d || !categoria) return;
@@ -669,6 +686,7 @@ export function criarFluxo(ctx) {
     if (!carregado()) { area.innerHTML = '<div class="ge-pagina"><p class="ge-carregando">Carregando o fluxo de caixa…</p></div>'; return; }
     if (!S.col.contas.size) { area.innerHTML = `<div class="ge-pagina">${htmlMigrar()}</div>`; ligar(); return; }
     if (algumPendente()) conciliarAuto().then(feito => { if (feito && visivel()) render(); });
+    else regrasAuto().then(feito => { if (feito && visivel()) render(); });
     if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
     const corpo = { hoje: htmlHoje, agenda: htmlAgenda, lanc: htmlLanc, mes: htmlMes, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;
     const y = window.scrollY;
