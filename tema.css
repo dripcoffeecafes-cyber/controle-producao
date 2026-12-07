@@ -598,3 +598,26 @@ body.ge-com-lado { overflow: hidden; }
   body.imprimindo-relatorio .so-impressao { display: block; font-size: 11px; margin: 0 0 8px; }
   @page { margin: 14mm 12mm; }
 }
+
+/* ---------- Assinaturas ---------- */
+.ge-2 { grid-template-columns: 1fr; }
+@media (min-width: 900px) { .ge-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ge-mini-2 { grid-template-columns: 1fr 1fr; }
+.ge-mini-2 strong { font-size: 21px; }
+.ge-tabela-clique tbody tr { cursor: pointer; }
+.ge-tabela-clique tbody tr:hover td { background: var(--surface-2); }
+.ge-tabela-clique tbody tr:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.ge-safras td, .ge-safras th { padding-left: 8px; }
+.ge-safras td:first-child, .ge-safras th:first-child { padding-left: 0; }
+.ge-st { display: inline-block; font-size: 11.5px; font-weight: 650; padding: 1px 8px; border-radius: 999px; line-height: 1.6; white-space: nowrap; background: var(--surface-2); color: var(--ink); }
+.ge-st-active { background: color-mix(in srgb, var(--sobe) 16%, var(--surface)); }
+.ge-st-overdue { background: color-mix(in srgb, var(--desce) 16%, var(--surface)); }
+.ge-st-paused, .ge-st-processing { background: color-mix(in srgb, var(--serie-4) 22%, var(--surface)); }
+.ge-st-inactive, .ge-st-finalized { color: var(--ink-2); }
+.g-s-st-active { fill: var(--sobe); background: var(--sobe); }
+.g-s-st-overdue { fill: var(--desce); background: var(--desce); }
+.g-s-st-paused { fill: var(--serie-4); background: var(--serie-4); }
+.g-s-st-processing { fill: var(--serie-1); background: var(--serie-1); }
+.g-s-st-inactive { fill: var(--g-zero); background: var(--g-zero); }
+.g-s-st-finalized { fill: var(--line); background: var(--line); }
+.g-seg-parte.g-s-st-paused span, .g-seg-parte.g-s-st-inactive span, .g-seg-parte.g-s-st-finalized span { color: #0b0b0b; }

@@ -1,12 +1,13 @@
 // Painéis de gestão: Painel (visão geral), Vendas e Clientes.
 // Lê vendas/* e financeiro/recebiveis (gravados de hora em hora pelo coletor gestao-coletor).
-// Só aparece para quem tem financeiro: true no perfil. Só leitura das APIs: o único dado gravado aqui é o
-// cadastro de clientes feito à mão (fluxo/banco/clientes), que fica só no app.
+// Só aparece para quem tem financeiro: true no perfil. Só leitura: nada é gravado aqui. O cadastro de clientes vem só
+// da Betalabs (vendas/clientes_betalabs_pN, copiado pelo coletor); venda sem cliente da Betalabs é "Cliente não informado".
 import * as M from './vendas-modelo.js';
 import { colunas, ranking, segmentada, legenda, ligarDicas, real, realInteiro, realCompacto } from './graficos.js';
 import { totais as totaisRecebiveis } from './financeiro.js';
 import * as U from './gestao-ui.js';
 import * as C from './clientes-modelo.js';
+import * as A from './assinaturas-modelo.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = x => `${x >= 0 ? '+' : '−'}${Math.abs(Math.round(x * 100))}%`;
@@ -14,9 +15,9 @@ const dataCurta = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 export function criarPainel(ctx) {
   // ctx: { store: () => store, pode: () => boolean, irPara: area => void, hoje?: () => 'AAAA-MM-DD', toast?: texto => void, quem?: () => nome }
-  const S = { docs: undefined, receb: undefined, erro: null, periodo: 'mes', canal: '', lanc: [], pedidos: [], cad: [], versao: 0,
+  const S = { docs: undefined, receb: undefined, erro: null, periodo: 'mes', canal: '', lanc: [], pedidos: [], versao: 0,
     vf: null, vord: { col: 'data', dir: 'desc' }, vlim: 100, vsel: '',
-    cf: { busca: '', de: '', ate: '', tipo: [], fonte: [], canal: [], totalMin: '', totalMax: '', pedidosMin: '', pedidosMax: '' }, cord: { col: 'total', dir: 'desc' }, clim: 100, csel: '' };
+    cf: { busca: '', de: '', ate: '', tipo: [], uf: [], canal: [], totalMin: '', totalMax: '', pedidosMin: '', pedidosMax: '' }, cord: { col: 'total', dir: 'desc' }, clim: 100, csel: '' };
   const hoje = () => (ctx.hoje ? ctx.hoje() : M.hojeISO());
   // filtros de Vendas: começa no mês atual
   S.vf = { busca: '', de: hoje().slice(0, 8) + '01', ate: hoje(), canal: [], origem: [], fonte: [], forma: [], situacao: [], valorMin: '', valorMax: '', cliente: [], produto: [] };
@@ -25,7 +26,7 @@ export function criarPainel(ctx) {
   ligarDicas();
 
   function conectar() {
-    S.docs = undefined; S.receb = undefined; S.erro = null; S.lanc = []; S.pedidos = []; S.cad = []; S.versao++;
+    S.docs = undefined; S.receb = undefined; S.erro = null; S.lanc = []; S.pedidos = []; S.versao++;
     const s = ctx.store();
     if (!ctx.pode() || !s?.onVendas) return [];
     const re = () => { S.versao++; if (atual && !areas[atual].hidden) render(atual); ctx.aoDados?.(); };
@@ -35,8 +36,6 @@ export function criarPainel(ctx) {
       // vendas diretas: lançamentos da tela Venda direta e pedidos pagos da Produção
       s.onColecao ? s.onColecao('vendasDiretas', d => { S.lanc = d; re(); }, () => { S.lanc = []; re(); }) : null,
       s.onPedidos ? s.onPedidos(d => { S.pedidos = d; re(); }) : null,
-      // cadastro de clientes feito à mão no app (fica só no app)
-      s.onFluxo ? s.onFluxo('clientes', mapa => { S.cad = [...mapa].map(([id, d]) => ({ ...d, id })); re(); }, () => { S.cad = []; re(); }) : null,
     ];
   }
 
@@ -103,14 +102,17 @@ export function criarPainel(ctx) {
       <p class="ge-rodape">Atualizado ${esc(atualizado())}. Vendas pagas: loja e Clube pelo Pagar.me, juntos com os pedidos da Betalabs sem contar duas vezes; Mercado Livre e outros pelo Mercado Pago, já sem estornos e sem as compras da empresa; vendas diretas lançadas na tela Venda direta.</p>`;
   }
 
-  // ---------- dados ligados: vendas + clientes (cadastro feito à mão + quem vem das vendas) ----------
+  // ---------- dados ligados: vendas + clientes da Betalabs + assinaturas ----------
   let cacheLig = null;
   function ligados() {
-    const chave = `${S.versao}`;
+    const chave = `${S.versao}|${hoje()}`;
     if (cacheLig && cacheLig.chave === chave) return cacheLig;
-    const vendas = M.vendasDe(S.docs || {}, M.diretasDe(S.lanc, S.pedidos));
-    const U = C.unificar(vendas, S.cad || []);
-    cacheLig = { chave, vendas, ...U };
+    const docs = S.docs || {};
+    const vendas = M.vendasDe(docs, M.diretasDe(S.lanc, S.pedidos));
+    const cadastro = C.lerCadastro(docs);
+    const assinaturas = A.montar(A.lerAssinaturas(docs), A.pedidosDeAssinatura(docs), hoje());
+    const U = C.unificar(vendas, cadastro, assinaturas);
+    cacheLig = { chave, vendas, cadastro, assinaturas, cadastroEm: docs.clientes_betalabs?.atualizado || '', assinaturasEm: docs.assinaturas_betalabs?.atualizado || '', ...U };
     return cacheLig;
   }
   const nomeForma = v => M.FORMAS[v.forma] || 'Outras';
@@ -139,7 +141,7 @@ export function criarPainel(ctx) {
     const { deVenda, porId } = ligados();
     return [
       { id: 'data', nome: 'Data', tipo: 'data', valor: v => v.data },
-      { id: 'cliente', nome: 'Cliente', tipo: 'texto', valor: v => v.cliente?.nome || '', html: v => (v.cliente ? esc(porId.get(deVenda.get(v.id))?.nome || v.cliente.nome) : '<span class="ge-fraco">não informado</span>'), filtro: v => (deVenda.get(v.id) ? { campo: 'cliente', valor: deVenda.get(v.id), rotulo: v.cliente?.nome } : null) },
+      { id: 'cliente', nome: 'Cliente', tipo: 'texto', valor: v => (deVenda.get(v.id) ? porId.get(deVenda.get(v.id))?.nome || v.cliente?.nome || '' : C.NAO_INFORMADO), html: v => (deVenda.get(v.id) ? esc(porId.get(deVenda.get(v.id))?.nome || v.cliente.nome) : `<span class="ge-fraco">${C.NAO_INFORMADO}</span>`), filtro: v => (deVenda.get(v.id) ? { campo: 'cliente', valor: deVenda.get(v.id), rotulo: v.cliente?.nome } : null) },
       { id: 'itens', nome: 'Itens', tipo: 'texto', valor: resumoItens, html: v => `<span class="ge-corta">${esc(resumoItens(v))}</span>` },
       { id: 'canal', nome: 'Canal', tipo: 'texto', valor: v => M.NOME_CANAL[v.canal], html: v => `<i class="g-chave g-s-${esc(v.canal)}"></i>${esc(M.NOME_CANAL[v.canal])}`, filtro: v => ({ campo: 'canal', valor: v.canal }) },
       { id: 'origem', nome: 'Origem', tipo: 'texto', valor: v => (v.manual ? 'Lançada à mão' : 'Automática'), html: v => `<span class="ge-badge ${v.manual ? 'ge-badge-manual' : 'ge-badge-api'}">${v.manual ? 'Manual' : 'API'}</span>`, filtro: v => ({ campo: 'origem', valor: origemDe(v) }) },
@@ -212,7 +214,7 @@ export function criarPainel(ctx) {
       <dl class="ge-ficha">${campos.filter(([, x]) => x).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
       <h3 class="ge-lado-h">Cliente</h3>
       ${cli ? `<p class="ge-lado-cli"><b>${esc(cli.nome)}</b><small>${cli.pedidos} ${cli.pedidos === 1 ? 'pedido' : 'pedidos'} · ${esc(real(cli.total))} no total</small></p>
-        <div class="vd-botoes"><button type="button" class="btn" data-lado-cli="${esc(cli.id)}">Ver cliente</button><button type="button" class="btn" data-lado-filtrar="${esc(cli.id)}">Só vendas deste cliente</button></div>` : `<p class="ge-vazio">${v.canal === 'ml' || v.canal === 'outros' ? 'O Mercado Pago não informa o cliente.' : 'Venda sem cliente informado.'}</p>`}
+        <div class="vd-botoes"><button type="button" class="btn" data-lado-cli="${esc(cli.id)}">Ver cliente</button><button type="button" class="btn" data-lado-filtrar="${esc(cli.id)}">Só vendas deste cliente</button></div>` : `<p class="ge-vazio">${C.NAO_INFORMADO}. ${v.canal === 'ml' || v.canal === 'outros' ? 'O Mercado Pago não informa o cliente.' : 'O cadastro vem só da Betalabs, e esta venda não tem cliente lá.'}</p>`}
       <h3 class="ge-lado-h">Itens</h3>
       ${U.tabela([{ id: 'nome', nome: 'Item', tipo: 'texto', valor: i => i.nome }, { id: 'qtd', nome: 'Qtd.', tipo: 'numero', valor: i => i.qtd }, { id: 'valor', nome: 'Valor', tipo: 'moeda', valor: i => i.valor }], (v.itens || []).map((i, k) => ({ ...i, id: String(k) })), { clicavel: false })}
       ${v.obs ? `<p class="ge-nota">${esc(v.obs)}</p>` : ''}
@@ -234,15 +236,15 @@ export function criarPainel(ctx) {
     setTimeout(() => areas.vendas.querySelector('#listaVendas')?.scrollIntoView({ block: 'start' }), 30);
   }
 
-  // ---------- Clientes ----------
-  const tagsCliente = c => [c.clube ? 'clube' : '', c.pedidos > 1 ? 'recompra' : '', c.pedidos === 0 ? 'semcompra' : '', c.cadastro ? 'cadastro' : 'semcadastro'].filter(Boolean);
+  // ---------- Clientes (cadastro só da Betalabs, só leitura) ----------
+  const tagsCliente = c => [c.assinante ? 'assinante' : '', c.clube ? 'clube' : '', c.pedidos > 1 ? 'recompra' : '', c.pedidos === 0 ? 'semcompra' : '', c.cadastro ? '' : 'semcadastro'].filter(Boolean);
   function defClientes() {
     const { clientes } = ligados();
     return [
-      { campo: 'busca', rotulo: 'Busca', tipo: 'busca', dica: 'Nome, empresa, cidade, telefone', de: c => [c.nome, c.cadastro?.empresa, c.cadastro?.cidade, c.cadastro?.uf, c.cadastro?.telefone, c.cadastro?.email, c.cadastro?.obs].join(' ') },
+      { campo: 'busca', rotulo: 'Busca', tipo: 'busca', dica: 'Nome, e-mail, telefone, CPF, cidade', de: c => [c.nome, c.email, c.telefone, c.cadastro?.documento, c.cidade, c.uf, ...(c.cadastro?.tags || [])].join(' ') },
       { campo: 'periodo', rotulo: 'Última compra', tipo: 'periodo', de: c => c.ultima },
-      { campo: 'tipo', rotulo: 'Situação', tipo: 'opcoes', de: tagsCliente, opcoes: [{ v: 'clube', t: 'Assinante do Clube' }, { v: 'recompra', t: 'Comprou mais de uma vez' }, { v: 'semcompra', t: 'Sem compras' }, { v: 'cadastro', t: 'Com cadastro' }, { v: 'semcadastro', t: 'Sem cadastro' }] },
-      { campo: 'fonte', rotulo: 'Origem', tipo: 'opcoes', de: c => [...c.fontes], opcoes: distintos(clientes.flatMap(c => [...c.fontes]), x => x) },
+      { campo: 'tipo', rotulo: 'Situação', tipo: 'opcoes', de: tagsCliente, opcoes: [{ v: 'assinante', t: 'Assinatura ativa' }, { v: 'clube', t: 'Já foi do Clube' }, { v: 'recompra', t: 'Comprou mais de uma vez' }, { v: 'semcompra', t: 'Sem compras' }, { v: 'semcadastro', t: 'Cadastro ainda não copiado' }] },
+      { campo: 'uf', rotulo: 'UF', tipo: 'opcoes', de: c => c.uf, opcoes: distintos(clientes, c => c.uf) },
       { campo: 'canal', rotulo: 'Canal', tipo: 'opcoes', de: c => [...c.canais], opcoes: M.CANAIS.map(c => ({ v: c.id, t: c.nome })) },
       { campo: 'total', rotulo: 'Total R$', tipo: 'faixa', de: c => c.total },
       { campo: 'pedidos', rotulo: 'Pedidos', tipo: 'faixa', de: c => c.pedidos },
@@ -250,54 +252,72 @@ export function criarPainel(ctx) {
   }
   function colunasClientes() {
     return [
-      { id: 'nome', nome: 'Cliente', tipo: 'texto', valor: c => c.nome, html: c => `${esc(c.nome)}${c.clube ? ' <span class="ge-selo">Clube</span>' : ''}${c.cadastro?.empresa ? `<small class="ge-sub">${esc(c.cadastro.empresa)}</small>` : ''}` },
-      { id: 'fontes', nome: 'Origem', tipo: 'texto', valor: c => [...c.fontes].join(', '), html: c => [...c.fontes].map(f => `<span class="ge-badge ${f === 'Cadastro' || f === 'Venda direta' || f === 'Pedido da Produção' ? 'ge-badge-manual' : 'ge-badge-api'}">${esc(f)}</span>`).join(' ') },
-      { id: 'cidade', nome: 'Cidade', tipo: 'texto', valor: c => [c.cadastro?.cidade, c.cadastro?.uf].filter(Boolean).join(' / ') },
+      { id: 'nome', nome: 'Cliente', tipo: 'texto', valor: c => c.nome, html: c => `${esc(c.nome)}${c.assinante ? ' <span class="ge-selo">Clube</span>' : ''}${c.cadastro?.pj ? '<small class="ge-sub">Empresa</small>' : ''}` },
+      { id: 'email', nome: 'E-mail', tipo: 'texto', valor: c => c.email },
+      { id: 'telefone', nome: 'Telefone', tipo: 'texto', valor: c => c.telefone },
+      { id: 'cidade', nome: 'Cidade', tipo: 'texto', valor: c => [c.cidade, c.uf].filter(Boolean).join(' / ') },
       { id: 'pedidos', nome: 'Pedidos', tipo: 'numero', valor: c => c.pedidos },
       { id: 'total', nome: 'Total comprado', tipo: 'moeda', valor: c => c.total },
       { id: 'ticket', nome: 'Ticket médio', tipo: 'moeda', valor: c => (c.pedidos ? c.ticket : null) },
       { id: 'ultima', nome: 'Última compra', tipo: 'data', valor: c => c.ultima },
+      { id: 'desde', nome: 'Cadastro desde', tipo: 'data', valor: c => c.clienteDesde },
     ];
   }
   function htmlClientes() {
     const { vendas, p } = base();
     const cl = M.clientes(vendas, p.de, p.ate);
-    const def = defClientes(), { clientes } = ligados();
+    const def = defClientes(), { clientes, cadastro, cadastroEm } = ligados();
     const lista = U.aplicar(clientes, def, S.cf);
     const soma = lista.reduce((s, c) => s + c.total, 0), ped = lista.reduce((s, c) => s + c.pedidos, 0);
+    const semCad = clientes.filter(c => !c.cadastro).length;
     return `
       ${filtros()}
       <div class="ge-grade ge-topo">
         <div class="ge-hero"><span>Clientes que compraram · ${esc(p.rotulo)}</span><strong>${cl.ativos.toLocaleString('pt-BR')}</strong><small class="ge-delta neutro">${cl.novos} novos e ${cl.voltaram} que já eram clientes</small></div>
-        ${tile('Clientes', clientes.length.toLocaleString('pt-BR'), `<small class="ge-delta neutro">${clientes.filter(c => c.cadastro).length} com cadastro</small>`)}
-        ${tile('Compraram mais de uma vez', `${Math.round(cl.recompra * 100)}%`, '<small class="ge-delta neutro">dos clientes identificados</small>')}
+        ${tile('Clientes na Betalabs', cadastro.length.toLocaleString('pt-BR'), `<small class="ge-delta neutro">${clientes.filter(c => c.assinante).length} com assinatura ativa</small>`)}
+        ${tile('Compraram mais de uma vez', `${Math.round(cl.recompra * 100)}%`, '<small class="ge-delta neutro">dos clientes da Betalabs com compra</small>')}
         ${tile('Novos no período', cl.novos.toLocaleString('pt-BR'), '<small class="ge-delta neutro">primeira compra</small>')}
       </div>
       <section class="ge-cartao" id="listaClientes">
-        <header><div><h3>Controle de clientes</h3><p>${lista.length.toLocaleString('pt-BR')} ${lista.length === 1 ? 'cliente' : 'clientes'} · ${ped.toLocaleString('pt-BR')} pedidos · ${esc(real(soma))}. Toque num cliente para ver o perfil e o histórico.</p></div>
-        <div class="ge-acoes-cartao"><button type="button" class="btn" data-csv="clientes">Baixar CSV</button><button type="button" class="btn btn-primary" data-novo-cliente>+ Cliente</button></div></header>
+        <header><div><h3>Controle de clientes</h3><p>${lista.length.toLocaleString('pt-BR')} ${lista.length === 1 ? 'cliente' : 'clientes'} · ${ped.toLocaleString('pt-BR')} pedidos · ${esc(real(soma))}. Toque num cliente para ver o cadastro completo e o histórico.</p></div>
+        <div class="ge-acoes-cartao"><button type="button" class="btn" data-csv="clientes">Baixar CSV</button></div></header>
         ${U.barraFiltros(def, S.cf, { hoje: hoje(), prefixo: 'c' })}
-        ${U.tabela(colunasClientes(), lista, { ordem: S.cord, limite: S.clim, selecionada: S.csel, vazio: clientes.length ? 'Nenhum cliente com esses filtros.' : 'Nenhum cliente ainda. Toque em + Cliente para cadastrar.' })}
+        ${U.tabela(colunasClientes(), lista, { ordem: S.cord, limite: S.clim, selecionada: S.csel, vazio: clientes.length ? 'Nenhum cliente com esses filtros.' : 'O cadastro de clientes chega da Betalabs na próxima coleta.' })}
       </section>
-      ${cartao('Novos e que voltaram, mês a mês', `<div class="ge-g" data-g="clientes"></div>${legenda([{ id: 'clube', nome: 'Já eram clientes' }, { id: 'loja', nome: 'Novos' }])}`, { sub: `Últimos 12 meses. No começo da série, "novo" inclui quem já era cliente antes de ${esc(M.nomeMes(M.primeiroMes(vendas) || M.ultimosMeses(hoje())[0], true))}.` })}
-      <p class="ge-rodape">Atualizado ${esc(atualizado())}. O mesmo cliente que vem da loja, da Betalabs, das vendas diretas e do cadastro é ligado pelo nome; quando o nome vem escrito diferente, use "É a mesma pessoa" no perfil. O Mercado Livre não informa o cliente. O cadastro fica só no app; nada é enviado para a Betalabs, o Pagar.me ou o Mercado Pago.</p>`;
+      ${cartao('Novos e que voltaram, mês a mês', `<div class="ge-g" data-g="clientes"></div>${legenda([{ id: 'clube', nome: 'Já eram clientes' }, { id: 'loja', nome: 'Novos' }])}`, { sub: `Últimos 12 meses, clientes da Betalabs. No começo da série, "novo" inclui quem já era cliente antes de ${esc(M.nomeMes(M.primeiroMes(vendas) || M.ultimosMeses(hoje())[0], true))}.` })}
+      <p class="ge-rodape">Cadastro copiado da Betalabs ${cadastroEm ? esc(quando(cadastroEm)) : 'na próxima coleta'}${semCad ? ` (${semCad} ${semCad === 1 ? 'cliente das vendas ainda sem o cadastro copiado' : 'clientes das vendas ainda sem o cadastro copiado'})` : ''}. A Betalabs é a única fonte do cadastro: o app só lê, não cadastra nem altera nada. Venda sem cliente na Betalabs (Mercado Livre, venda direta) aparece como "${C.NAO_INFORMADO}".</p>`;
   }
+  const quando = ts => { const t = new Date(ts), min = Math.round((Date.now() - t) / 60000); return isNaN(min) ? '' : min < 2 ? 'agora' : min < 60 ? `há ${min} min` : min < 1440 ? `há ${Math.round(min / 60)} h` : `em ${t.toLocaleDateString('pt-BR')}`; };
 
-  // perfil do cliente (painel lateral)
+  // perfil do cliente (painel lateral): cadastro completo da Betalabs, assinaturas e compras
   function abrirCliente(id, { voltar = null } = {}) {
-    const { porId, clientes } = ligados();
+    const { porId } = ligados();
     const c = porId.get(id);
     if (!c) return;
     S.csel = id;
     const d = c.cadastro || {};
-    const ficha = [['Tipo', d.tipo === 'pj' ? 'Empresa' : d.tipo === 'pf' ? 'Pessoa' : ''], ['Empresa', d.empresa], ['CPF ou CNPJ', d.documento], ['Telefone', d.telefone], ['E-mail', d.email], ['Cidade', [d.cidade, d.uf].filter(Boolean).join(' / ')], ['Observações', d.obs]].filter(([, x]) => x);
-    const outros = clientes.filter(x => x.id !== c.id).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    const ficha = c.cadastro ? [
+      ['Tipo', d.pj ? 'Empresa' : 'Pessoa'], [d.pj ? 'CNPJ' : 'CPF', d.documento], [d.pj ? 'Inscrição estadual' : 'RG', d.documento2],
+      ['E-mail', d.email], ['Telefone', (d.telefones || []).map(C.telefoneTexto).filter(Boolean).join(' · ')],
+      ['Nascimento', U.dataBR(d.nascimento)], ['Sexo', d.genero === 'f' ? 'Feminino' : d.genero === 'm' ? 'Masculino' : d.genero],
+      ...(d.enderecos || []).map((e, k) => [d.enderecos.length > 1 ? `Endereço ${k + 1}` : 'Endereço', C.enderecoTexto(e)]),
+      ['Consumidor final', d.consumidorFinal == null ? '' : d.consumidorFinal ? 'Sim' : 'Não (revenda)'], ['Etiquetas', (d.tags || []).join(', ')],
+      ['Cadastro na Betalabs', U.dataBR(d.criadoEm)], ['Última alteração lá', U.dataBR(d.atualizadoEm)], ['Código na Betalabs', d.id],
+      ...Object.entries(d.outros || {}).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k.replace(/_/g, ' '), String(v)]),
+    ].filter(([, x]) => x) : [];
+    const subs = c.assinaturas.slice().sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)));
     const html = `
       ${voltar ? '<button type="button" class="ge-link ge-voltar" data-voltar>← Voltar</button>' : ''}
       <div class="ge-mini ge-mini-4"><div><strong>${esc(realInteiro(c.total))}</strong><span>total comprado</span></div><div><strong>${c.pedidos}</strong><span>${c.pedidos === 1 ? 'pedido' : 'pedidos'}</span></div><div><strong>${c.pedidos ? esc(realInteiro(c.ticket)) : '–'}</strong><span>ticket médio</span></div><div><strong>${c.ultima ? esc(U.dataBR(c.ultima)) : '–'}</strong><span>última compra</span></div></div>
-      <h3 class="ge-lado-h">Cadastro</h3>
-      ${ficha.length ? `<dl class="ge-ficha">${ficha.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>` : '<p class="ge-vazio">Sem cadastro no app: os dados vêm só das vendas.</p>'}
-      <div class="vd-botoes"><button type="button" class="btn" data-editar>${c.cadastro ? 'Editar cadastro' : 'Completar cadastro'}</button>${c.pedidos ? '<button type="button" class="btn" data-ver-vendas>Ver na lista de vendas</button>' : ''}</div>
+      <h3 class="ge-lado-h">Cadastro na Betalabs</h3>
+      ${ficha.length ? `<dl class="ge-ficha">${ficha.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>` : '<p class="ge-vazio">O cadastro deste cliente chega da Betalabs na próxima coleta.</p>'}
+      ${subs.length ? `<h3 class="ge-lado-h">Assinaturas</h3>${U.tabela([
+        { id: 'plano', nome: 'Plano', tipo: 'texto', valor: a => a.nomePlano },
+        { id: 'status', nome: 'Situação', tipo: 'texto', valor: a => A.nomeStatus(a.status), html: a => `<span class="ge-st ge-st-${esc(a.status)}">${esc(A.nomeStatus(a.status))}</span>` },
+        { id: 'inicio', nome: 'Desde', tipo: 'data', valor: a => a.inicio },
+        { id: 'valor', nome: 'Por mês', tipo: 'moeda', valor: a => a.valorMes },
+      ], subs, { clicavel: Boolean(ctx.abrirAssinatura) })}` : ''}
+      <div class="vd-botoes">${c.pedidos ? '<button type="button" class="btn" data-ver-vendas>Ver na lista de vendas</button>' : ''}</div>
       <h3 class="ge-lado-h">Histórico de compras</h3>
       ${U.tabela([
         { id: 'data', nome: 'Data', tipo: 'data', valor: v => v.data },
@@ -305,71 +325,14 @@ export function criarPainel(ctx) {
         { id: 'canal', nome: 'Canal', tipo: 'texto', valor: v => M.NOME_CANAL[v.canal], html: v => `<i class="g-chave g-s-${esc(v.canal)}"></i>${esc(M.NOME_CANAL[v.canal])}` },
         { id: 'valor', nome: 'Valor', tipo: 'moeda', valor: v => v.valor },
       ], c.vendas, { vazio: 'Ainda sem compras.', totais: c.vendas.length ? { valor: c.total } : null })}
-      <h3 class="ge-lado-h">É a mesma pessoa?</h3>
-      <p class="ge-nota ge-nota-topo">Se este cliente aparece duas vezes (nome escrito diferente), escolha o outro para juntar. O histórico passa a ser um só; nada é apagado.</p>
-      <div class="ge-juntar"><input list="geOutrosClientes" data-juntar-nome placeholder="Nome do outro cliente" autocomplete="off"><datalist id="geOutrosClientes">${outros.slice(0, 2000).map(o => `<option value="${esc(o.nome)}">${o.pedidos} ped. · ${esc(realInteiro(o.total))}</option>`).join('')}</datalist><button type="button" class="btn" data-juntar>Juntar</button></div>
-      <p class="erro" data-juntar-erro role="alert"></p>
-      <p class="ge-nota">${c.idsFonte.length} ${c.idsFonte.length === 1 ? 'identificação' : 'identificações'} ligadas a este cliente${c.fontes.size ? ` (${esc([...c.fontes].join(', '))})` : ''}.</p>`;
-    const corpo = U.abrirLado(c.nome, html, { subtitulo: c.primeira ? `Cliente desde ${U.dataBR(c.primeira)}` : 'Sem compras ainda', largo: true, aoFechar: () => { S.csel = ''; marcarSelecao(); } });
+      <p class="ge-nota">Dados da Betalabs, só leitura. Para corrigir o cadastro, altere na Betalabs; a cópia aqui se atualiza sozinha na coleta seguinte.</p>`;
+    const corpo = U.abrirLado(c.nome, html, { subtitulo: c.primeira ? `Cliente desde ${U.dataBR(c.primeira)}` : (c.clienteDesde ? `Cadastro desde ${U.dataBR(c.clienteDesde)}` : 'Sem compras ainda'), largo: true, aoFechar: () => { S.csel = ''; marcarSelecao(); } });
     marcarSelecao();
     corpo.querySelector('[data-voltar]')?.addEventListener('click', voltar);
-    corpo.querySelector('[data-editar]')?.addEventListener('click', () => abrirCadastro(c));
     corpo.querySelector('[data-ver-vendas]')?.addEventListener('click', () => filtrarVendasDoCliente(c.id));
-    U.ligarTabela(corpo, { aoAbrir: vid => abrirVenda(vid, { voltar: () => abrirCliente(id, { voltar }) }) });
-    corpo.querySelector('[data-juntar]')?.addEventListener('click', async () => {
-      const err = corpo.querySelector('[data-juntar-erro]'), nome = corpo.querySelector('[data-juntar-nome]').value.trim();
-      const achados = outros.filter(o => o.nome === nome);
-      if (!achados.length) { err.textContent = 'Escolha um nome da lista.'; return; }
-      if (achados.length > 1) { err.textContent = 'Há mais de um cliente com esse nome; eles já estão juntos pelo nome.'; return; }
-      try {
-        const gravar = C.ligar(c, achados[0], { novoId });
-        await ctx.store().gravarFluxo('clientes', gravar.map(({ id: cid, ...dados }) => ({ id: cid, dados })));
-        ctx.toast?.(`Juntado: ${achados[0].nome} agora é ${c.nome}`);
-        const novo = `cad:${gravar[0].id}`;
-        setTimeout(() => abrirCliente(ligados().porId.has(novo) ? novo : id), 50);
-      } catch (e) { err.textContent = erroGravar(e); }
-    });
-  }
-  const novoId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const erroGravar = e => (e?.code === 'permission-denied' ? 'Sem permissão para gravar o cadastro.' : 'Não consegui gravar. Confira a internet e tente de novo.');
-
-  // cadastro rápido (novo ou editar)
-  function abrirCadastro(c = null) {
-    const d = c?.cadastro || { nome: c?.nome || '' };
-    const campo = (nome, rot, extra = '', tipo = 'text') => `<label class="ge-campo"><span>${esc(rot)}</span><input type="${tipo}" name="${nome}" value="${esc(d[nome] || '')}" ${extra}><small class="erro" data-erro="${nome}"></small></label>`;
-    const html = `<form class="ge-form" novalidate>
-      ${campo('nome', 'Nome *', 'required autocomplete="off"')}
-      <div class="ge-form-2"><label class="ge-campo"><span>Tipo</span><select name="tipo"><option value="pf"${d.tipo !== 'pj' ? ' selected' : ''}>Pessoa</option><option value="pj"${d.tipo === 'pj' ? ' selected' : ''}>Empresa</option></select></label>${campo('documento', 'CPF ou CNPJ', 'inputmode="numeric" autocomplete="off"')}</div>
-      ${campo('empresa', 'Empresa', 'autocomplete="off"')}
-      <div class="ge-form-2">${campo('telefone', 'Telefone (com DDD)', 'inputmode="tel" autocomplete="off"', 'tel')}${campo('email', 'E-mail', 'autocomplete="off"', 'email')}</div>
-      <div class="ge-form-2 ge-form-cidade">${campo('cidade', 'Cidade', 'autocomplete="off"')}${campo('uf', 'UF', 'maxlength="2" autocomplete="off"')}</div>
-      <label class="ge-campo"><span>Observações</span><textarea name="obs" rows="3">${esc(d.obs || '')}</textarea></label>
-      <p class="erro" data-erro="geral" role="alert"></p>
-      <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn btn-primary">Salvar</button></div>
-    </form>`;
-    const corpo = U.abrirLado(c?.cadastro ? 'Editar cliente' : 'Novo cliente', html, { subtitulo: 'Fica só no app; nada vai para a loja ou para as APIs.' });
-    const f = corpo.querySelector('form');
-    const cp = n => f.elements.namedItem(n);
-    cp('nome').focus();
-    corpo.querySelector('[data-cancelar]').addEventListener('click', () => (c ? abrirCliente(c.id) : U.fecharLado()));
-    f.addEventListener('submit', async e => {
-      e.preventDefault();
-      const dados = Object.fromEntries(['nome', 'tipo', 'documento', 'empresa', 'telefone', 'email', 'cidade', 'uf', 'obs'].map(k => [k, String(cp(k)?.value || '').trim()]));
-      dados.uf = dados.uf.toUpperCase();
-      corpo.querySelectorAll('[data-erro]').forEach(el => { el.textContent = ''; });
-      const erros = C.validarCliente(dados);
-      if (Object.keys(erros).length) { for (const [k, t] of Object.entries(erros)) { const el = corpo.querySelector(`[data-erro="${k}"]`); if (el) el.textContent = t; } f.querySelector(`[name="${Object.keys(erros)[0]}"]`)?.focus(); return; }
-      const agora = new Date().toISOString();
-      const doc = c?.cadastro
-        ? { ...c.cadastro, ...dados, alteradoEm: agora, alteradoPor: ctx.quem?.() || '' }
-        : { id: novoId(), ...dados, ligados: c ? [...c.idsFonte] : [], criadoEm: agora, criadoPor: ctx.quem?.() || '' };
-      try {
-        const { id: cid, ...resto } = doc;
-        await ctx.store().gravarFluxo('clientes', [{ id: cid, dados: resto }]);
-        ctx.toast?.(c?.cadastro ? 'Cadastro atualizado' : 'Cliente salvo');
-        setTimeout(() => abrirCliente(`cad:${cid}`), 50);
-      } catch (er) { corpo.querySelector('[data-erro="geral"]').textContent = erroGravar(er); }
-    });
+    const [tSubs, tVendas] = subs.length ? corpo.querySelectorAll('.ge-tabela-caixa') : [null, corpo.querySelector('.ge-tabela-caixa')];
+    if (tSubs && ctx.abrirAssinatura) U.ligarTabela(tSubs, { aoAbrir: sid => ctx.abrirAssinatura(sid, { voltar: () => abrirCliente(id, { voltar }) }) });
+    if (tVendas) U.ligarTabela(tVendas, { aoAbrir: vid => abrirVenda(vid, { voltar: () => abrirCliente(id, { voltar }) }) });
   }
 
   function baixarCSV(tipo) {
@@ -467,7 +430,6 @@ export function criarPainel(ctx) {
         ordem: S.cord, aoOrdenar: o => { S.cord = o; de(); },
         aoAbrir: id => abrirCliente(id), aoMais: () => { S.clim += 200; de(); },
       });
-      area.querySelector('[data-novo-cliente]')?.addEventListener('click', () => abrirCadastro());
     }
     area.querySelectorAll('[data-csv]').forEach(b => b.addEventListener('click', () => baixarCSV(b.dataset.csv)));
     if (foco) U.voltarFoco(area, foco);

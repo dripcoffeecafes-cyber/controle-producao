@@ -8,6 +8,7 @@ import { criarExtracao } from './extracao.js';
 import { criarFinanceiro } from './financeiro.js';
 import { criarPainel } from './painel.js';
 import { criarRelatorios } from './relatorios.js';
+import { criarAssinaturas } from './assinaturas.js';
 import { criarVendaDireta, perguntarRecebimento } from './vendas-diretas.js';
 import { criarFluxo } from './fluxo.js';
 import { criarDashProducao } from './producao-dash.js';
@@ -266,7 +267,13 @@ function podeFinanceiro() { return estado.modo === 'conta' && estado.perfil?.fin
 const financeiro = criarFinanceiro({ store: () => estado.store, pode: podeFinanceiro });
 // Painéis de gestão (Painel, Vendas, Clientes): mesma regra do Financeiro
 const painel = criarPainel({ store: () => estado.store, pode: podeFinanceiro, irPara: a => irPara(a), toast: (...a) => toast(...a), quem: () => quem(),
-  aoDados: () => { if (estado.area === 'relatorios') relatorios.render(); } });
+  abrirAssinatura: (id, op) => assinaturas.abrir(id, op),
+  aoDados: () => { if (estado.area === 'relatorios') relatorios.render(); if (estado.area === 'assinaturas') assinaturas.render(); } });
+// Assinaturas: gestão do Clube com os mesmos dados ligados do painel (assinaturas da Betalabs, só leitura)
+const assinaturas = criarAssinaturas({
+  pode: podeFinanceiro, dados: () => painel.dados(), estadoDados: () => painel.estadoDados(),
+  abrirCliente: (id, op) => painel.abrirCliente(id, op), abrirVenda: id => painel.abrirVenda(id),
+});
 // Relatórios: monta relatórios com os mesmos dados de Vendas e Clientes (mesma regra do Financeiro)
 const relatorios = criarRelatorios({
   store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a), quem: () => quem(),
@@ -283,7 +290,7 @@ const vendaDireta = criarVendaDireta({
 });
 // Fluxo de caixa: saldo das contas, o que entra e sai, e o resultado do mês (mesma regra do Financeiro)
 const fluxo = criarFluxo({ store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a), quem: () => quem() });
-const GESTAO = ['painel', 'vendas', 'clientes', 'relatorios', 'financeiro', 'fluxo', 'direta'];
+const GESTAO = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'direta'];
 function mostrarFinanceiro() {
   $$('[data-gestao]').forEach(el => { el.hidden = !podeFinanceiro(); });
   $('#blocoFinanceiro').hidden = !podeFinanceiro();
@@ -298,7 +305,7 @@ const linkCliente = () => new URL('kit/', location.href.split('#')[0]).href;
 
 // ---------------- Áreas do app (cabeçalho): Produção, Orçar kit, Produtos, Leads, Custos, Notas ----------------
 // Extração fica no menu lateral do computador; no celular, entra por Ajustes (a barra de baixo comporta 6)
-const AREAS = ['painel', 'vendas', 'clientes', 'relatorios', 'financeiro', 'fluxo', 'direta', 'producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao'];
+const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'direta', 'producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao'];
 // Título e frase de cada área (aparecem no computador, acima do conteúdo)
 const TITULOS = {
   producao: ['Produção', 'Os pedidos da equipe, do pedido à entrega.'],
@@ -311,7 +318,8 @@ const TITULOS = {
   financeiro: ['Recebíveis', 'O que ainda vai cair na conta, dia a dia, pelo Pagar.me e pelo Mercado Pago.'],
   painel: ['Painel', 'Como a empresa está: vendas, clientes e o que vai cair na conta.'],
   vendas: ['Vendas', 'Todas as vendas num lugar só, com filtros que se combinam.'],
-  clientes: ['Clientes', 'Cadastro, histórico e quanto cada cliente compra, juntando loja, Betalabs e vendas diretas.'],
+  clientes: ['Clientes', 'O cadastro completo dos clientes da Betalabs, com o histórico e quanto cada um compra.'],
+  assinaturas: ['Assinaturas', 'O Clube num lugar só: ativas, cancelamentos, receita por mês, cobranças e retenção.'],
   relatorios: ['Relatórios', 'Monte o seu relatório: colunas, filtros e agrupamento. Baixe em CSV ou imprima.'],
   fluxo: ['Fluxo de caixa', 'Saldo das contas, o que vai entrar e sair, e o resultado do mês.'],
   direta: ['Venda direta', 'Lance uma venda feita fora da loja: Pix, Itaú ou dinheiro.'],
@@ -349,6 +357,7 @@ function irPara(area) {
   $('#areaVendas').hidden = area !== 'vendas';
   $('#areaClientes').hidden = area !== 'clientes';
   $('#areaRelatorios').hidden = area !== 'relatorios';
+  $('#areaAssinaturas').hidden = area !== 'assinaturas';
   $('#areaDireta').hidden = area !== 'direta';
   $('#areaFluxo').hidden = area !== 'fluxo';
   if (area === 'orcar') kits.renderOrcar();
@@ -359,6 +368,7 @@ function irPara(area) {
   if (area === 'financeiro') financeiro.render();
   if (area === 'painel' || area === 'vendas' || area === 'clientes') painel.render(area);
   if (area === 'relatorios') relatorios.render();
+  if (area === 'assinaturas') assinaturas.render();
   if (area === 'direta') vendaDireta.render();
   if (area === 'fluxo') fluxo.render();
   if (area === 'extracao') extracao.render(); else extracao.esconder();

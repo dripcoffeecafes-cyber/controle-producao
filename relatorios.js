@@ -4,6 +4,7 @@
 // Usa os mesmos dados já ligados de Vendas e Clientes (painel.js): não lê nada de novo e não altera nada nas APIs.
 import * as M from './vendas-modelo.js';
 import * as U from './gestao-ui.js';
+import * as C from './clientes-modelo.js';
 
 const { esc } = U;
 
@@ -25,8 +26,12 @@ export function criarRelatorios(ctx) {
   const nomeForma = v => M.FORMAS[v.forma] || 'Outras';
   const resumoItens = v => (v.itens || []).map(i => `${i.qtd > 1 ? `${i.qtd}× ` : ''}${i.nome}`).join(', ');
   const distintos = (lista, f) => [...new Set(lista.flatMap(x => { const v = f(x); return Array.isArray(v) ? v : [v]; }).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'pt-BR')).map(x => ({ v: String(x), t: String(x) }));
-  const tagsCliente = c => [c.clube ? 'clube' : '', c.pedidos > 1 ? 'recompra' : '', c.pedidos === 0 ? 'semcompra' : '', c.cadastro ? 'cadastro' : 'semcadastro'].filter(Boolean);
-  const TAGS = [{ v: 'clube', t: 'Assinante do Clube' }, { v: 'recompra', t: 'Comprou mais de uma vez' }, { v: 'semcompra', t: 'Sem compras' }, { v: 'cadastro', t: 'Com cadastro' }, { v: 'semcadastro', t: 'Sem cadastro' }];
+  const tagsCliente = c => [c.assinante ? 'assinante' : '', c.clube ? 'clube' : '', c.pedidos > 1 ? 'recompra' : '', c.pedidos === 0 ? 'semcompra' : '', c.cadastro ? 'cadastro' : 'semcadastro'].filter(Boolean);
+  const TAGS = [{ v: 'assinante', t: 'Assinatura viva no Clube' }, { v: 'clube', t: 'Já foi do Clube' }, { v: 'recompra', t: 'Comprou mais de uma vez' }, { v: 'semcompra', t: 'Sem compras' }, { v: 'cadastro', t: 'Com cadastro da Betalabs' }, { v: 'semcadastro', t: 'Cadastro ainda não copiado' }];
+  // cadastro completo da Betalabs (copiado pelo coletor; só os sócios leem)
+  const doc = c => (c?.cadastro?.documento || '');
+  const nasc = c => c?.cadastro?.nascimento || '';
+  const endereco = c => C.enderecoTexto(c?.cadastro?.enderecos?.[0]);
   const ORIGENS = [{ v: 'api', t: 'Automática (API)' }, { v: 'manual', t: 'Lançada à mão' }];
 
   function colunasDe(base, D) {
@@ -34,7 +39,7 @@ export function criarRelatorios(ctx) {
     const venda = [
       { id: 'data', nome: 'Data', tipo: 'data', valor: v => v.data },
       { id: 'mes', nome: 'Mês', tipo: 'mes', valor: v => v.data.slice(0, 7) },
-      { id: 'cliente', nome: 'Cliente', tipo: 'texto', valor: v => cli(v)?.nome || v.cliente?.nome || '' },
+      { id: 'cliente', nome: 'Cliente', tipo: 'texto', valor: v => cli(v)?.nome || C.NAO_INFORMADO },
       { id: 'itens', nome: 'Itens', tipo: 'texto', valor: resumoItens },
       { id: 'qtd', nome: 'Unidades', tipo: 'numero', valor: v => (v.itens || []).reduce((s, i) => s + (Number(i.qtd) || 0), 0) },
       { id: 'canal', nome: 'Canal', tipo: 'texto', valor: v => M.NOME_CANAL[v.canal] || '' },
@@ -48,9 +53,10 @@ export function criarRelatorios(ctx) {
     ];
     if (base === 'vendas') return venda;
     if (base === 'cruzada') return [...venda,
-      { id: 'cEmpresa', nome: 'Empresa do cliente', tipo: 'texto', valor: v => cli(v)?.cadastro?.empresa || '' },
-      { id: 'cCidade', nome: 'Cidade', tipo: 'texto', valor: v => cli(v)?.cadastro?.cidade || '' },
-      { id: 'cUf', nome: 'UF', tipo: 'texto', valor: v => cli(v)?.cadastro?.uf || '' },
+      { id: 'cEmail', nome: 'E-mail do cliente', tipo: 'texto', valor: v => cli(v)?.email || '' },
+      { id: 'cTelefone', nome: 'Telefone do cliente', tipo: 'texto', valor: v => cli(v)?.telefone || '' },
+      { id: 'cCidade', nome: 'Cidade', tipo: 'texto', valor: v => cli(v)?.cidade || '' },
+      { id: 'cUf', nome: 'UF', tipo: 'texto', valor: v => cli(v)?.uf || '' },
       { id: 'cPedidos', nome: 'Pedidos do cliente', tipo: 'numero', valor: v => cli(v)?.pedidos ?? null },
       { id: 'cTotal', nome: 'Total do cliente', tipo: 'moeda', valor: v => cli(v)?.total ?? null },
       { id: 'cTicket', nome: 'Ticket do cliente', tipo: 'moeda', valor: v => (cli(v)?.pedidos ? cli(v).ticket : null) },
@@ -59,37 +65,41 @@ export function criarRelatorios(ctx) {
     ];
     return [
       { id: 'nome', nome: 'Cliente', tipo: 'texto', valor: c => c.nome },
-      { id: 'empresa', nome: 'Empresa', tipo: 'texto', valor: c => c.cadastro?.empresa || '' },
-      { id: 'tipo', nome: 'Tipo', tipo: 'texto', valor: c => (c.cadastro?.tipo === 'pj' ? 'Empresa' : c.cadastro?.tipo === 'pf' ? 'Pessoa' : '') },
-      { id: 'telefone', nome: 'Telefone', tipo: 'texto', valor: c => c.cadastro?.telefone || '' },
-      { id: 'email', nome: 'E-mail', tipo: 'texto', valor: c => c.cadastro?.email || '' },
-      { id: 'cidade', nome: 'Cidade', tipo: 'texto', valor: c => c.cadastro?.cidade || '' },
-      { id: 'uf', nome: 'UF', tipo: 'texto', valor: c => c.cadastro?.uf || '' },
+      { id: 'tipo', nome: 'Tipo', tipo: 'texto', valor: c => (!c.cadastro ? '' : c.cadastro.pj ? 'Empresa' : 'Pessoa') },
+      { id: 'documento', nome: 'CPF/CNPJ', tipo: 'texto', valor: doc },
+      { id: 'email', nome: 'E-mail', tipo: 'texto', valor: c => c.email },
+      { id: 'telefone', nome: 'Telefone', tipo: 'texto', valor: c => c.telefone },
+      { id: 'nascimento', nome: 'Nascimento', tipo: 'data', valor: nasc },
+      { id: 'endereco', nome: 'Endereço', tipo: 'texto', valor: endereco },
+      { id: 'cidade', nome: 'Cidade', tipo: 'texto', valor: c => c.cidade },
+      { id: 'uf', nome: 'UF', tipo: 'texto', valor: c => c.uf },
+      { id: 'tags', nome: 'Etiquetas na Betalabs', tipo: 'lista', valor: c => c.cadastro?.tags || [] },
+      { id: 'desde', nome: 'Cadastro desde', tipo: 'data', valor: c => c.clienteDesde },
+      { id: 'codigo', nome: 'Código na Betalabs', tipo: 'texto', valor: c => c.idBetalabs },
       { id: 'pedidos', nome: 'Pedidos', tipo: 'numero', valor: c => c.pedidos },
       { id: 'total', nome: 'Total comprado', tipo: 'moeda', valor: c => c.total },
       { id: 'ticket', nome: 'Ticket médio', tipo: 'moeda', valor: c => (c.pedidos ? c.ticket : null) },
       { id: 'primeira', nome: 'Primeira compra', tipo: 'data', valor: c => c.primeira },
       { id: 'ultima', nome: 'Última compra', tipo: 'data', valor: c => c.ultima },
       { id: 'clube', nome: 'Assinante do Clube', tipo: 'sim', valor: c => c.clube },
-      { id: 'fontes', nome: 'Origem', tipo: 'lista', valor: c => [...c.fontes] },
+      { id: 'assinante', nome: 'Assinatura viva', tipo: 'sim', valor: c => c.assinante },
       { id: 'canais', nome: 'Canais', tipo: 'lista', valor: c => [...c.canais].map(x => M.NOME_CANAL[x] || x) },
-      { id: 'cadastro', nome: 'Tem cadastro', tipo: 'sim', valor: c => !!c.cadastro },
+      { id: 'cadastro', nome: 'Cadastro copiado', tipo: 'sim', valor: c => !!c.cadastro },
     ];
   }
   const COLS_INICIO = {
     vendas: ['data', 'cliente', 'itens', 'canal', 'origem', 'forma', 'situacao', 'valor'],
     cruzada: ['data', 'cliente', 'cCidade', 'cUf', 'canal', 'valor', 'cPedidos', 'cTotal'],
-    clientes: ['nome', 'empresa', 'cidade', 'uf', 'pedidos', 'total', 'ticket', 'ultima'],
+    clientes: ['nome', 'email', 'telefone', 'cidade', 'uf', 'pedidos', 'total', 'ultima'],
   };
 
   function defDe(base, D) {
     if (base === 'clientes') return [
-      { campo: 'busca', rotulo: 'Busca', tipo: 'busca', dica: 'Nome, empresa, cidade', de: c => [c.nome, c.cadastro?.empresa, c.cadastro?.cidade, c.cadastro?.uf, c.cadastro?.obs].join(' ') },
+      { campo: 'busca', rotulo: 'Busca', tipo: 'busca', dica: 'Nome, e-mail, telefone, cidade', de: c => [c.nome, c.email, c.telefone, doc(c), c.cidade, c.uf, ...(c.cadastro?.tags || [])].join(' ') },
       { campo: 'periodo', rotulo: 'Última compra', tipo: 'periodo', de: c => c.ultima },
       { campo: 'tipo', rotulo: 'Situação', tipo: 'opcoes', de: tagsCliente, opcoes: TAGS },
-      { campo: 'fonte', rotulo: 'Origem', tipo: 'opcoes', de: c => [...c.fontes], opcoes: distintos(D.clientes, c => [...c.fontes]) },
       { campo: 'canal', rotulo: 'Canal', tipo: 'opcoes', de: c => [...c.canais], opcoes: M.CANAIS.map(c => ({ v: c.id, t: c.nome })) },
-      { campo: 'uf', rotulo: 'UF', tipo: 'opcoes', de: c => c.cadastro?.uf || '', opcoes: distintos(D.clientes, c => c.cadastro?.uf) },
+      { campo: 'uf', rotulo: 'UF', tipo: 'opcoes', de: c => c.uf || '', opcoes: distintos(D.clientes, c => c.uf) },
       { campo: 'total', rotulo: 'Total R$', tipo: 'faixa', de: c => c.total },
       { campo: 'pedidos', rotulo: 'Pedidos', tipo: 'faixa', de: c => c.pedidos },
     ];
@@ -106,7 +116,7 @@ export function criarRelatorios(ctx) {
       { campo: 'cliente', rotulo: 'Cliente', tipo: 'opcoes', semLista: true, de: v => D.deVenda.get(v.id) || '', opcoes: (R.F?.cliente || []).map(id => ({ v: id, t: D.porId.get(id)?.nome || 'cliente' })) },
     ];
     if (base === 'cruzada') def.splice(8, 0,
-      { campo: 'cuf', rotulo: 'UF do cliente', tipo: 'opcoes', de: v => cli(v)?.cadastro?.uf || '', opcoes: distintos(D.clientes, c => c.cadastro?.uf) },
+      { campo: 'cuf', rotulo: 'UF do cliente', tipo: 'opcoes', de: v => cli(v)?.uf || '', opcoes: distintos(D.clientes, c => c.uf) },
       { campo: 'ctipo', rotulo: 'Cliente', tipo: 'opcoes', de: v => (cli(v) ? tagsCliente(cli(v)) : []), opcoes: TAGS.filter(t => t.v !== 'semcompra') });
     return def;
   }
@@ -115,22 +125,22 @@ export function criarRelatorios(ctx) {
   function gruposDe(base, D) {
     const cli = v => D.porId.get(D.deVenda.get(v.id));
     if (base === 'clientes') return [
-      { id: 'uf', nome: 'UF', chave: c => c.cadastro?.uf || '', rotulo: c => c.cadastro?.uf || 'Sem UF', filtro: k => ({ campo: 'uf', valor: k }) },
-      { id: 'cidade', nome: 'Cidade', chave: c => c.cadastro?.cidade ? `${c.cadastro.cidade} / ${c.cadastro.uf || ''}` : '', rotulo: c => (c.cadastro?.cidade ? `${c.cadastro.cidade}${c.cadastro.uf ? ` / ${c.cadastro.uf}` : ''}` : 'Sem cidade') },
+      { id: 'uf', nome: 'UF', chave: c => c.uf || '', rotulo: c => c.uf || 'Sem UF', filtro: k => ({ campo: 'uf', valor: k }) },
+      { id: 'cidade', nome: 'Cidade', chave: c => (c.cidade ? `${c.cidade} / ${c.uf || ''}` : ''), rotulo: c => (c.cidade ? `${c.cidade}${c.uf ? ` / ${c.uf}` : ''}` : 'Sem cidade') },
       { id: 'safra', nome: 'Mês da 1ª compra', mes: true, chave: c => (c.primeira || '').slice(0, 7), rotulo: c => (c.primeira ? U.mesBR(c.primeira.slice(0, 7)) : 'Sem compras') },
       { id: 'clube', nome: 'Clube ou não', chave: c => (c.clube ? 'clube' : 'nao'), rotulo: c => (c.clube ? 'Assinantes do Clube' : 'Fora do Clube') },
-      { id: 'tipo', nome: 'Pessoa ou empresa', chave: c => c.cadastro?.tipo || '', rotulo: c => (c.cadastro?.tipo === 'pj' ? 'Empresa' : c.cadastro?.tipo === 'pf' ? 'Pessoa' : 'Sem cadastro') },
+      { id: 'tipo', nome: 'Pessoa ou empresa', chave: c => (!c.cadastro ? '' : c.cadastro.pj ? 'pj' : 'pf'), rotulo: c => (!c.cadastro ? 'Cadastro não copiado' : c.cadastro.pj ? 'Empresa' : 'Pessoa') },
     ];
     const g = [
       { id: 'mes', nome: 'Mês', mes: true, chave: v => v.data.slice(0, 7), rotulo: v => U.mesBR(v.data.slice(0, 7)) },
-      { id: 'cliente', nome: 'Cliente', chave: v => D.deVenda.get(v.id) || '', rotulo: v => cli(v)?.nome || 'Sem cliente informado', filtro: k => ({ campo: 'cliente', valor: k }) },
+      { id: 'cliente', nome: 'Cliente', chave: v => D.deVenda.get(v.id) || '', rotulo: v => cli(v)?.nome || C.NAO_INFORMADO, filtro: k => ({ campo: 'cliente', valor: k }) },
       { id: 'canal', nome: 'Canal', chave: v => v.canal, rotulo: v => M.NOME_CANAL[v.canal] || v.canal, filtro: k => ({ campo: 'canal', valor: k }) },
       { id: 'situacao', nome: 'Situação', chave: v => v.situacao || '', rotulo: v => v.situacao || 'Sem situação', filtro: k => ({ campo: 'situacao', valor: k }) },
       { id: 'origem', nome: 'Origem (API ou manual)', chave: v => (v.manual ? 'manual' : 'api'), rotulo: v => (v.manual ? 'Lançada à mão' : 'Automática (API)'), filtro: k => ({ campo: 'origem', valor: k }) },
       { id: 'forma', nome: 'Pagamento', chave: nomeForma, rotulo: nomeForma, filtro: k => ({ campo: 'forma', valor: k }) },
       { id: 'fonte', nome: 'Fonte', chave: v => v.fonte || '', rotulo: v => v.fonte || 'Sem fonte', filtro: k => ({ campo: 'fonte', valor: k }) },
     ];
-    if (base === 'cruzada') g.push({ id: 'cuf', nome: 'UF do cliente', chave: v => cli(v)?.cadastro?.uf || '', rotulo: v => cli(v)?.cadastro?.uf || 'Sem UF', filtro: k => ({ campo: 'cuf', valor: k }) });
+    if (base === 'cruzada') g.push({ id: 'cuf', nome: 'UF do cliente', chave: v => cli(v)?.uf || '', rotulo: v => cli(v)?.uf || 'Sem UF', filtro: k => ({ campo: 'cuf', valor: k }) });
     return g;
   }
   function agrupar(linhas, g, base) {

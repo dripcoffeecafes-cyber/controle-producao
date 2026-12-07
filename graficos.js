@@ -36,13 +36,16 @@ function barra(x, y, w, h, r = 4) {
 
 // Colunas empilhadas: categorias no eixo X, séries empilhadas (ordem fixa), destaque opcional.
 // opts: { largura, altura, categorias: [{rotulo, dica}], series: [{id, nome, valores}], destaque: índice, rotuloTopo: bool }
-export function colunas({ largura = 640, altura = 240, categorias, series, destaque = -1, rotuloTopo = true, formato = realCompacto, inteiros = false }) {
+// ladoALado: as séries ficam uma ao lado da outra (para números que não se somam, como novas e canceladas)
+export function colunas({ largura = 640, altura = 240, categorias, series, destaque = -1, rotuloTopo = true, formato = realCompacto, inteiros = false, ladoALado = false }) {
   const esq = 52, dir = 8, topo = 22, base = 26;
   const W = Math.max(280, largura), H = altura;
   const pw = W - esq - dir, ph = H - topo - base;
   const totais = categorias.map((_, i) => series.reduce((s, se) => s + (se.valores[i] || 0), 0));
-  const { topo: max, passos } = escala(Math.max(...totais, 0), 4, inteiros);
+  const maior = ladoALado ? Math.max(0, ...series.flatMap(se => se.valores.map(v => v || 0))) : Math.max(...totais, 0);
+  const { topo: max, passos } = escala(maior, 4, inteiros);
   const banda = pw / categorias.length, bw = Math.min(24, Math.max(6, banda * 0.56));
+  if (ladoALado) return colunasLado({ W, H, esq, dir, topo, base, pw, ph, max, passos, banda, categorias, series, formato });
   const y = v => topo + ph - (v / max) * ph;
   let s = `<svg class="g-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-hidden="true">`;
   for (const p of passos) s += `<line class="g-grade${p === 0 ? ' g-zero' : ''}" x1="${esq}" x2="${W - dir}" y1="${y(p)}" y2="${y(p)}"/><text class="g-eixo" x="${esq - 8}" y="${y(p) + 4}" text-anchor="end">${esc(eixo(p))}</text>`;
@@ -63,6 +66,27 @@ export function colunas({ largura = 640, altura = 240, categorias, series, desta
       <rect class="g-alvo" x="${esq + banda * i}" y="${topo}" width="${banda}" height="${ph + base}"/>${partes}</g>`;
     if (rotuloTopo && i === destaque && totais[i] > 0) s += `<text class="g-valor" x="${cx}" y="${y(totais[i]) - 7}" text-anchor="middle">${esc(formato(totais[i]))}</text>`;
     if (i % pular === 0 || i === categorias.length - 1) s += `<text class="g-eixo${i === destaque ? ' g-eixo-forte' : ''}" x="${cx}" y="${H - 8}" text-anchor="middle">${esc(c.rotulo)}</text>`;
+  });
+  return s + '</svg>';
+}
+
+function colunasLado({ W, H, esq, dir, topo, base, pw, ph, max, passos, banda, categorias, series, formato }) {
+  const n = series.length, bw = Math.min(14, Math.max(4, (banda * 0.7 - 2 * (n - 1)) / n));
+  const y = v => topo + ph - (v / max) * ph;
+  let s = `<svg class="g-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-hidden="true">`;
+  for (const p of passos) s += `<line class="g-grade${p === 0 ? ' g-zero' : ''}" x1="${esq}" x2="${W - dir}" y1="${y(p)}" y2="${y(p)}"/><text class="g-eixo" x="${esq - 8}" y="${y(p) + 4}" text-anchor="end">${esc(eixo(p))}</text>`;
+  const pular = Math.ceil(categorias.length / Math.max(1, Math.floor(pw / 44)));
+  categorias.forEach((c, i) => {
+    const cx = esq + banda * i + banda / 2, x0 = cx - (n * bw + (n - 1) * 2) / 2;
+    const linhas = [[c.dica || c.rotulo, '', 'titulo']];
+    let partes = '';
+    series.forEach((se, k) => {
+      const v = se.valores[i] || 0;
+      linhas.push([se.nome, formato(v), se.id]);
+      if (v > 0) partes += `<path class="g-s-${se.id}" d="${barra(x0 + k * (bw + 2), y(v), bw, y(0) - y(v), 3)}"/>`;
+    });
+    s += `<g class="g-col" tabindex="0" data-tip="${tip(linhas)}"><rect class="g-alvo" x="${esq + banda * i}" y="${topo}" width="${banda}" height="${ph + base}"/>${partes}</g>`;
+    if (i % pular === 0 || i === categorias.length - 1) s += `<text class="g-eixo" x="${cx}" y="${H - 8}" text-anchor="middle">${esc(c.rotulo)}</text>`;
   });
   return s + '</svg>';
 }

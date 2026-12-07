@@ -31,11 +31,13 @@ export function desejadosVendas({ diretas = [], pedidos = [], hoje, desde = INTE
   for (const v of diretas) {
     const conta = CONTA_FLUXO[v.conta]; if (!conta || !v.data || !(v.valor > 0) || v.data < desde) continue;
     const pedido = v.origem === 'pedido';
+    // quem pagou, como foi digitado na venda (só texto do fluxo; o cadastro de clientes vem só da Betalabs)
+    const quem = v.nomeInformado || v.cliente?.nome || '';
     out.push({ k: v.id, doc: {
       tipo: 'entrada', categoria: pedido ? 'vendas-b2b' : 'vendas-avulsas', conta, valor: Math.round(v.valor * 100) / 100, data: v.data,
       status: v.data <= hoje ? 'realizado' : 'previsto', forma: FORMA_DA_CONTA[v.conta] || 'outro',
-      ...(v.cliente?.nome ? { contraparte: v.cliente.nome } : {}),
-      descricao: (pedido ? 'Pedido pago' : 'Venda direta') + (v.cliente?.nome ? `: ${v.cliente.nome}` : '') + (linha1(v.descricao) && !pedido ? ` (${linha1(v.descricao)})` : ''),
+      ...(quem ? { contraparte: quem } : {}),
+      descricao: (pedido ? 'Pedido pago' : 'Venda direta') + (quem ? `: ${quem}` : '') + (linha1(v.descricao) && !pedido ? ` (${linha1(v.descricao)})` : ''),
       origem: 'integracao', fonte: pedido ? 'producao' : 'venda-direta',
       obs: `Entrou sozinho pela ${pedido ? 'Produção (pedido marcado como Pago)' : 'tela Venda direta'}, recebido em ${NOME_CONTA_VD[v.conta] || v.conta}${v.empresa ? `, ${v.empresa}` : ''}.`,
     } });

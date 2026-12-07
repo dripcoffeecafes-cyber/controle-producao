@@ -122,7 +122,7 @@ export function criarVendaDireta(ctx) {
       </div>`;
     const linhas = todas.map(v => `
       <li><button type="button" class="vd-item" data-vd-abrir="${esc(v.id)}">
-        <span class="vd-item-topo"><b>${esc(v.cliente?.nome || 'Sem cliente')}</b><b class="num">${esc(real(v.valor))}</b></span>
+        <span class="vd-item-topo"><b>${esc(v.nomeInformado || v.cliente?.nome || 'Sem cliente')}</b><b class="num">${esc(real(v.valor))}</b></span>
         <span class="vd-item-sub">${esc(dataCurta(v.data))} · ${esc(v.itens[0].nome)}</span>
         <span class="vd-item-sub">${esc(NOME_CONTA[v.conta] || '')}${v.empresa ? ` · ${esc(v.empresa)}` : ''}${v.origem === 'pedido' ? ' · <em>pedido da Produção</em>' : ''}</span>
       </button></li>`).join('');

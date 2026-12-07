@@ -44,7 +44,9 @@ export function diretasDe(lancamentos = [], pedidos = []) {
       id, origem, data: x.data, mes: x.data.slice(0, 7), canal: 'direta', valor, liquido: valor,
       forma: `d_${x.conta}`, conta: x.conta, empresa: x.empresa || '',
       itens: [{ nome: primeiraLinha(x.descricao) || 'Venda direta', qtd: 1, valor }],
-      cliente: nomeCli ? { id: `d:${chaveNome(nomeCli)}`, nome: nomeCli } : null,
+      // a Betalabs é a única fonte do cadastro: a venda direta só ganha cliente se casar com um pedido da Betalabs.
+      // O nome digitado fica guardado só para reconhecer esse pedido.
+      cliente: null, nomeInformado: nomeCli,
       descricao: x.descricao || '', obs: x.obs || '',
       fonte: origem === 'pedido' ? 'Pedido da Produção' : 'Venda direta', manual: true, situacao: 'Recebida',
     });
@@ -80,7 +82,7 @@ const FORMA_BL = { credit_card: 'credit_card', debit_card: 'debit_card', pix: 'p
 const primeiroNome = t => semAcento(t).split(/\s+/)[0] || '';
 export function mesmaVendaDireta(d, b) {
   if (Math.abs(n(d.valor) - n(b.total)) >= 0.01) return false;
-  const nd = primeiroNome(d.cliente?.nome), nb = primeiroNome(b.cliente?.nome);
+  const nd = primeiroNome(d.nomeInformado ?? d.cliente?.nome), nb = primeiroNome(b.cliente?.nome);
   if (nd && nb) return nd === nb && dias(d.data, b.data) <= 5;
   return dias(d.data, b.data) <= 1;
 }
@@ -102,7 +104,7 @@ export function vendasDe(docs = {}, diretas = []) {
           id: `pg-${p.id}`, data: p.data, mes: p.data.slice(0, 7),
           canal: itens.some(i => ehClube(i.nome)) ? 'clube' : 'loja',
           valor, liquido: null, forma: p.forma || null, itens,
-          cliente: p.cliente?.id ? { id: String(p.cliente.id), nome: p.cliente.nome || 'Cliente sem nome' } : null,
+          cliente: null, // o cliente vem só da Betalabs (quando o pedido casa com ela)
           fonte: 'Pagar.me', manual: false, situacao: 'Paga', ref: String(p.id),
         };
         lista.push(v); doPagarme.push(v);
@@ -134,11 +136,9 @@ export function vendasDe(docs = {}, diretas = []) {
     v.betalabs = String(b.id);
     v.fonte = 'Betalabs e Pagar.me';
     if (b.status) v.situacao = String(b.status);
-    // o mesmo cliente com o código da Betalabs: a tela de Clientes junta os dois
-    if (b.cliente?.id) {
-      if (!v.cliente) v.cliente = { id: `bl:${b.cliente.id}`, nome: b.cliente.nome || 'Cliente sem nome' };
-      else if (v.cliente.id !== `bl:${b.cliente.id}`) v.outrosIds = [`bl:${b.cliente.id}`];
-    }
+    // o cliente é o da Betalabs (única fonte do cadastro)
+    if (b.cliente?.id) v.cliente = { id: `bl:${b.cliente.id}`, nome: b.cliente.nome || 'Cliente sem nome' };
+    if (b.assinatura?.id) v.assinatura = String(b.assinatura.id);
     if ((b.assinaturas || []).length) v.canal = 'clube';
     if (b.custo != null) v.custo = n(b.custo);
   };
@@ -154,7 +154,7 @@ export function vendasDe(docs = {}, diretas = []) {
     if (v) { juntar(v, b); continue; }
     if (!betalabsPago(b) || total <= 0) continue;
     const d = diretas.find(x => !x.betalabs && mesmaVendaDireta(x, b));
-    if (d) { d.betalabs = String(b.id); continue; }
+    if (d) { d.betalabs = String(b.id); if (b.cliente?.id) d.cliente = { id: `bl:${b.cliente.id}`, nome: b.cliente.nome || 'Cliente sem nome' }; continue; }
     let itens = (b.itens || []).map(i => ({ nome: i.nome || 'Item da loja', qtd: n(i.qtd) || 1, valor: (n(i.qtd) || 1) * n(i.preco) }));
     if (!itens.length) itens = [{ nome: 'Pedido da loja', qtd: 1, valor: total }];
     lista.push({
@@ -162,7 +162,7 @@ export function vendasDe(docs = {}, diretas = []) {
       canal: (b.assinaturas || []).length || itens.some(i => ehClube(i.nome)) ? 'clube' : 'loja',
       valor: total, liquido: null, forma: FORMA_BL[b.formaTipo] || null, itens,
       cliente: b.cliente?.id ? { id: `bl:${b.cliente.id}`, nome: b.cliente.nome || 'Cliente sem nome' } : null,
-      ...(b.custo != null ? { custo: n(b.custo) } : {}), betalabs: String(b.id),
+      ...(b.custo != null ? { custo: n(b.custo) } : {}), betalabs: String(b.id), ...(b.assinatura?.id ? { assinatura: String(b.assinatura.id) } : {}),
       fonte: 'Betalabs', manual: false, situacao: String(b.status || 'Paga'), ref: String(b.id),
     });
   }
@@ -258,7 +258,7 @@ export function formas(vendas) {
   return Object.entries(m).map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor);
 }
 
-// Clientes: a loja do site (Pagar.me) e as vendas diretas (pelo nome do cliente) têm cliente identificado.
+// Clientes: só vendas com cliente da Betalabs (loja do site e Clube) têm cliente identificado.
 // Recorrente no período = já tinha comprado antes do período. Novo = primeira compra no período.
 export function clientes(vendas, de, ate) {
   const comCliente = vendas.filter(v => v.cliente);
