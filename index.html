@@ -81,6 +81,7 @@
           <button data-area="financeiro" class="area-lateral" id="botaoFinanceiro" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16.5v-4M10.5 16.5v-8M14.5 16.5v-6M18.5 16.5v-10"/></svg><span>Recebíveis</span></button>
           <button data-area="fluxo" class="area-lateral" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg><span>Fluxo de caixa</span></button>
           <button data-area="direta" class="area-lateral" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M12 9.5v5M9.5 12h5"/></svg><span>Venda direta</span></button>
+          <button type="button" id="botaoGestaoCel" class="so-celular" data-gestao hidden aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Gestão</span></button>
           <span class="nav-grupo" data-gestao hidden>Operação</span>
           <button data-area="producao" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/></svg><span>Produção</span></button>
           <button data-area="orcar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10h15v9.5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V10Z"/><path d="M3.5 6.5h17V10h-17zM12 6.5v14M12 6.5C10.5 3.5 7 3.5 7 5.3c0 1.2 2.4 1.2 5 1.2Zm0 0c1.5-3 5-3 5-1.2 0 1.2-2.4 1.2-5 1.2Z"/></svg><span>Orçar kit</span></button>
@@ -252,6 +253,23 @@
 
   <!-- Notas: anotação ou pendência -->
   <!-- Extração: receita guiada (criar e editar) -->
+  <dialog id="dlgGestaoCel" class="sheet gc-folha" aria-labelledby="gcTitulo">
+    <div class="sheet-topo">
+      <h2 id="gcTitulo">Gestão</h2>
+      <button type="button" class="icon-btn" data-fechar aria-label="Fechar"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6.7 5.3a1 1 0 0 0-1.4 1.4L10.6 12l-5.3 5.3a1 1 0 1 0 1.4 1.4l5.3-5.3 5.3 5.3a1 1 0 0 0 1.4-1.4L13.4 12l5.3-5.3a1 1 0 0 0-1.4-1.4L12 10.6 6.7 5.3Z"/></svg></button>
+    </div>
+    <div class="sheet-corpo">
+      <nav class="gc-lista" aria-label="Telas da gestão">
+        <button type="button" class="gc-item" data-ir-cel="painel"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="8" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="3.5" y="14.5" width="7" height="6" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/></svg><span><b>Painel</b><small>Resumo do dia e do mês</small></span></button>
+        <button type="button" class="gc-item" data-ir-cel="vendas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M5 15l4.5-4.5 3.5 3 6-6.5"/><path d="M15 7h4v4"/></svg><span><b>Vendas</b><small>Por canal e por mês</small></span></button>
+        <button type="button" class="gc-item" data-ir-cel="clientes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5"/></svg><span><b>Clientes</b><small>Quem compra e quanto</small></span></button>
+        <button type="button" class="gc-item" data-ir-cel="financeiro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16.5v-4M10.5 16.5v-8M14.5 16.5v-6M18.5 16.5v-10"/></svg><span><b>Recebíveis</b><small>O que cai em 7, 30 e 60 dias</small></span></button>
+        <button type="button" class="gc-item" data-ir-cel="fluxo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg><span><b>Fluxo de caixa</b><small>Saldo, a pagar e a receber</small></span></button>
+        <button type="button" class="gc-item" data-ir-cel="direta"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M12 9.5v5M9.5 12h5"/></svg><span><b>Venda direta</b><small>Lançar e ver vendas dos sócios</small></span></button>
+        <button type="button" class="gc-item" data-ir-cel="leads"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9.5" cy="8.5" r="3.5"/><path d="M3.5 19.5c.7-3.2 3.1-5 6-5s5.3 1.8 6 5M16 5.5a3 3 0 0 1 0 6M18 14.8c1.4.7 2.3 2.2 2.6 4.2"/></svg><span><b>Leads</b><small>Contatos de vendas</small></span></button>
+      </nav>
+    </div>
+  </dialog>
   <dialog id="dlgReceita" class="sheet sheet-ficha">
     <form id="formReceita" method="dialog" novalidate>
       <div class="sheet-topo">

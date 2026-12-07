@@ -369,3 +369,23 @@ button.fx-item-corpo:hover { background: var(--surface-2); }
 .fx-k-reserva { background: var(--desce); }
 .g-s-saldo { fill: var(--serie-1); background: var(--serie-1); }
 .g-s-futuro { fill: var(--serie-1); background: var(--serie-1); opacity: .6; }
+
+/* ---------- Celular: botão Gestão e a lista das telas dos sócios ---------- */
+#botaoGestaoCel { display: none; }
+@media (max-width: 1023px) {
+  #botaoGestaoCel:not([hidden]) { display: flex; }
+  #botaoPainel { display: none !important; }
+}
+.gc-folha .sheet-corpo { padding-top: 4px; }
+.gc-lista { display: grid; gap: 8px; padding-bottom: 8px; }
+.gc-item {
+  display: flex; align-items: center; gap: 14px; width: 100%; text-align: left;
+  padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: transparent;
+  font: inherit; color: inherit; cursor: pointer; min-height: 60px;
+}
+.gc-item svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; opacity: .7; }
+.gc-item span { display: grid; gap: 2px; }
+.gc-item b { font-size: 16px; font-weight: 600; }
+.gc-item small { font-size: 13px; opacity: .7; }
+.gc-item[aria-current="page"] { border-color: currentColor; border-width: 1.5px; }
+.gc-item[aria-current="page"] svg { opacity: 1; }

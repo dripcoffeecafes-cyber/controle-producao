@@ -317,9 +317,11 @@ function irPara(area) {
   estado.area = area;
   document.body.dataset.area = area;
   try { localStorage.setItem('cp_area2', area); } catch {}
-  $$('.areas button').forEach(b => {
+  $$('.areas button[data-area]').forEach(b => {
     if (b.dataset.area === area) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
+  const gc = $('#botaoGestaoCel');
+  if (gc) { if (GESTAO.includes(area) || area === 'leads') gc.setAttribute('aria-current', 'page'); else gc.removeAttribute('aria-current'); }
   const producao = area === 'producao';
   $('#tituloArea').textContent = TITULOS[area][0];
   $('#subtituloArea').textContent = TITULOS[area][1];
@@ -353,7 +355,18 @@ function irPara(area) {
   if (area === 'extracao') extracao.render(); else extracao.esconder();
   if (mudou) window.scrollTo({ top: 0 });
 }
-$$('.areas button').forEach(b => b.addEventListener('click', () => irPara(b.dataset.area)));
+$$('.areas button[data-area]').forEach(b => b.addEventListener('click', () => irPara(b.dataset.area)));
+// celular: a barra de baixo não cabe todas as telas; o botão Gestão abre a lista das telas dos sócios (e Leads)
+{
+  const dlgGC = $('#dlgGestaoCel');
+  $('#botaoGestaoCel')?.addEventListener('click', () => {
+    $$('[data-ir-cel]', dlgGC).forEach(b => { if (b.dataset.irCel === estado.area) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    dlgGC.showModal();
+  });
+  $$('[data-ir-cel]', dlgGC).forEach(b => b.addEventListener('click', () => { dlgGC.close(); irPara(b.dataset.irCel); window.scrollTo?.({ top: 0 }); }));
+  dlgGC.querySelector('[data-fechar]')?.addEventListener('click', () => dlgGC.close());
+  dlgGC.addEventListener('click', e => { if (e.target === dlgGC) dlgGC.close(); });
+}
 
 // ---------------- Toast ----------------
 let toastTimer;
