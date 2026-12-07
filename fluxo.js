@@ -155,6 +155,8 @@ export function criarFluxo(ctx) {
       arquivos: d => [
         { formato: 'mp-liberacao', conta: 'mercado-pago', itens: (d.liberacoes || []).filter(r => r.liberado || r.liberacao > hoje()) },
         { formato: 'mp-conta', conta: 'mercado-pago', itens: d.compras || [] },
+        // relatório de liberações (uma vez por dia): saques, taxa de antecipação, devoluções e o saldo real do Mercado Pago até o fim do dia "ate"
+        ...(d.extrato?.itens?.length ? [{ formato: 'mp-conta', conta: 'mercado-pago', itens: d.extrato.itens, saldo: d.extrato.saldo ?? undefined, hoje: d.extrato.ate }] : []),
       ].filter(a => a.itens.length),
       avisos: avisosMercadoPago },
   };
@@ -175,6 +177,12 @@ export function criarFluxo(ctx) {
       && !(d.atualizadoEm && d.atualizadoEm <= (auto[k + 'Em'] || ''));
   };
   const algumPendente = () => Object.keys(FONTES).some(pendenteAuto);
+  // saldo do Mercado Pago pelo relatório de liberações x saldo do fluxo no mesmo dia
+  function saldoMP(x) {
+    if (!x) return '';
+    const igual = x.conta === x.fluxo;
+    return `<p class="ge-nota"><b>Saldo no Mercado Pago em ${esc(dm(x.ate))}:</b> ${money(x.conta)}${igual ? ', igual ao fluxo.' : `; no fluxo, ${money(x.fluxo)}. A diferença está em Pendentes.`}</p>`;
+  }
   async function conciliarAuto() {
     const fila = Object.keys(FONTES).filter(pendenteAuto); if (!fila.length) return false;
     S.auto = 'rodando'; let feitos = 0;
@@ -184,13 +192,14 @@ export function criarFluxo(ctx) {
       for (const k of fila) {
         const F = FONTES[k], d = F.dado(), agora = new Date().toISOString(), data = (d.atualizadoEm || agora).slice(0, 10);
         const docs0 = new Map(S.col.lancamentos), docs = new Map(docs0), porId = new Map(), analisarTodos = [];
-        let lidas = 0, novas = 0;
+        let lidas = 0, novas = 0, saldoConf = null;
         for (const arq of F.arquivos(d)) {
           // rede de segurança: linha que já está no fluxo lançada à mão, sem chave (pelo id da transação ou do pagamento,
           // como faz o painel), não vira lançamento de novo
           const car = C ? C.carimbar(arq, new Map(docs), null).add : new Map();
           const antes = new Map(docs);
-          const r = R.processar(arq, { docs, contas: new Map(S.col.contas), R: cfg('regras'), planos: cfg('planos'), legado: car.size ? { lancamentos: Object.fromEntries(car) } : null, hoje: hoje(), agora, nome: `${F.nome} pelo coletor (${dm(data)})` });
+          const r = R.processar(arq, { docs, contas: new Map(S.col.contas), R: cfg('regras'), planos: cfg('planos'), legado: car.size ? { lancamentos: Object.fromEntries(car) } : null, hoje: arq.hoje && arq.hoje < hoje() ? arq.hoje : hoje(), agora, nome: `${F.nome} pelo coletor (${dm(data)})` });
+          if (r.imp?.saldoArquivo != null && r.imp?.saldoPainel != null) saldoConf = { conta: r.imp.saldoArquivo, fluxo: r.imp.saldoPainel, ate: arq.hoje || data };
           for (const [id, ks] of car) {
             const base = docs.get(id); if (!base) continue;
             const chaves = [...new Set([...(base.chaves || []), ...ks])];
@@ -207,7 +216,7 @@ export function criarFluxo(ctx) {
         // o coletor relê a mesma janela a cada hora: o que já foi para Pendentes não volta a cada leitura
         const ja = new Set(); for (const [, g] of S.col.registro) if (g && !g.desfeito) for (const a of g.analisar || []) ja.add(a);
         const analisar = [...new Set(analisarTodos)].filter(a => !ja.has(a));
-        const resumo = { lidas, novas, gravados: itens.length, analisar: analisar.length };
+        const resumo = { lidas, novas, gravados: itens.length, analisar: analisar.length, ...(saldoConf ? { saldo: saldoConf } : cfg('auto')?.[k]?.saldo ? { saldo: cfg('auto')[k].saldo } : {}) };
         if (itens.length || analisar.length) await gravarLote(`${F.nome} automático (${itens.length} ${itens.length === 1 ? 'lançamento' : 'lançamentos'})`, 'automatico', itens, { analisar: analisar.slice(0, 40), fonte: k });
         await ctx.store().gravarFluxo('config', [{ id: 'auto', dados: { ...cfg('auto'), [k + 'Em']: d.atualizadoEm || agora, [k + 'RodouEm']: agora, [k]: resumo } }]);
         if (itens.length && visivel()) ctx.toast?.(`${F.nome}: ${itens.length} ${itens.length === 1 ? 'lançamento conciliado' : 'lançamentos conciliados'}`);
@@ -359,7 +368,7 @@ export function criarFluxo(ctx) {
             <li><span>Pagar.me (pelo coletor)</span><b>${auto.pagarmeRodouEm ? esc(quando(auto.pagarmeRodouEm)) : S.pg ? 'ao abrir' : 'aguardando'}</b></li>
             <li><span>Mercado Pago e Mercado Livre (pelo coletor)</span><b>${auto.mercadopagoRodouEm ? esc(quando(auto.mercadopagoRodouEm)) : S.mp ? 'ao abrir' : 'aguardando'}</b></li>
           </ul>
-          <p class="ge-nota">Pagar.me e Mercado Pago entram sozinhos: o coletor lê as duas contas de hora em hora e o que é novo vira lançamento (o que libera no futuro fica previsto e vira realizado no dia). O saque do Mercado Pago para o Sicredi entra como transferência pelo extrato do Sicredi.${auto.pagarme ? ` Pagar.me na última rodada: ${auto.pagarme.lidas} linhas lidas, ${auto.pagarme.gravados} gravados.` : ''}${auto.mercadopago ? ` Mercado Pago: ${auto.mercadopago.lidas} linhas lidas, ${auto.mercadopago.gravados} gravados.` : ''}</p>`)}
+          <p class="ge-nota">Pagar.me e Mercado Pago entram sozinhos: o coletor lê as duas contas de hora em hora e o que é novo vira lançamento (o que libera no futuro fica previsto e vira realizado no dia). O saque do Mercado Pago para o Sicredi entra como transferência (pelo relatório de liberações do Mercado Pago ou pelo extrato do Sicredi, o que chegar primeiro), e a taxa de antecipação entra como despesa.${auto.pagarme ? ` Pagar.me na última rodada: ${auto.pagarme.lidas} linhas lidas, ${auto.pagarme.gravados} gravados.` : ''}${auto.mercadopago ? ` Mercado Pago: ${auto.mercadopago.lidas} linhas lidas, ${auto.mercadopago.gravados} gravados.` : ''}</p>${saldoMP(auto.mercadopago?.saldo)}`)}
       </div>
       ${ultimo ? cartao('Última gravação', `<p class="ge-nota fx-nota-topo">${esc(ultimo.r.titulo)} · ${esc(quando(ultimo.r.em))}${ultimo.r.por ? ` · ${esc(ultimo.r.por)}` : ''}</p>
         <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx="desfazer">${S.armado === 'desfazer' ? `Confirmar: desfazer ${ultimo.r.n} ${ultimo.r.n === 1 ? 'alteração' : 'alterações'}` : 'Desfazer'}</button></div>`) : ''}`;

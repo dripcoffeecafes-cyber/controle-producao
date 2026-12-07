@@ -172,7 +172,7 @@ const ChavesBC = (() => {
         const s = [...docs].find(([id, d]) => !usados.has(id) && d.tipo === "saida" && d.conta === arq.conta && cent(d.valor) === c && Math.abs(dif(d.data, r.data)) <= 3 && !(d.chaves || []).some((k) => k.startsWith("mpl|")));
         if (t || s) { const a = t || s; usados.add(a[0]); it.acao = "ligar"; it.alvo = a[0]; it.nota = "Já lançado: " + a[1].descricao + "."; }
         else if (/transfer|pix enviad|retirada|saque/i.test(r.tipo)) { it.acao = "novo"; it.transferencia = true; }
-        else { it.acao = "novo"; it.regra = classificar ? classificar("saida", r.tipo) : null; if (!it.regra) it.nota = "Saída do Mercado Pago sem regra de categoria: ficou em A classificar."; }
+        else { it.acao = "novo"; it.regra = (classificar ? classificar("saida", r.tipo) : null) || (/^Tarifa/i.test(r.tipo) ? { categoria: "taxas-pagamento", descricao: r.tipo.replace(/ \([^)]*\)$/, "") + " do Mercado Pago", contraparte: "Mercado Pago" } : null); if (!it.regra) it.nota = "Saída do Mercado Pago sem regra de categoria: ficou em A classificar."; }
       } else if (r.liquido > 0) it.nota = "Entrada no extrato de conta que não está no painel: se for liberação de venda, falta o relatório de conciliação por liberação deste período.";
       else { it.acao = "ignorar"; }
       itens.push(it);
@@ -263,8 +263,19 @@ const ChavesBC = (() => {
       // taxas e tarifas previstas para o mesmo dia, na mesma conta, acompanham (na baixa e na mudança de dia)
       const taxas = () => [...docs].filter(([tid, t]) => tid !== id && t.conta === a.conta && t.status === "previsto" && t.data === a.data && t.tipo === "saida" && t.categoria === "taxas-pagamento" && !t.orcamentoTaxa && !t.regra && !out.some((x) => x.id === tid));
       if (data > hoje) { if (data !== a.data && a.orcamento == null) { out.push({ id, antes: a, depois: Object.assign({}, a, { data, alteradoEm: agora }) }); if (a.conta === "mercado-pago") for (const [tid, t] of taxas().filter(([tid, t]) => (a.extrato && a.extrato.id && t.extrato && t.extrato.id === a.extrato.id + "-taxa") || tid === id.replace(/-mpvd$/, "-mptx") || tid === id.replace(/-mpv(\d)$/, "-mpt$1"))) out.push({ id: tid, antes: t, depois: Object.assign({}, t, { data, alteradoEm: agora }) }); } continue; }
+      // Mercado Pago: se as vendas do grupo somam o bruto previsto, a tarifa do grupo passa a ser a real (a do pagamento já inclui a antecipação, quando houver)
+      let txReal = null, txPar = null;
+      if (a.conta === "mercado-pago" && f === "mp-liberacao") {
+        const rows = vistas.filter((v) => v.id === id).map((v) => v.row), uniq = new Map(rows.map((r) => [idNum(r.pagamentoId), r]));
+        const bru = [...uniq.values()].reduce((s, r) => s + (r.bruto || 0), 0);
+        if (uniq.size && bru === cent(a.valor)) { txReal = [...uniq.values()].reduce((s, r) => s + (r.tarifas || 0), 0); txPar = (tid, t) => (a.extrato && a.extrato.id && t.extrato && t.extrato.id === a.extrato.id + "-taxa") || tid === id.replace(/-mpvd$/, "-mptx") || tid === id.replace(/-mpv(\d)$/, "-mpt$1"); }
+      }
       out.push({ id, antes: a, depois: Object.assign({}, a, { status: "realizado", data, alteradoEm: agora }) });
-      for (const [tid, t] of taxas()) out.push({ id: tid, antes: t, depois: Object.assign({}, t, { status: "realizado", data, alteradoEm: agora }) });
+      for (const [tid, t] of taxas()) {
+        const d = Object.assign({}, t, { status: "realizado", data, alteradoEm: agora });
+        if (txReal != null && txPar(tid, t) && cent(t.valor) !== txReal) { d.valor = txReal / 100; d.obs = ((t.obs ? t.obs + " " : "") + "Tarifa real do Mercado Pago na liberação: R$ " + (txReal / 100).toFixed(2).replace(".", ",") + " (prevista R$ " + Number(t.valor).toFixed(2).replace(".", ",") + ").").trim(); }
+        out.push({ id: tid, antes: t, depois: d });
+      }
     }
     return out;
   }
