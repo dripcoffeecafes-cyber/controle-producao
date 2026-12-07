@@ -85,7 +85,8 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
 | `firestore.rules` | Modelo das regras de acesso (a chave real fica só no Firebase) |
 | `financeiro.js` | Área Recebíveis: o que vai cair na conta pelo Pagar.me e pelo Mercado Pago, com gráfico (só leitura) |
 | `painel.js` | Áreas Painel, Vendas e Clientes do sistema de gestão (só leitura) |
-| `vendas-modelo.js` | Contas das vendas: canais, períodos, resumo, produtos, clientes (funções puras, sem tela) |
+| `vendas-modelo.js` | Contas das vendas: canais, períodos, resumo, produtos, clientes, vendas diretas (funções puras, sem tela) |
+| `vendas-diretas.js` | Tela Venda direta (lançamento rápido dos sócios) e a pergunta de onde caiu o dinheiro ao marcar um pedido como Pago |
 | `graficos.js` | Gráficos em SVG sem biblioteca: colunas empilhadas, ranking, barra de partes, dica ao tocar |
 | `tema.css` | Visual do sistema de gestão (entra depois do `styles.css`) |
 | `gestao/index.html` | O endereço `/gestao` abre o app |
@@ -108,14 +109,16 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
   - **Criar pedido:** abre o pedido já com cliente, descrição e valor.
 - Os dados ficam em `equipes/{chave}/caixas` e `equipes/{chave}/itens`, cobertos pelas mesmas regras do Firestore.
 
-## Gestão (Painel, Vendas, Clientes, Recebíveis)
+## Gestão (Painel, Vendas, Clientes, Recebíveis, Venda direta)
 
 Sistema de gestão dos sócios, dentro deste mesmo app (mesmo login, mesmo endereço; `/gestao` também abre). No ar desde 07/12/2026, com o ok do Adriano (veio do ramo `sistema-novo`); ele conferiu Produção, Orçar kit com fotos e Recebíveis com os dados reais no mesmo dia. Para voltar à versão anterior, o último commit antes dele é `f490a95`. Plano: este sistema faz tudo o que o app de gestão antigo fazia; desligar o antigo só com novo ok do Adriano (decisão de 07/12/2026).
 
 - **Painel:** faturamento do período com comparação, pedidos, ticket médio, a receber em 30 dias, faturamento mês a mês por canal, divisão por canal, mais vendidos, clientes da loja, a receber por dia.
 - **Vendas:** filtro por período e canal, gráfico por dia ou por mês, tabela por canal (com líquido do Mercado Pago), formas de pagamento, produtos.
-- **Clientes:** quem comprou no período, novos e que voltaram mês a mês, recompra, quem mais comprou (só a loja do site identifica o cliente).
-- **Canais:** Clube = pedidos do Pagar.me com item de assinatura; Loja = demais pedidos do Pagar.me; Mercado Livre e Outros = pagamentos do Mercado Pago com `tipo` diferente de `compra` (compras da empresa ficam fora).
+- **Clientes:** quem comprou no período, novos e que voltaram mês a mês, recompra, quem mais comprou (a loja do site e as vendas diretas identificam o cliente; nas diretas, pelo nome).
+- **Venda direta:** lançamento rápido, no celular, de venda feita por um sócio: empresa, cliente, o que vendeu, valor (digitado pelo sócio; o app nunca sugere preço), data, onde o dinheiro caiu (Pix no Sicredi, Itaú do sócio, dinheiro, outra conta) e quem vendeu (Adriano ou Manoela). Grava em `equipes/{chave}/vendasSocios`. Lista do mês com total por sócio e por conta; tocar numa venda edita ou exclui. O Painel tem o botão "+ Lançar venda".
+- **Canais:** Clube = pedidos do Pagar.me com item de assinatura; Loja = demais pedidos do Pagar.me; Mercado Livre e Outros = pagamentos do Mercado Pago com `tipo` diferente de `compra` (compras da empresa ficam fora); Vendas diretas = lançamentos da tela Venda direta mais pedidos da Produção pagos direto ao sócio.
+- **Pedido pago vira venda direta (sem lançar de novo):** ao marcar Pago num pedido com valor (no cartão ou no formulário), o app pergunta a empresa, onde o dinheiro caiu e quem vendeu, e grava no pedido `empresa`, `contaRecebimento` e `vendidoPor`. Cancelar a pergunta não marca o pedido como pago. Conta pela data `pagoEm` e pelo `valor`. Não conta: pedido pago pela loja ou pelo Mercado Livre (`contaRecebimento: 'loja'`, porque essa venda já chega pelo coletor), pedido cancelado, pedido só com sinal e pedido pago antes de 07/12/2026 sem a conta (assim nada é contado duas vezes). Na tela Venda direta, tocar num pedido pago troca a conta ou o sócio.
 - **Quem vê:** os sócios (perfil com `financeiro: true`); entram direto no Painel. A Operação (Produção, Kits, Leads, Custos, Notas, Extração) continua igual, com o visual novo.
 - **Dados:** `vendas/*` e `financeiro/recebiveis`, gravados de hora em hora pelo coletor `gestao-coletor` (repositório privado). O README de lá é o mapa completo do sistema.
 

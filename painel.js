@@ -11,30 +11,34 @@ const dataCurta = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 export function criarPainel(ctx) {
   // ctx: { store: () => store, pode: () => boolean, irPara: area => void, hoje?: () => 'AAAA-MM-DD' }
-  const S = { docs: undefined, receb: undefined, erro: null, periodo: 'mes', canal: '' };
+  const S = { docs: undefined, receb: undefined, erro: null, periodo: 'mes', canal: '', lanc: [], pedidos: [] };
   const hoje = () => (ctx.hoje ? ctx.hoje() : M.hojeISO());
   const areas = { painel: document.querySelector('#areaPainel'), vendas: document.querySelector('#areaVendas'), clientes: document.querySelector('#areaClientes') };
   let atual = null;
   ligarDicas();
 
   function conectar() {
-    S.docs = undefined; S.receb = undefined; S.erro = null;
+    S.docs = undefined; S.receb = undefined; S.erro = null; S.lanc = []; S.pedidos = [];
     const s = ctx.store();
     if (!ctx.pode() || !s?.onVendas) return [];
     const re = () => { if (atual && !areas[atual].hidden) render(atual); };
     return [
       s.onVendas(d => { S.docs = d; S.erro = null; re(); }, err => { S.erro = err; re(); }),
       s.onFinanceiro ? s.onFinanceiro(d => { S.receb = d; re(); }, () => { S.receb = null; re(); }) : null,
+      // vendas diretas dos sócios: lançamentos da tela Venda direta e pedidos pagos da Produção
+      s.onColecao ? s.onColecao('vendasSocios', d => { S.lanc = d; re(); }, () => { S.lanc = []; re(); }) : null,
+      s.onPedidos ? s.onPedidos(d => { S.pedidos = d; re(); }) : null,
     ];
   }
 
   // ---------- pedaços ----------
-  const filtros = (comCanal = false) => `
+  const filtros = (comCanal = false, comVenda = false) => `
     <div class="ge-filtros" role="toolbar" aria-label="Filtros">
       <div class="ge-segmento" role="radiogroup" aria-label="Período">
         ${M.PERIODOS.map(p => `<button type="button" role="radio" aria-checked="${S.periodo === p.id}" data-periodo="${p.id}">${esc(p.nome)}</button>`).join('')}
       </div>
       ${comCanal ? `<select data-canal aria-label="Canal"><option value="">Todos os canais</option>${M.CANAIS.map(c => `<option value="${c.id}"${S.canal === c.id ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select>` : ''}
+      ${comVenda ? '<button type="button" class="btn btn-primary ge-acao-venda" data-ir="direta">+ Lançar venda</button>' : ''}
     </div>`;
 
   const delta = (agora, antes, rotulo) => {
@@ -51,7 +55,7 @@ export function criarPainel(ctx) {
   const ver = (rot, area) => `<button type="button" class="ge-link" data-ir="${area}">${esc(rot)} →</button>`;
 
   function base() {
-    const vendas = M.vendasDe(S.docs || {});
+    const vendas = M.vendasDe(S.docs || {}, M.diretasDe(S.lanc, S.pedidos));
     const p = M.periodo(S.periodo, hoje());
     return { vendas, p, doPer: M.noPeriodo(vendas, p.de, p.ate), antes: M.noPeriodo(vendas, p.comp.de, p.comp.ate) };
   }
@@ -68,7 +72,7 @@ export function criarPainel(ctx) {
     const top = M.produtos(doPer).slice(0, 5);
     const canais = M.CANAIS.map(c => ({ ...c, valor: r.porCanal[c.id].valor }));
     return `
-      ${filtros()}
+      ${filtros(false, true)}
       <div class="ge-grade ge-topo">
         <div class="ge-hero"><span>Faturamento · ${esc(p.rotulo)}</span><strong>${esc(real(r.valor))}</strong>${delta(r.valor, rc.valor, p.rotuloComp)}</div>
         ${tile('Pedidos', r.pedidos.toLocaleString('pt-BR'), delta(r.pedidos, rc.pedidos, p.rotuloComp))}
@@ -87,7 +91,7 @@ export function criarPainel(ctx) {
           <p class="ge-nota">${Math.round(cl.recompra * 100)}% dos ${cl.total} clientes da loja já compraram mais de uma vez.</p>`, { sub: esc(p.rotulo), acao: ver('Clientes', 'clientes') })}
         ${cartao('A receber', t ? `<div class="ge-g" data-g="receber"></div><p class="ge-nota">Valores líquidos, pela data em que caem na conta.</p>` : '<p class="ge-vazio">Aguardando a primeira coleta.</p>', { sub: 'Próximos 30 dias', acao: ver('Detalhes', 'financeiro') })}
       </div>
-      <p class="ge-rodape">Atualizado ${esc(atualizado())}. Vendas pagas: loja e Clube pelo Pagar.me; Mercado Livre e outros pelo Mercado Pago, já sem estornos e sem as compras da empresa. Só leitura.</p>`;
+      <p class="ge-rodape">Atualizado ${esc(atualizado())}. Vendas pagas: loja e Clube pelo Pagar.me; Mercado Livre e outros pelo Mercado Pago, já sem estornos e sem as compras da empresa; vendas diretas lançadas pelos sócios.</p>`;
   }
 
   // ---------- Vendas ----------
@@ -128,12 +132,12 @@ export function criarPainel(ctx) {
       ${filtros()}
       <div class="ge-grade ge-topo">
         <div class="ge-hero"><span>Clientes que compraram · ${esc(p.rotulo)}</span><strong>${cl.ativos.toLocaleString('pt-BR')}</strong><small class="ge-delta neutro">${cl.novos} novos e ${cl.voltaram} que já eram clientes</small></div>
-        ${tile('Clientes da loja', cl.total.toLocaleString('pt-BR'), `<small class="ge-delta neutro">${esc(desde(vendas))}</small>`)}
-        ${tile('Compraram mais de uma vez', `${Math.round(cl.recompra * 100)}%`, '<small class="ge-delta neutro">dos clientes da loja</small>')}
+        ${tile('Clientes identificados', cl.total.toLocaleString('pt-BR'), `<small class="ge-delta neutro">${esc(desde(vendas))}</small>`)}
+        ${tile('Compraram mais de uma vez', `${Math.round(cl.recompra * 100)}%`, '<small class="ge-delta neutro">dos clientes identificados</small>')}
         ${tile('Novos no período', cl.novos.toLocaleString('pt-BR'), '<small class="ge-delta neutro">primeira compra</small>')}
       </div>
       ${cartao('Novos e que voltaram, mês a mês', `<div class="ge-g" data-g="clientes"></div>${legenda([{ id: 'clube', nome: 'Já eram clientes' }, { id: 'loja', nome: 'Novos' }])}`, { sub: `Últimos 12 meses. No começo da série, "novo" inclui quem já era cliente antes de ${esc(M.nomeMes(M.primeiroMes(vendas) || meses[0], true))}.` })}
-      ${cartao('Quem mais comprou', tabela(['Cliente', 'Pedidos', 'Total', 'Última compra'], cl.ranking.slice(0, 20).map(c => `<tr><td>${esc(c.nome)}${c.clube ? ' <span class="ge-selo">Clube</span>' : ''}</td><td class="num">${c.pedidos}</td><td class="num">${esc(realInteiro(c.valor))}</td><td class="num">${dataCurta(c.ultima)}</td></tr>`)), { sub: 'Desde o início dos dados. Só a loja do site identifica o cliente; Mercado Livre não informa.' })}
+      ${cartao('Quem mais comprou', tabela(['Cliente', 'Pedidos', 'Total', 'Última compra'], cl.ranking.slice(0, 20).map(c => `<tr><td>${esc(c.nome)}${c.clube ? ' <span class="ge-selo">Clube</span>' : ''}</td><td class="num">${c.pedidos}</td><td class="num">${esc(realInteiro(c.valor))}</td><td class="num">${dataCurta(c.ultima)}</td></tr>`)), { sub: 'Desde o início dos dados. A loja do site e as vendas diretas identificam o cliente; Mercado Livre não informa.' })}
       <p class="ge-rodape">Atualizado ${esc(atualizado())}. Só leitura.</p>`;
   }
 

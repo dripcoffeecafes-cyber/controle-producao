@@ -7,6 +7,7 @@ import { criarNotas } from './notas.js';
 import { criarExtracao } from './extracao.js';
 import { criarFinanceiro } from './financeiro.js';
 import { criarPainel } from './painel.js';
+import { criarVendaDireta, perguntarRecebimento } from './vendas-diretas.js';
 
 // ---------------- Utilidades ----------------
 const $ = (s, el = document) => el.querySelector(s);
@@ -268,7 +269,13 @@ function podeFinanceiro() { return estado.modo === 'conta' && estado.perfil?.fin
 const financeiro = criarFinanceiro({ store: () => estado.store, pode: podeFinanceiro });
 // Painéis de gestão (Painel, Vendas, Clientes): mesma regra do Financeiro
 const painel = criarPainel({ store: () => estado.store, pode: podeFinanceiro, irPara: a => irPara(a) });
-const GESTAO = ['painel', 'vendas', 'clientes', 'financeiro'];
+// Venda direta: lançamento rápido de venda feita por um sócio (mesma regra do Financeiro)
+const vendaDireta = criarVendaDireta({
+  store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a), quem: () => quem(),
+  empresas: () => estado.config.empresas,
+  abrirRecebimento: id => trocarRecebimento(id),
+});
+const GESTAO = ['painel', 'vendas', 'clientes', 'financeiro', 'direta'];
 function mostrarFinanceiro() {
   $$('[data-gestao]').forEach(el => { el.hidden = !podeFinanceiro(); });
   $('#blocoFinanceiro').hidden = !podeFinanceiro();
@@ -283,7 +290,7 @@ const linkCliente = () => new URL('kit/', location.href.split('#')[0]).href;
 
 // ---------------- Áreas do app (cabeçalho): Produção, Orçar kit, Produtos, Leads, Custos, Notas ----------------
 // Extração fica no menu lateral do computador; no celular, entra por Ajustes (a barra de baixo comporta 6)
-const AREAS = ['painel', 'vendas', 'clientes', 'financeiro', 'producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao'];
+const AREAS = ['painel', 'vendas', 'clientes', 'financeiro', 'direta', 'producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao'];
 // Título e frase de cada área (aparecem no computador, acima do conteúdo)
 const TITULOS = {
   producao: ['Produção', 'Os pedidos da equipe, do pedido à entrega.'],
@@ -296,7 +303,8 @@ const TITULOS = {
   financeiro: ['Recebíveis', 'O que ainda vai cair na conta, dia a dia, pelo Pagar.me e pelo Mercado Pago.'],
   painel: ['Painel', 'Como a empresa está: vendas, clientes e o que vai cair na conta.'],
   vendas: ['Vendas', 'Faturamento por canal, por período e por produto.'],
-  clientes: ['Clientes', 'Quem compra na loja do site, quem é novo e quem voltou.'],
+  clientes: ['Clientes', 'Quem compra na loja do site e nas vendas diretas, quem é novo e quem voltou.'],
+  direta: ['Venda direta', 'Lance uma venda feita por um sócio: Pix, Itaú ou dinheiro.'],
 };
 function renderProdutos() { $('#areaProdutos').innerHTML = kits.html(); }
 function irPara(area) {
@@ -327,6 +335,7 @@ function irPara(area) {
   $('#areaPainel').hidden = area !== 'painel';
   $('#areaVendas').hidden = area !== 'vendas';
   $('#areaClientes').hidden = area !== 'clientes';
+  $('#areaDireta').hidden = area !== 'direta';
   if (area === 'orcar') kits.renderOrcar();
   if (area === 'produtos') renderProdutos();
   if (area === 'leads') leads.render();
@@ -334,6 +343,7 @@ function irPara(area) {
   if (area === 'notas') notas.render();
   if (area === 'financeiro') financeiro.render();
   if (area === 'painel' || area === 'vendas' || area === 'clientes') painel.render(area);
+  if (area === 'direta') vendaDireta.render();
   if (area === 'extracao') extracao.render(); else extracao.esconder();
   if (mudou) window.scrollTo({ top: 0 });
 }
@@ -380,10 +390,25 @@ async function avancar(id) {
   await salvar(novo, finalizado(novo) ? 'Pedido finalizado' : `Movido para ${ETAPAS[novo.status].toLowerCase()}`, antes);
 }
 
+// Pedido pago com valor: quem vê a Gestão diz onde o dinheiro caiu e quem vendeu, e o pedido
+// passa a contar como venda direta (sem lançar de novo). Devolve false se a pessoa cancelou.
+async function dadosRecebimento(p) {
+  if (!podeFinanceiro() || !(Number(p.valor) > 0)) return {};
+  const r = await perguntarRecebimento(p, { empresas: estado.config.empresas, quem: quem() });
+  return r || false;
+}
+// Trocar onde caiu ou quem vendeu num pedido já pago (pela tela Venda direta)
+async function trocarRecebimento(id) {
+  const p = acharPedido(id); if (!p) return;
+  const r = await dadosRecebimento(p); if (!r) return;
+  await salvar({ ...p, ...r }, 'Pagamento atualizado', { ...p });
+}
+
 async function marcarPago(id) {
   const p = acharPedido(id); if (!p) return;
   const antes = { ...p };
-  const novo = { ...p, pagamento: 'pago', valorPago: Number(p.valor) || 0, pagoEm: hojeISO() };
+  const receb = await dadosRecebimento(p); if (receb === false) return;
+  const novo = { ...p, ...receb, pagamento: 'pago', valorPago: Number(p.valor) || 0, pagoEm: hojeISO() };
   await salvar(novo, finalizado(novo) ? 'Pedido finalizado' : 'Marcado como pago', antes);
 }
 
@@ -401,7 +426,10 @@ async function alternar(id, tipo) {
     else { novo.status = 'entregue'; novo.entregueEm = hojeISO(); msg = 'Marcado como entregue'; }
   } else if (tipo === 'pago') {
     if (p.pagamento === 'pago') { novo.pagamento = 'nao'; novo.valorPago = 0; novo.pagoEm = ''; msg = 'Pagamento desmarcado'; }
-    else { novo.pagamento = 'pago'; novo.valorPago = Number(p.valor) || 0; novo.pagoEm = hojeISO(); msg = 'Marcado como pago'; }
+    else {
+      const receb = await dadosRecebimento(p); if (receb === false) return;
+      Object.assign(novo, receb, { pagamento: 'pago', valorPago: Number(p.valor) || 0, pagoEm: hojeISO() }); msg = 'Marcado como pago';
+    }
   } else return;
   if (finalizado(novo) && !finalizado(p)) msg = 'Pedido finalizado';
   if (!finalizado(novo) && finalizado(p)) msg += ', voltou para a fila';
@@ -516,7 +544,11 @@ form.addEventListener('submit', async e => {
     criadoEm: existente?.criadoEm || new Date().toISOString(),
     criadoPor: existente?.criadoPor || quem(),
   };
-  if (pagamento === 'pago' && existente?.pagamento !== 'pago') p.pagoEm = hojeISO();
+  if (pagamento === 'pago' && existente?.pagamento !== 'pago') {
+    p.pagoEm = hojeISO();
+    const receb = await dadosRecebimento(p); if (receb === false) return;
+    Object.assign(p, receb);
+  }
   dlg.close();
   await salvar(p, existente ? 'Pedido salvo' : 'Pedido cadastrado');
 });
@@ -824,6 +856,7 @@ function conectarDados() {
     ...extracao.conectar(),
     ...financeiro.conectar(),
     ...painel.conectar().filter(Boolean),
+    ...vendaDireta.conectar().filter(Boolean),
   ];
   mostrarFinanceiro();
 }

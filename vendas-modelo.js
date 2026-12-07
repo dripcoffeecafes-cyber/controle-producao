@@ -8,16 +8,62 @@ export const CANAIS = [
   { id: 'loja', nome: 'Loja do site' },
   { id: 'ml', nome: 'Mercado Livre' },
   { id: 'outros', nome: 'Outros no Mercado Pago' },
+  { id: 'direta', nome: 'Vendas diretas' },
 ];
 export const NOME_CANAL = Object.fromEntries(CANAIS.map(c => [c.id, c.nome]));
 
 const ehClube = nome => /clube|assinatura/i.test(String(nome || ''));
 const n = v => Number(v) || 0;
 
+// Vendas diretas dos sócios: onde o dinheiro caiu. "loja" só existe no pedido da Produção pago pela
+// loja do site ou pelo Mercado Livre: essa venda já chega pelo coletor e não é contada de novo.
+export const CONTAS = [
+  { id: 'sicredi', nome: 'Pix no Sicredi' },
+  { id: 'itau', nome: 'Itaú do sócio' },
+  { id: 'dinheiro', nome: 'Dinheiro' },
+  { id: 'outra', nome: 'Outra conta' },
+];
+export const CONTA_LOJA = { id: 'loja', nome: 'Loja ou Mercado Livre' };
+export const NOME_CONTA = Object.fromEntries([...CONTAS, CONTA_LOJA].map(c => [c.id, c.nome]));
+export const SOCIOS = ['Adriano', 'Manoela'];
+
+const chaveNome = t => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const primeiraLinha = t => { const l = String(t || '').split('\n').map(x => x.trim()).find(Boolean) || ''; return l.length > 70 ? `${l.slice(0, 67)}...` : l; };
+
+// Vendas diretas, de duas origens, sem contar nada duas vezes:
+// 1. lançamentos da tela Venda direta (coleção vendasSocios);
+// 2. pedidos da Produção marcados como Pago com a conta onde o dinheiro caiu (contaRecebimento).
+//    Pedido pago pela loja ou pelo Mercado Livre (contaRecebimento 'loja') e pedido sem a conta
+//    (pagos antes desta tela existir) ficam de fora.
+export function diretasDe(lancamentos = [], pedidos = []) {
+  const lista = [];
+  const montar = (id, origem, x) => {
+    const valor = n(x.valor);
+    if (!x.data || valor <= 0) return;
+    const nomeCli = String(x.cliente || '').trim();
+    lista.push({
+      id, origem, data: x.data, mes: x.data.slice(0, 7), canal: 'direta', valor, liquido: valor,
+      forma: `d_${x.conta}`, conta: x.conta, socio: x.socio || '', empresa: x.empresa || '',
+      itens: [{ nome: primeiraLinha(x.descricao) || 'Venda direta', qtd: 1, valor }],
+      cliente: nomeCli ? { id: `d:${chaveNome(nomeCli)}`, nome: nomeCli } : null,
+      descricao: x.descricao || '', obs: x.obs || '',
+    });
+  };
+  for (const l of lancamentos) {
+    if (!NOME_CONTA[l.conta] || l.conta === 'loja') continue;
+    montar(`vd-${l.id}`, 'lancamento', l);
+  }
+  for (const p of pedidos) {
+    if (p.pagamento !== 'pago' || p.status === 'cancelado' || !p.contaRecebimento || p.contaRecebimento === 'loja') continue;
+    montar(`pd-${p.id}`, 'pedido', { ...p, data: p.pagoEm, conta: p.contaRecebimento, socio: p.vendidoPor, empresa: p.empresa });
+  }
+  return lista.sort((a, b) => a.data.localeCompare(b.data));
+}
+
 // Lista única de vendas pagas. Pagar.me: pedidos com status paid. Mercado Pago: aprovados,
 // menos o que foi estornado, e só o que a empresa recebeu (compras e tarifas ficam de fora).
-export function vendasDe(docs = {}) {
-  const lista = [];
+export function vendasDe(docs = {}, diretas = []) {
+  const lista = [...diretas];
   for (const [id, doc] of Object.entries(docs)) {
     if (/^pagarme_\d{4}-\d{2}$/.test(id)) {
       for (const p of doc?.pedidos || []) {
@@ -130,14 +176,15 @@ export function produtos(vendas) {
   return [...mapa.values()].map(p => ({ ...p, canais: [...p.canais] })).sort((a, b) => b.valor - a.valor || b.qtd - a.qtd);
 }
 
-export const FORMAS = { credit_card: 'Cartão de crédito', debit_card: 'Cartão de débito', pix: 'Pix', boleto: 'Boleto', ticket: 'Boleto', bank_transfer: 'Pix', account_money: 'Saldo Mercado Pago', checkout: 'Checkout' };
+export const FORMAS = { credit_card: 'Cartão de crédito', debit_card: 'Cartão de débito', pix: 'Pix', boleto: 'Boleto', ticket: 'Boleto', bank_transfer: 'Pix', account_money: 'Saldo Mercado Pago', checkout: 'Checkout',
+  d_sicredi: 'Pix no Sicredi', d_itau: 'Itaú do sócio', d_dinheiro: 'Dinheiro', d_outra: 'Outra conta' };
 export function formas(vendas) {
   const m = {};
   for (const v of vendas) { const f = FORMAS[v.forma] || 'Outras'; m[f] = (m[f] || 0) + v.valor; }
   return Object.entries(m).map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor);
 }
 
-// Clientes (só a loja do site tem cliente identificado: Pagar.me).
+// Clientes: a loja do site (Pagar.me) e as vendas diretas (pelo nome do cliente) têm cliente identificado.
 // Recorrente no período = já tinha comprado antes do período. Novo = primeira compra no período.
 export function clientes(vendas, de, ate) {
   const comCliente = vendas.filter(v => v.cliente);
