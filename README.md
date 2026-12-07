@@ -83,7 +83,12 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
 | `sw.js` | Funcionamento offline e instalação |
 | `manifest.webmanifest`, `icons/` | Nome e ícone do app instalado |
 | `firestore.rules` | Modelo das regras de acesso (a chave real fica só no Firebase) |
-| `financeiro.js` | Área Financeiro: recebíveis do Pagar.me e do Mercado Pago (só leitura) |
+| `financeiro.js` | Área Recebíveis: o que vai cair na conta pelo Pagar.me e pelo Mercado Pago, com gráfico (só leitura) |
+| `painel.js` | Áreas Painel, Vendas e Clientes do sistema de gestão (só leitura) |
+| `vendas-modelo.js` | Contas das vendas: canais, períodos, resumo, produtos, clientes (funções puras, sem tela) |
+| `graficos.js` | Gráficos em SVG sem biblioteca: colunas empilhadas, ranking, barra de partes, dica ao tocar |
+| `tema.css` | Visual do sistema de gestão (entra depois do `styles.css`) |
+| `gestao/index.html` | O endereço `/gestao` abre o app |
 
 ## Página do cliente (Monte seu kit)
 
@@ -103,7 +108,18 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
   - **Criar pedido:** abre o pedido já com cliente, descrição e valor.
 - Os dados ficam em `equipes/{chave}/caixas` e `equipes/{chave}/itens`, cobertos pelas mesmas regras do Firestore.
 
-## Financeiro (recebíveis)
+## Gestão (Painel, Vendas, Clientes, Recebíveis)
+
+Sistema de gestão dos sócios, dentro deste mesmo app (mesmo login, mesmo endereço; `/gestao` também abre). Em construção no ramo `sistema-novo`; vai para o `main` só com o ok do Adriano. Plano: este sistema passa a fazer tudo o que o app atual faz e o app atual sai do ar no fim (decisão do Adriano, 07/12/2026).
+
+- **Painel:** faturamento do período com comparação, pedidos, ticket médio, a receber em 30 dias, faturamento mês a mês por canal, divisão por canal, mais vendidos, clientes da loja, a receber por dia.
+- **Vendas:** filtro por período e canal, gráfico por dia ou por mês, tabela por canal (com líquido do Mercado Pago), formas de pagamento, produtos.
+- **Clientes:** quem comprou no período, novos e que voltaram mês a mês, recompra, quem mais comprou (só a loja do site identifica o cliente).
+- **Canais:** Clube = pedidos do Pagar.me com item de assinatura; Loja = demais pedidos do Pagar.me; Mercado Livre e Outros = pagamentos do Mercado Pago com `tipo` diferente de `compra` (compras da empresa ficam fora).
+- **Quem vê:** os sócios (perfil com `financeiro: true`); entram direto no Painel. A Operação (Produção, Kits, Leads, Custos, Notas, Extração) continua igual, com o visual novo.
+- **Dados:** `vendas/*` e `financeiro/recebiveis`, gravados de hora em hora pelo coletor `gestao-coletor` (repositório privado). O README de lá é o mapa completo do sistema.
+
+## Recebíveis
 
 Área que mostra o que ainda vai cair na conta, dia a dia, pelo Pagar.me e pelo Mercado Pago (valores líquidos, pela data de liberação, próximos 60 dias).
 
@@ -111,6 +127,6 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
 - **De onde vêm os números:** do coletor, num repositório **privado** separado (`gestao-coletor`), que roda de hora em hora no GitHub Actions e grava o documento `financeiro/recebiveis` no Firestore. As chaves do Pagar.me, do Mercado Pago e a conta de serviço do Firebase ficam só nos Secrets daquele repositório, nunca aqui (este repositório é público).
 - **Só leitura:** o coletor só faz consultas (GET); não cria cobrança nem move dinheiro. O app só lê o documento.
 - **Regras:** `financeiro/{doc}` e `vendas/{doc}` só podem ser lidos por membro ativo com `financeiro: true`; ninguém grava pelo app (o coletor usa a conta de serviço, que não passa pelas regras).
-- **Vendas (`vendas/*`):** também gravadas pelo `gestao-coletor` (Pagar.me, Mercado Pago com as vendas do Mercado Livre, Betalabs). As telas que vão ler esses dados ainda serão feitas.
+- **Vendas (`vendas/*`):** também gravadas pelo `gestao-coletor` (Pagar.me, Mercado Pago com as vendas do Mercado Livre, Betalabs). Lidas pelo Painel, Vendas e Clientes.
 - **Mapa completo** (o que roda, onde grava, Secrets, o que fazer se parar): README do `gestao-coletor`. Mudanças no coletor ou nos dados são registradas lá.
 - **`ml/`:** página que só serve para o caminho opcional de conectar o Mercado Livre direto ao coletor (não usado por enquanto).
