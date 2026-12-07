@@ -33,6 +33,7 @@ export function normCat(id, d = {}) {
   return { id, nome: String(d.nome || id), grupo: String(d.grupo || 'Outras'), tipo: d.tipo === 'entrada' ? 'entrada' : 'saida', classe: String(d.classe || ''), ordem: Number(d.ordem) || 0 };
 }
 export function normLanc(id, d = {}) {
+  if (d.pulado === true) return null; // mês pulado de uma repetição: não conta
   const c = cent(d.valor);
   const tipo = ['entrada', 'saida', 'transferencia'].includes(d.tipo) ? d.tipo : '';
   if (!tipo || !validDate(d.data) || !Number.isFinite(c) || c <= 0) return null;
@@ -54,7 +55,9 @@ const novoMes = () => ({ ent: 0, sai: 0, entP: 0, saiP: 0, receita: 0, custo: 0,
 
 // ---------- contas: saldo, projeção e meses (igual ao painel) ----------
 export function calcular(S, hoje, fora = null) {
-  const horiz = Math.min(180, Math.max(30, Math.round(Number(S.cfg.horizonteDias) || 90)));
+  // horizonteFim (AAAA-MM-DD): até onde vai a projeção, sem limite (escolha na tela); sem ele, horizonteDias como no painel
+  const fimEscolhido = validDate(S.cfg.horizonteFim) && S.cfg.horizonteFim >= hoje ? S.cfg.horizonteFim : '';
+  const horiz = fimEscolhido ? diffDays(fimEscolhido, hoje) : Math.min(180, Math.max(30, Math.round(Number(S.cfg.horizonteDias) || 90)));
   const reserva = Math.max(0, cent(S.cfg.caixaMinimo || 0));
   const contas = S.contas.filter(c => c.ativa && !(fora && fora.has(c.id))).sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, 'pt-BR'));
   const cMap = new Map(contas.map(c => [c.id, c])), catMap = new Map(S.cats.map(c => [c.id, c]));
@@ -86,7 +89,7 @@ export function calcular(S, hoje, fora = null) {
     const a = mesDe(monthOf(ref)), chave = l.tipo + '|' + (cat ? cat.id : '');
     let k = a.cat.get(chave);
     if (!k) a.cat.set(chave, (k = { tipo: l.tipo, id: cat ? cat.id : '', nome: cat ? cat.nome : 'Sem categoria', grupo: cat ? cat.grupo : 'Outras', classe: cat ? cat.classe : '', ordem: cat ? cat.ordem : 999, real: 0, prev: 0 }));
-    if (p) { if (ent) a.entP += l.c; else a.saiP += l.c; k.prev += l.c; (ent ? receber : pagar).push(l); }
+    if (p) { if (ent) a.entP += l.c; else a.saiP += l.c; k.prev += l.c; if (!fimEscolhido || ref <= fimEscolhido) (ent ? receber : pagar).push(l); }
     else {
       k.real += l.c;
       if (ent) { a.ent += l.c; if (cat && cat.classe === 'receita') a.receita += l.c; else a.entNao += l.c; }
@@ -171,7 +174,7 @@ export function calcular(S, hoje, fora = null) {
   for (const d of real.keys()) { if (d > ultimo) ultimo = d; if (!abertura && d < primeiro) primeiro = d; }
   for (const d of prev.keys()) if (d > ultimo) ultimo = d;
   let mIni = monthOf(primeiro), mFim = monthOf(ultimo);
-  const mPiso = addMonths(mesAtual, -12), mTeto = addMonths(mesAtual, 24);
+  const mPiso = addMonths(mesAtual, -12), mTeto = fimEscolhido ? monthOf(fimEscolhido) : addMonths(mesAtual, 24);
   if (mIni > mesAtual) mIni = mesAtual; if (mIni < mPiso) mIni = mPiso; if (mFim > mTeto) mFim = mTeto;
   const mensal = [], d0 = mIni + '-01';
   let am = inicial;
@@ -183,6 +186,68 @@ export function calcular(S, hoje, fora = null) {
     p.c = am; mensal.push(p);
   }
   return { hoje, horiz, reserva, contas, cMap, catMap, saldos, serie, mensal, saldoHoje, projHoje, movs, meses, pagar, receber, rp: resumo(pagar), rr: resumo(receber), abaixo, menor, lim30, em30: p30 ? p30.c : pr, semConta, semCat, fim };
+}
+
+// ---------- repetições: lançamento que repete todo mês ou todo ano, sem data para acabar ----------
+// O lançamento-base guarda repete = { freq: 'mensal' | 'anual', desde: 'AAAA-MM', dia, valor, ate?: 'AAAA-MM' }.
+// As próximas vezes ficam gravadas só dentro da janela do banco (a mesma das regras) e, dali em diante, são calculadas
+// na hora de mostrar. Cada vez tem o id do base + '~AAAAMM'. Mês editado à mão (manual: true) não é mais ajustado;
+// mês apagado vira { pulado: true } (não volta).
+export const diaNoMes = (ym, dia) => { const [y, m] = ym.split('-').map(Number), n = new Date(y, m, 0).getDate(); return `${ym}-${pad(Math.min(Math.max(1, Number(dia) || 1), n))}`; };
+const repeteValido = d => !!d && !d.pulado && !d.repeteDe && d.repete && ['mensal', 'anual'].includes(d.repete.freq) && /^\d{4}-\d{2}$/.test(d.repete.desde || '');
+const CAMPOS_REP = ['tipo', 'valor', 'conta', 'contaDestino', 'categoria', 'descricao', 'contraparte', 'forma'];
+function vezDe(id, d, ym) {
+  const r = d.repete, o = { status: 'previsto', data: diaNoMes(ym, r.dia || String(d.data || '').slice(8)), repeteDe: id, origem: 'repeticao',
+    obs: `Repete ${r.freq === 'anual' ? 'todo ano' : 'todo mês'} (lançamento de ${String(d.data || '').slice(8, 10)}/${String(d.data || '').slice(5, 7)}/${String(d.data || '').slice(0, 4)}).` };
+  for (const k of CAMPOS_REP) if (d[k] != null && d[k] !== '') o[k] = d[k];
+  if (r.valor != null) o.valor = r.valor;
+  return o;
+}
+// meses de uma repetição entre deMes (exclusive) e ateMes (inclusive)
+function mesesDa(d, deMes, ateMes) {
+  const r = d.repete, passo = r.freq === 'anual' ? 12 : 1, out = [];
+  for (let k = 1; k < 5000; k++) {
+    const ym = addMonths(r.desde, passo * k);
+    if (ym > ateMes || (r.ate && ym > r.ate)) break;
+    if (ym > deMes) out.push(ym);
+  }
+  return out;
+}
+const idVez = (id, ym) => `${id}~${ym.replace('-', '')}`;
+// o que gravar para manter as repetições em dia dentro da janela do banco (de hoje até ateMes)
+export function planoRepeticoes(docs, { hoje, ateMes, agora = '' }) {
+  const itens = [], quer = new Map();
+  for (const [id, d] of docs) {
+    if (!repeteValido(d)) continue;
+    for (const ym of mesesDa(d, '0000-00', ateMes)) {
+      const alvo = vezDe(id, d, ym); if (alvo.data < hoje) continue;
+      const vid = idVez(id, ym); quer.set(vid, alvo);
+      const atual = docs.get(vid);
+      if (!atual) { itens.push({ id: vid, antes: null, depois: { ...alvo, criadoEm: agora } }); continue; }
+      if (atual.pulado || atual.manual || atual.status !== 'previsto' || atual.repeteDe !== id) continue;
+      const dif = CAMPOS_REP.concat('data').filter(k => String(atual[k] ?? '') !== String(alvo[k] ?? ''));
+      if (dif.length) itens.push({ id: vid, antes: atual, depois: { ...atual, ...alvo, alteradoEm: agora } });
+    }
+  }
+  // vez que não vale mais (repetição parou, mudou ou o base foi apagado): sai, se ainda está prevista e ninguém mexeu nela
+  for (const [id, d] of docs) {
+    if (!d || !d.repeteDe || d.pulado || d.manual || d.status !== 'previsto' || String(d.data || '') < hoje || quer.has(id)) continue;
+    itens.push({ id, antes: d, depois: null });
+  }
+  return itens;
+}
+// as vezes depois da janela do banco, calculadas para mostrar (nunca gravadas)
+export function repeticoesVirtuais(docs, { deMes, ateData }) {
+  const out = new Map(), ateMes = monthOf(ateData);
+  for (const [id, d] of docs) {
+    if (!repeteValido(d)) continue;
+    for (const ym of mesesDa(d, deMes, ateMes)) {
+      const vid = idVez(id, ym); if (docs.has(vid)) continue;
+      const v = vezDe(id, d, ym); if (v.data > ateData) break;
+      out.set(vid, { ...v, virtual: 'repeticao' });
+    }
+  }
+  return out;
 }
 
 // Resultado de um mês por grupo de categoria (receitas, custos, despesas, não operacional), realizado e previsto

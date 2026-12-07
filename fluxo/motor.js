@@ -36,10 +36,14 @@ const RegrasBC = (() => {
   const mesmoNome = (a, b) => { const x = semAc(a), y = semAc(b); return x.length > 0 && y.length > 0 && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w)) || (x.length >= 2 && y.includes(x[0]) && y.includes(x[x.length - 1]))); };
   const SERIE_DA_FORMA = { cartao: "asct", boleto: "asbl", deposito: "asdp" };
 
-  function planejar(docs, R, planos, hoje, B) {
+  // meses à frente que ficam gravados no banco (o resto é calculado na hora de mostrar, sem limite)
+  const mesesNoBanco = (R) => Math.max(1, Math.min(36, Number((R || {}).mesesAFrente) || 24));
+
+  // opts.meses: quantos meses calcular (para mostrar além do que fica no banco); sem ele, a janela do banco
+  function planejar(docs, R, planos, hoje, B, opts) {
     const P = R.parametros || {}, S = R.series || {};
     const precos = (planos && planos.precos) || {}, gramas = (planos && planos.gramasCafe) || {};
-    const mesAtual = hoje.slice(0, 7), N = Math.max(1, Math.min(36, Number(R.mesesAFrente) || 24));
+    const mesAtual = hoje.slice(0, 7), N = opts && Number(opts.meses) > 0 ? Math.round(Number(opts.meses)) : mesesNoBanco(R);
     const meses = []; for (let i = 1; i <= N; i++) meses.push(addM(mesAtual, i));
     const desejado = new Map(); // id -> doc completo desejado
     const avisos = [];
@@ -216,10 +220,10 @@ const RegrasBC = (() => {
       }
     }
     mudancas.sort((a, b) => (a.id < b.id ? -1 : 1));
-    return { mudancas, avisos: [...new Set(avisos)], meses, faturamento: (ym) => faturamento(ym) };
+    return { mudancas, avisos: [...new Set(avisos)], meses, desejado, faturamento: (ym) => faturamento(ym) };
   }
 
-  return { planejar, assinantesDoMes, compDe };
+  return { planejar, assinantesDoMes, compDe, mesesNoBanco };
 })();
 // ImportarBC (importação de extratos) fica em importar.js, que a página também carrega
 // No navegador ImportarBC já existe (importar.js carregado antes); no node vem do require

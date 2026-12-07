@@ -310,6 +310,11 @@ dialog.sheet::backdrop { background: rgba(15, 15, 16, .45); backdrop-filter: blu
 @media (max-width: 1023px) { .vd-grade { grid-template-columns: 1fr; } }
 
 /* Fluxo de caixa */
+.fx-visao { align-items: center; gap: 10px; margin-top: -4px; }
+.fx-visao .fx-so-real[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.fx-visao-nota { font-size: 13px; color: var(--ink-2); }
+.fx-horiz { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.fx-horiz select { min-height: 36px; }
 .fx-abas .fx-badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 999px; background: var(--desce); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .fx-2 { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 900px) { .fx-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

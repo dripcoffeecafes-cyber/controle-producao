@@ -10,6 +10,7 @@
 import {
   addDays, monthOf, addMonths, validDate, cent, dm, mesNome, mesCurto, money, FORMAS,
   montarEstado, calcular, resultadoMes, aClassificar, marcarSocios, lerCopia, iso,
+  diaNoMes, planoRepeticoes, repeticoesVirtuais,
 } from './fluxo/calculo.js';
 import { desejadosVendas, planoIntegracao, assinaturasBetalabs } from './fluxo/integra.js';
 import { diretasDe } from './vendas-modelo.js';
@@ -19,6 +20,9 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hojeISO = () => iso(new Date());
 const NOMES_COL = ['lancamentos', 'contas', 'categorias', 'config', 'registro'];
+// até onde mostrar o planejado (escolha na tela, guardada no aparelho): sem limite de 24 meses
+const HORIZ = [[6, '6 meses'], [12, '1 ano'], [24, '2 anos'], [36, '3 anos'], [60, '5 anos'], [120, '10 anos']];
+const lerHoriz = () => { try { const n = Number(localStorage.getItem('fx-horizonte')); return HORIZ.some(([m]) => m === n) ? n : 12; } catch { return 12; } };
 const ABAS = [['hoje', 'Hoje'], ['agenda', 'A pagar e receber'], ['lanc', 'Lançamentos'], ['mes', 'Mês'], ['importar', 'Importar'], ['pend', 'Pendentes']];
 
 // ---------- motor de importação do painel (scripts clássicos, carregados uma vez) ----------
@@ -101,7 +105,7 @@ export function graficoSaldo(serie, { largura = 640, altura = 220, reserva = 0, 
 export function criarFluxo(ctx) {
   // ctx: { store, pode, toast, quem, hoje? }
   const area = $('#areaFluxo');
-  const S = { col: {}, pg: undefined, mp: undefined, receb: null, vendas: undefined, diretas: undefined, pedidos: undefined, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, versao: 0 };
+  const S = { col: {}, pg: undefined, mp: undefined, receb: null, vendas: undefined, diretas: undefined, pedidos: undefined, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, versao: 0, soReal: false, horiz: lerHoriz() };
   const hoje = () => (ctx.hoje ? ctx.hoje() : hojeISO());
   const visivel = () => area && !area.hidden;
   let memo = null;
@@ -127,12 +131,37 @@ export function criarFluxo(ctx) {
   const nomeConta = id => S.col.contas?.get(id)?.nome || id || 'sem conta';
   const nomeCat = id => S.col.categorias?.get(id)?.nome || (id ? id : 'Sem categoria');
 
+  // Duas visões: a principal mostra tudo (realizado + planejado); o botão "Só realizado" deixa só o que já entrou e saiu.
+  // O planejado vai até onde a pessoa escolher em "Ver até": o que passa da janela gravada no banco (regras e repetições)
+  // é calculado aqui, na hora de mostrar, e nunca gravado.
+  const noBanco = () => Math.max(1, Math.min(36, Number(cfg('regras').mesesAFrente) || 24));
+  const fimHoriz = () => addDays(addMonths(monthOf(hoje()), S.horiz + 1) + '-01', -1);
+  const dataLonga = t => `${dm(t)}/${t.slice(0, 4)}`;
+  function virtuais() {
+    const docs = S.col.lancamentos, h = hoje(), fim = fimHoriz(), limite = addMonths(monthOf(h), noBanco());
+    const out = repeticoesVirtuais(docs, { deMes: limite, ateData: fim });
+    const { G } = motor();
+    if (G && S.horiz > noBanco()) {
+      try {
+        const p = G.planejar(docs, cfg('regras'), cfg('planos'), h, assinaturasBL(), { meses: S.horiz });
+        for (const [id, v] of p.desejado || []) if (v.data.slice(0, 7) > limite && v.data <= fim && !docs.has(id) && cent(v.valor) > 0) out.set(id, { ...v, virtual: 'regras' });
+      } catch { /* sem as regras além da janela: fica o que está gravado */ }
+    }
+    return out;
+  }
   function modelo() {
-    if (memo && memo.hoje === hoje()) return memo;
-    const E = montarEstado({ contas: S.col.contas, categorias: S.col.categorias, docs: S.col.lancamentos, config: { geral: cfg('geral') } });
-    memo = { hoje: hoje(), E, M: calcular(E, hoje()) };
+    const chave = `${hoje()}|${S.horiz}|${S.soReal}|${!!motor().G}`;
+    if (memo && memo.chave === chave) return memo;
+    const V = S.soReal ? new Map() : virtuais();
+    const docs = V.size ? new Map([...S.col.lancamentos, ...V]) : S.col.lancamentos;
+    const geral = { ...cfg('geral'), horizonteFim: S.soReal ? hoje() : fimHoriz() };
+    const E = montarEstado({ contas: S.col.contas, categorias: S.col.categorias, docs, config: { geral } });
+    if (S.soReal) E.lancs = E.lancs.filter(l => l.status === 'realizado');
+    memo = { chave, E, V, M: calcular(E, hoje()) };
     return memo;
   }
+  // lançamento gravado ou, se não está no banco, a vez calculada (repetição ou regra além da janela)
+  const docDe = id => S.col.lancamentos.get(id) || modelo().V.get(id) || null;
 
   // ---------- gravação com registro (para desfazer) ----------
   const ridNovo = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '') + '-' + Math.random().toString(36).slice(2, 6);
@@ -251,14 +280,32 @@ export function criarFluxo(ctx) {
   }
 
   function abas() {
-    const n = pendentes().n;
+    const n = pendentes().n, lista = S.soReal ? ABAS.filter(([id]) => id !== 'agenda') : ABAS;
     return `<div class="ge-filtros fx-abas" role="toolbar" aria-label="Telas do fluxo de caixa"><div class="ge-segmento" role="radiogroup" aria-label="Tela">
-      ${ABAS.map(([id, nome]) => `<button type="button" role="radio" aria-checked="${S.aba === id}" data-fx-aba="${id}">${esc(nome)}${id === 'pend' && n ? ` <b class="fx-badge">${n}</b>` : ''}</button>`).join('')}
-    </div><button type="button" class="btn btn-primary ge-acao-venda" data-fx="novo">+ Lançamento</button></div>`;
+      ${lista.map(([id, nome]) => `<button type="button" role="radio" aria-checked="${S.aba === id}" data-fx-aba="${id}">${esc(nome)}${id === 'pend' && n ? ` <b class="fx-badge">${n}</b>` : ''}</button>`).join('')}
+    </div><button type="button" class="btn btn-primary ge-acao-venda" data-fx="novo">+ Lançamento</button></div>
+    <div class="ge-filtros fx-visao"><button type="button" class="btn fx-so-real" data-fx-real aria-pressed="${S.soReal}">Só realizado</button>
+      ${S.soReal ? '<span class="fx-visao-nota">Mostrando só o que já entrou e saiu. Toque de novo para ver tudo.</span>'
+        : `<label class="fx-horiz">Planejado até <select data-fx-horiz aria-label="Até quando mostrar o planejado">${HORIZ.map(([m, t]) => `<option value="${m}"${m === S.horiz ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`}</div>`;
   }
 
   // ---------- Hoje ----------
+  const saldoContas = M => cartao('Saldo por conta', `<ul class="ge-lista-canais">${M.contas.map(c => `<li><span>${esc(c.nome)}</span><b class="${(M.saldos.get(c.id) || 0) < 0 ? 'fx-sai' : ''}">${esc(money(M.saldos.get(c.id) || 0))}</b></li>`).join('')}</ul>`, { sub: 'Realizado até hoje.' });
+  function htmlHojeReal() {
+    const { M } = modelo(), h = hoje(), a = M.meses.get(monthOf(h)) || { ent: 0, sai: 0 };
+    return `
+      <div class="ge-grade ge-topo">
+        <div class="ge-hero"><span>Saldo hoje · todas as contas</span><strong>${esc(money(M.saldoHoje))}</strong><small class="ge-delta">só o realizado, ${esc(dm(h))}</small></div>
+        ${tile('Entrou neste mês', esc(money(a.ent)))}
+        ${tile('Saiu neste mês', esc(money(a.sai)))}
+        ${tile('Saldo do mês', esc(money(a.ent - a.sai)))}
+      </div>
+      ${cartao('Saldo dia a dia', `<div class="ge-g fx-g" data-fx-g="saldo"></div><ul class="g-legenda"><li><i class="g-chave-linha fx-k-saldo"></i>Realizado</li></ul>`, { sub: 'Últimos 30 dias, só o que já entrou e saiu.' })}
+      ${saldoContas(M)}
+      <p class="ge-rodape">Entradas e saídas sem as transferências entre contas. Regime de caixa: o que conta é a data em que o dinheiro entra ou sai.</p>`;
+  }
   function htmlHoje() {
+    if (S.soReal) return htmlHojeReal();
     const { M } = modelo(), h = hoje();
     const lim7 = addDays(h, 7);
     const prox = M.pagar.concat(M.receber).filter(l => l.ref <= lim7).sort((a, b) => (a.ref < b.ref ? -1 : 1));
@@ -278,7 +325,7 @@ export function criarFluxo(ctx) {
         ${tile('Saldo em 30 dias', esc(money(M.em30)), M.menor ? `<small class="ge-delta neutro">menor saldo: ${esc(money(M.menor.c))} em ${dm(M.menor.data)}</small>` : '')}
       </div>
       ${cartao('Saldo dia a dia', `<div class="ge-g fx-g" data-fx-g="saldo"></div>
-        <ul class="g-legenda"><li><i class="g-chave-linha fx-k-saldo"></i>Realizado</li><li><i class="g-chave-linha fx-k-futuro"></i>Previsto (realizado + a pagar e a receber)</li>${M.reserva ? '<li><i class="g-chave-linha fx-k-reserva"></i>Caixa mínimo</li>' : ''}</ul>`, { sub: `Últimos 30 dias e os próximos ${M.horiz}.` })}
+        <ul class="g-legenda"><li><i class="g-chave-linha fx-k-saldo"></i>Realizado</li><li><i class="g-chave-linha fx-k-futuro"></i>Previsto (realizado + a pagar e a receber)</li>${M.reserva ? '<li><i class="g-chave-linha fx-k-reserva"></i>Caixa mínimo</li>' : ''}</ul>`, { sub: `Últimos 30 dias e o planejado até ${esc(dataLonga(M.fim))}.` })}
       <div class="ge-grade ge-2-1">
         ${cartao('Próximos 7 dias', prox.length ? `<ul class="fx-lista">${prox.slice(0, 12).map(linhaAgenda).join('')}</ul>${prox.length > 12 ? `<p class="ge-nota">Mais ${prox.length - 12} em A pagar e receber.</p>` : ''}` : '<p class="ge-vazio">Nada a pagar ou receber nos próximos 7 dias.</p>', { acao: '<button type="button" class="ge-link" data-fx-aba="agenda">Tudo →</button>' })}
         ${cartao('Saldo por conta', `<ul class="ge-lista-canais">${M.contas.map(c => `<li><span>${esc(c.nome)}</span><b class="${(M.saldos.get(c.id) || 0) < 0 ? 'fx-sai' : ''}">${esc(money(M.saldos.get(c.id) || 0))}</b></li>`).join('')}</ul>${conf}`, { sub: 'Realizado até hoje.' })}
@@ -306,7 +353,7 @@ export function criarFluxo(ctx) {
     const bloco = (titulo, lista, r) => cartao(titulo, lista.length ? `<ul class="fx-lista">${lista.map(linhaAgenda).join('')}</ul>` : '<p class="ge-vazio">Nada previsto.</p>',
       { sub: `${esc(money(r.total))} no total${r.nVenc ? `, ${esc(money(r.vVenc))} em atraso` : ''}. Em 30 dias: ${esc(money(r.v30))}.` });
     return `<div class="ge-grade fx-2">${bloco('A receber', M.receber, M.rr)}${bloco('A pagar', M.pagar, M.rp)}</div>
-      <p class="ge-rodape">Cartões: as compras com o mesmo vencimento viram uma fatura. Pagar.me e Mercado Pago: o que está a liberar aparece numa linha só e a baixa vem da conciliação. "Pago" e "Recebido" só registram aqui: o app nunca paga nem transfere.</p>`;
+      <p class="ge-rodape">Mostra o que vence até ${esc(dataLonga(M.fim))} (mude em "Planejado até"). Cartões: as compras com o mesmo vencimento viram uma fatura. Pagar.me e Mercado Pago: o que está a liberar aparece numa linha só e a baixa vem da conciliação. "Pago" e "Recebido" só registram aqui: o app nunca paga nem transfere.</p>`;
   }
   function grupoPorId(id) { const { M } = modelo(); return M.pagar.concat(M.receber).find(l => l.id === id); }
 
@@ -332,9 +379,10 @@ export function criarFluxo(ctx) {
   // ---------- Mês ----------
   function htmlMes() {
     const { M } = modelo(), ym = S.mes || monthOf(hoje()), R = resultadoMes(M, ym);
-    const linhaCat = k => `<tr><td>${esc(k.nome)}</td><td class="num">${esc(money(k.real))}</td><td class="num">${k.prev ? esc(money(k.prev)) : '<span class="ge-fraco">–</span>'}</td></tr>`;
-    const grupos = R.grupos.map(g => `<details class="fx-grupo"><summary><span>${esc(g.nome)}</span><b class="${g.tipo === 'entrada' ? 'fx-ent' : 'fx-sai'}">${esc(money(g.real + g.prev))}</b></summary>
-      <div class="ge-tabela-caixa"><table class="ge-tabela"><thead><tr><th>Categoria</th><th class="num">Realizado</th><th class="num">Previsto</th></tr></thead><tbody>${g.cats.map(linhaCat).join('')}</tbody></table></div></details>`).join('');
+    const so = S.soReal;
+    const linhaCat = k => `<tr><td>${esc(k.nome)}</td><td class="num">${esc(money(k.real))}</td>${so ? '' : `<td class="num">${k.prev ? esc(money(k.prev)) : '<span class="ge-fraco">–</span>'}</td>`}</tr>`;
+    const grupos = R.grupos.map(g => `<details class="fx-grupo"><summary><span>${esc(g.nome)}</span><b class="${g.tipo === 'entrada' ? 'fx-ent' : 'fx-sai'}">${esc(money(g.real + (so ? 0 : g.prev)))}</b></summary>
+      <div class="ge-tabela-caixa"><table class="ge-tabela"><thead><tr><th>Categoria</th><th class="num">Realizado</th>${so ? '' : '<th class="num">Previsto</th>'}</tr></thead><tbody>${g.cats.map(linhaCat).join('')}</tbody></table></div></details>`).join('');
     const mensal = M.mensal.find(p => p.ym === ym);
     return `
       <div class="ge-filtros"><div class="vd-meses"><button type="button" class="icon-btn" data-fx-mes="${addMonths(ym, -1)}" aria-label="Mês anterior">‹</button><strong>${esc(mesNome(ym))}</strong><button type="button" class="icon-btn" data-fx-mes="${addMonths(ym, 1)}" aria-label="Próximo mês">›</button></div></div>
@@ -344,7 +392,7 @@ export function criarFluxo(ctx) {
         ${tile('Custos', esc(money(R.custo)))}
         ${tile('Despesas', esc(money(R.despesa)))}
       </div>
-      ${cartao('Por grupo', grupos || '<p class="ge-vazio">Sem lançamentos neste mês.</p>', { sub: `Toque num grupo para ver as categorias. Ainda previsto no mês: entradas ${esc(money(R.entP))}, saídas ${esc(money(R.saiP))}.` })}
+      ${cartao('Por grupo', grupos || '<p class="ge-vazio">Sem lançamentos neste mês.</p>', { sub: so ? 'Toque num grupo para ver as categorias. Só o que já entrou e saiu.' : `Toque num grupo para ver as categorias. Ainda previsto no mês: entradas ${esc(money(R.entP))}, saídas ${esc(money(R.saiP))}.` })}
       <p class="ge-rodape">${mensal ? `Saldo no fim do mês: ${esc(money(mensal.c))}${mensal.fut || mensal.atual ? ' (com o previsto)' : ''}; menor saldo no mês: ${esc(money(mensal.min))} em ${dm(mensal.minData)}. ` : ''}Não operacional (fora do resultado): entradas ${esc(money(R.entNao))}, saídas ${esc(money(R.saiNao))}.</p>`;
   }
 
@@ -527,11 +575,14 @@ export function criarFluxo(ctx) {
     if (S.regrasRodando || regrasAutoV === S.versao || !ctx.pode()) return false;
     regrasAutoV = S.versao;
     try { await carregarMotor(); } catch { return false; }
-    const lista = regrasAutoLista(ajustesRegras()); if (!lista.length) return false;
-    S.regrasRodando = true;
     const agora = new Date().toISOString();
-    const itens = lista.map(paraItem(agora));
-    try { await gravarLote(`Previstos das regras, automático (${itens.length})`, 'regras', itens); return true; }
+    // repetições (todo mês, todo ano): as próximas vezes ficam gravadas só dentro da janela do banco, como as regras
+    const reps = planoRepeticoes(S.col.lancamentos, { hoje: hoje(), ateMes: addMonths(monthOf(hoje()), noBanco()), agora });
+    const lista = regrasAutoLista(ajustesRegras()); if (!lista.length && !reps.length) return false;
+    S.regrasRodando = true;
+    const itens = lista.map(paraItem(agora)).concat(reps);
+    const titulo = lista.length && reps.length ? 'Previstos das regras e repetições' : reps.length ? 'Repetições' : 'Previstos das regras';
+    try { await gravarLote(`${titulo}, automático (${itens.length})`, 'regras', itens); return true; }
     catch { return false; }
     finally { S.regrasRodando = false; }
   }
@@ -572,12 +623,13 @@ export function criarFluxo(ctx) {
 
   // ---------- baixa e fatura ----------
   async function darBaixa(id) {
-    const d = S.col.lancamentos.get(id); if (!d) return;
+    const guardado = S.col.lancamentos.get(id), d = docDe(id); if (!d) return;
     const depois = { ...d, status: 'realizado', alteradoEm: new Date().toISOString() };
+    delete depois.virtual;
     if (d.data > hoje()) depois.data = hoje();
     try {
-      const rid = await gravarLote(`${d.tipo === 'entrada' ? 'Recebido' : 'Pago'}: ${d.descricao || id}`, 'baixa', [{ id, antes: d, depois }]);
-      ctx.toast?.(`${d.tipo === 'entrada' ? 'Recebido' : 'Pago'}: ${money(cent(d.valor))}`, { texto: 'Desfazer', fn: () => desfazerUm(rid, id, d) });
+      const rid = await gravarLote(`${d.tipo === 'entrada' ? 'Recebido' : 'Pago'}: ${d.descricao || id}`, 'baixa', [{ id, antes: guardado || null, depois }]);
+      ctx.toast?.(`${d.tipo === 'entrada' ? 'Recebido' : 'Pago'}: ${money(cent(d.valor))}`, { texto: 'Desfazer', fn: () => desfazerUm(rid, id, guardado || null) });
     } catch (e) { ctx.toast?.(erroGravar(e)); }
   }
   async function desfazerUm(rid, id, antes) {
@@ -612,10 +664,13 @@ export function criarFluxo(ctx) {
       <div class="sheet-corpo fx-form">
         <fieldset><legend>Tipo</legend><div class="segmentado"><label><input type="radio" name="tipo" value="saida"><span>Saída</span></label><label><input type="radio" name="tipo" value="entrada"><span>Entrada</span></label><label><input type="radio" name="tipo" value="transferencia"><span>Transferência</span></label></div></fieldset>
         <fieldset><legend>Situação</legend><div class="segmentado"><label><input type="radio" name="status" value="realizado"><span id="fxRotReal">Já pago</span></label><label><input type="radio" name="status" value="previsto"><span id="fxRotPrev">A pagar</span></label></div></fieldset>
-        <div class="grid2"><label>Valor (R$)<input name="valor" inputmode="decimal" autocomplete="off" placeholder="0,00"></label><label><span id="fxRotData">Data</span><input type="date" name="data"></label></div>
+        <div class="grid2"><label><span id="fxRotValor">Valor (R$)</span><input name="valor" inputmode="decimal" autocomplete="off" placeholder="0,00"></label><label><span id="fxRotData">Data</span><input type="date" name="data"></label></div>
         <label>Descrição<input name="descricao" autocomplete="off"></label>
         <div class="grid2"><label><span id="fxRotConta">Sai da conta</span><select name="conta"></select></label><label id="fxCampoDestino">Para a conta<select name="contaDestino"></select></label><label id="fxCampoCat">Categoria<select name="categoria"></select></label></div>
         <div class="grid2"><label>Quem (empresa ou pessoa)<input name="contraparte" autocomplete="off"></label><label>Forma<select name="forma"><option value="">—</option>${Object.entries(FORMAS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label></div>
+        <div class="grid2" id="fxRepete"><label>Repetir<select name="repete"><option value="">Não repete</option><option value="mensal">Todo mês</option><option value="anual">Todo ano</option><option value="parcelas">Em parcelas</option></select></label>
+          <label id="fxCampoParc">Número de parcelas<input name="nparc" inputmode="numeric" autocomplete="off" placeholder="12"></label><label id="fxCampoAte">Até (opcional)<input type="month" name="ate"></label></div>
+        <p class="ge-nota" id="fxNotaRep" hidden></p>
         <div class="grid2"><label>Competência (opcional)<input type="month" name="competencia"></label><span></span></div>
         <label>Observação<input name="obs" autocomplete="off"></label>
         <p class="erro" id="fxErro" role="alert"></p>
@@ -625,7 +680,7 @@ export function criarFluxo(ctx) {
     document.body.appendChild(dlg);
     const f = $('#formFluxo', dlg);
     $$('[data-fechar]', dlg).forEach(b => b.addEventListener('click', () => dlg.close()));
-    f.addEventListener('change', e => { if (e.target.name === 'tipo') { montarCats(); ajustar(); } if (e.target.name === 'status') ajustar(); });
+    f.addEventListener('change', e => { if (e.target.name === 'tipo') { montarCats(); ajustar(); } if (['status', 'repete'].includes(e.target.name)) ajustar(); });
     f.addEventListener('submit', e => { e.preventDefault(); salvarForm(); });
     $('[data-fx-apagar]', dlg).addEventListener('click', apagarForm);
     return dlg;
@@ -641,14 +696,25 @@ export function criarFluxo(ctx) {
     $('#fxRotData', dlg).textContent = prev ? (ent ? 'Previsto para' : tr ? 'Agendada para' : 'Vencimento') : 'Data';
     $('#fxRotReal', dlg).textContent = ent ? 'Já recebido' : tr ? 'Já feita' : 'Já pago';
     $('#fxRotPrev', dlg).textContent = ent ? 'A receber' : tr ? 'Agendada' : 'A pagar';
+    const r = campo('repete').value;
+    $('#fxCampoParc', dlg).hidden = r !== 'parcelas'; $('#fxCampoAte', dlg).hidden = !['mensal', 'anual'].includes(r);
+    $('#fxRotValor', dlg).textContent = r === 'parcelas' ? 'Valor de cada parcela (R$)' : 'Valor (R$)';
   }
   function abrirForm(id = null) {
     montarDialogo();
-    const d = id ? S.col.lancamentos.get(id) : null;
+    const d = id ? docDe(id) : null, virt = d?.virtual || '';
     editando = d ? id : null; apagarArmado = false;
     const f = $('#formFluxo', dlg); f.reset(); $('#fxErro', dlg).textContent = '';
     $('#fxTitulo', dlg).textContent = d ? 'Editar lançamento' : 'Novo lançamento';
-    const bA = $('[data-fx-apagar]', dlg); bA.hidden = !d; bA.textContent = 'Apagar';
+    const bA = $('[data-fx-apagar]', dlg); bA.hidden = !d || virt === 'regras'; bA.textContent = d?.repeteDe ? 'Tirar este mês' : 'Apagar';
+    // repetir: no lançamento novo (todo mês, todo ano ou em parcelas) e no lançamento-base de uma repetição
+    const vez = !!d?.repeteDe, nota = $('#fxNotaRep', dlg);
+    $('#fxRepete', dlg).hidden = vez || !!d?.parcelas || virt === 'regras' || (!!d && d.status === 'realizado' && !d.repete);
+    $('option[value="parcelas"]', campo('repete')).hidden = !!d; $('option[value="parcelas"]', campo('repete')).disabled = !!d;
+    campo('repete').value = d?.repete?.freq || ''; campo('ate').value = d?.repete?.ate || ''; campo('nparc').value = '';
+    nota.hidden = !(vez || virt === 'regras' || d?.repete);
+    nota.textContent = vez ? 'Este mês faz parte de uma repetição: a mudança vale só para ele.' : virt === 'regras' ? 'Previsto calculado pelas regras (assinaturas, contas fixas e orçamentos), além dos meses gravados.'
+      : d?.repete ? 'Mudar valor, conta ou categoria aqui vale para as próximas vezes também. Para parar, escolha "Não repete" ou um mês em "Até".' : '';
     const contas = modelo().M.contas, opc = contas.map(c => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('');
     campo('conta').innerHTML = opc; campo('contaDestino').innerHTML = opc;
     marcarRadio('tipo', d?.tipo || 'saida'); marcarRadio('status', d?.status === 'previsto' ? 'previsto' : 'realizado');
@@ -675,26 +741,54 @@ export function criarFluxo(ctx) {
     if (!validDate(data)) { erro.textContent = 'Preencha a data.'; campo('data').focus(); return; }
     if (!conta) { erro.textContent = 'Escolha a conta.'; return; }
     if (tipo === 'transferencia' && campo('contaDestino').value === conta) { erro.textContent = 'A conta de destino tem de ser outra.'; return; }
-    const antes = editando ? S.col.lancamentos.get(editando) : null, agora = new Date().toISOString();
-    const depois = { ...(antes || {}), tipo, status, valor, data, conta, descricao: campo('descricao').value.trim(), contraparte: campo('contraparte').value.trim(), forma: campo('forma').value, obs: campo('obs').value.trim() };
+    const antes = editando ? S.col.lancamentos.get(editando) || null : null, agora = new Date().toISOString();
+    const virt = editando && !antes ? modelo().V.get(editando) : null, rep = campo('repete').value, ate = campo('ate').value;
+    const depois = { ...(antes || virt || {}), tipo, status, valor, data, conta, descricao: campo('descricao').value.trim(), contraparte: campo('contraparte').value.trim(), forma: campo('forma').value, obs: campo('obs').value.trim() };
     if (tipo === 'transferencia') { depois.contaDestino = campo('contaDestino').value; delete depois.categoria; }
     else { depois.categoria = campo('categoria').value || (tipo === 'entrada' ? 'a-classificar-entrada' : 'a-classificar-saida'); delete depois.contaDestino; }
     const comp = campo('competencia').value; if (comp && comp !== data.slice(0, 7)) depois.competencia = comp; else delete depois.competencia;
     if (antes) depois.alteradoEm = agora; else { depois.origem = 'app'; depois.criadoEm = agora; }
     if (antes?.perguntaSocio && depois.categoria && !/^a-classificar/.test(depois.categoria)) delete depois.perguntaSocio;
+    delete depois.virtual;
+    if (virt && !antes) { delete depois.alteradoEm; depois.criadoEm = agora; }
+    // repetição: a vez editada à mão fica como está; o lançamento-base guarda a regra (as próximas vezes seguem sozinhas)
+    if (depois.repeteDe) depois.manual = true;
+    else if (rep === 'mensal' || rep === 'anual') {
+      if (ate && ate < data.slice(0, 7)) { erro.textContent = 'O mês em "Até" tem de ser depois da data.'; return; }
+      depois.repete = { freq: rep, desde: data.slice(0, 7), dia: Number(data.slice(8)), valor, ...(ate ? { ate } : {}) };
+    } else delete depois.repete;
+    if (rep === 'parcelas' && !editando) {
+      const n = Math.round(Number(String(campo('nparc').value).replace(/\D/g, '')));
+      if (!(n >= 2 && n <= 360)) { erro.textContent = 'Número de parcelas: de 2 a 360.'; campo('nparc').focus(); return; }
+      const usados = new Set(), itens = [], desc = depois.descricao || 'Parcela';
+      let de = '';
+      for (let k = 1; k <= n; k++) {
+        const dk = k === 1 ? data : diaNoMes(addMonths(data.slice(0, 7), k - 1), Number(data.slice(8)));
+        const idk = idNovo(dk, usados); if (k === 1) de = idk;
+        const doc = { ...depois, data: dk, status: k === 1 ? status : 'previsto', descricao: `${desc}, parcela ${k} de ${n}`, parcelas: { de, k, n } };
+        if (k > 1) delete doc.competencia;
+        itens.push({ id: idk, antes: null, depois: doc });
+      }
+      try { await gravarLote(`Lançado em ${n} parcelas: ${desc}`, 'manual', itens); }
+      catch (e) { erro.textContent = erroGravar(e); return; }
+      dlg.close(); ctx.toast?.(`${n} parcelas de ${money(cent(valor))} gravadas`); return;
+    }
     const id = editando || idNovo(data);
     try { await gravarLote(`${antes ? 'Editado' : 'Lançado'}: ${depois.descricao || money(cent(valor))}`, 'manual', [{ id, antes, depois }]); }
     catch (e) { erro.textContent = erroGravar(e); return; }
-    dlg.close(); ctx.toast?.(antes ? 'Lançamento salvo' : `Lançamento de ${money(cent(valor))} gravado`);
+    dlg.close(); ctx.toast?.(antes || virt ? 'Lançamento salvo' : depois.repete ? `Lançamento de ${money(cent(valor))} gravado: repete ${depois.repete.freq === 'anual' ? 'todo ano' : 'todo mês'}` : `Lançamento de ${money(cent(valor))} gravado`);
   }
   async function apagarForm() {
     if (!editando) return;
     const b = $('[data-fx-apagar]', dlg);
     if (!apagarArmado) { apagarArmado = true; b.textContent = 'Confirmar: apagar'; setTimeout(() => { apagarArmado = false; b.textContent = 'Apagar'; }, 6000); return; }
-    const antes = S.col.lancamentos.get(editando);
-    try { await gravarLote(`Apagado: ${antes?.descricao || editando}`, 'manual', [{ id: editando, antes, depois: null }]); }
+    const antes = S.col.lancamentos.get(editando) || null, d = antes || modelo().V.get(editando);
+    if (!d || d.virtual === 'regras') return;
+    // uma vez de uma repetição: fica marcada como pulada (senão voltaria sozinha)
+    const depois = d.repeteDe ? { pulado: true, repeteDe: d.repeteDe, data: d.data, descricao: d.descricao || '', alteradoEm: new Date().toISOString() } : null;
+    try { await gravarLote(`${depois ? 'Mês tirado' : 'Apagado'}: ${d.descricao || editando}`, 'manual', [{ id: editando, antes, depois }]); }
     catch (e) { $('#fxErro', dlg).textContent = erroGravar(e); return; }
-    dlg.close(); ctx.toast?.('Lançamento apagado (dá para desfazer em Importar)');
+    dlg.close(); ctx.toast?.(depois ? 'Este mês saiu da repetição (dá para desfazer em Importar)' : d.repete ? 'Lançamento apagado: as próximas vezes também saem (dá para desfazer em Importar)' : 'Lançamento apagado (dá para desfazer em Importar)');
   }
 
   // ---------- migração: cópia do painel antigo ----------
@@ -740,6 +834,7 @@ export function criarFluxo(ctx) {
     // uma rodada por vez: Pagar.me e Mercado Pago, depois vendas e pedidos, depois os previstos das regras
     if (algumPendente()) conciliarAuto().then(feito => { if (feito && visivel()) render(); });
     else integracaoAuto().then(feito => feito ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); }));
+    if (!motor().G && !S.soReal && S.horiz > noBanco()) carregarMotor().then(() => { if (visivel()) render(); }).catch(() => {});
     if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
     const corpo = { hoje: htmlHoje, agenda: htmlAgenda, lanc: htmlLanc, mes: htmlMes, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;
     const y = window.scrollY;
@@ -762,6 +857,8 @@ export function criarFluxo(ctx) {
     $$('[data-fx-grupo]', area).forEach(b => b.addEventListener('click', () => { const li = b.closest('li'); const g = grupoPorId(b.dataset.fxGrupo); if (!g || li.querySelector('.fx-sub')) { li.querySelector('.fx-sub')?.remove(); return; }
       li.insertAdjacentHTML('beforeend', `<ul class="fx-sub">${g.itens.concat(g.pag || []).map(l => `<li><button type="button" class="fx-item-corpo" data-fx-abrir2="${esc(l.id)}"><span class="fx-data">${dm(l.raw.dataCompra || l.data)}</span><span class="fx-desc">${esc(l.descricao || '')}</span>${sinal(l)}</button></li>`).join('')}</ul>`);
       $$('[data-fx-abrir2]', li).forEach(x => x.addEventListener('click', () => abrirForm(x.dataset.fxAbrir2))); }));
+    $('[data-fx-real]', area)?.addEventListener('click', () => { S.soReal = !S.soReal; if (S.soReal && S.aba === 'agenda') S.aba = 'hoje'; render(); });
+    $('[data-fx-horiz]', area)?.addEventListener('change', e => { S.horiz = Number(e.target.value) || 12; try { localStorage.setItem('fx-horizonte', String(S.horiz)); } catch { /* sem guardar */ } render(); });
     $$('[data-fx-mes]', area).forEach(b => b.addEventListener('click', () => { S.mes = b.dataset.fxMes; render(); }));
     $$('[data-fx-mesl]', area).forEach(b => b.addEventListener('click', () => { S.mesLanc = b.dataset.fxMesl; render(); }));
     $('[data-fx-conta]', area)?.addEventListener('change', e => { S.filtroConta = e.target.value; render(); });
