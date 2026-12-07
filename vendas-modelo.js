@@ -93,7 +93,7 @@ const dias = (a, b) => Math.abs((new Date(`${a}T12:00:00`) - new Date(`${b}T12:0
 // Betalabs: junta com o Pagar.me sem contar duas vezes (regra acima).
 export function vendasDe(docs = {}, diretas = []) {
   const lista = [...diretas];
-  const doPagarme = [], porTransacao = new Map(), betalabs = [];
+  const doPagarme = [], porTransacao = new Map(), betalabs = [], doMP = new Map();
   for (const [id, doc] of Object.entries(docs)) {
     if (/^pagarme_\d{4}-\d{2}$/.test(id)) {
       for (const p of doc?.pedidos || []) {
@@ -113,20 +113,37 @@ export function vendasDe(docs = {}, diretas = []) {
     } else if (/^mercadopago_\d{4}-\d{2}$/.test(id)) {
       for (const p of doc?.pagamentos || []) {
         if (p.status !== 'approved' || p.tipo === 'compra' || !p.data) continue;
-        const valor = n(p.total) - n(p.estornado);
-        if (valor <= 0) continue;
-        let itens = (p.itens || []).filter(i => i.nome).map(i => ({ nome: i.nome, qtd: n(i.qtd) || 1, valor: (n(i.qtd) || 1) * n(i.preco) }));
-        if (!itens.length) itens = [{ nome: p.titulo || 'Venda sem descrição', qtd: 1, valor }];
-        lista.push({
-          id: `mp-${p.id}`, data: p.data, mes: p.data.slice(0, 7),
-          canal: p.canal === 'mercadolivre' ? 'ml' : 'outros',
-          valor, liquido: p.liquido != null ? n(p.liquido) : null, forma: p.forma || null, itens, cliente: null,
-          fonte: 'Mercado Pago', manual: false, situacao: 'Aprovada', ref: String(p.id),
-        });
+        if (n(p.total) - n(p.estornado) <= 0) continue;
+        // Um pedido do Mercado Livre pode ser pago em partes (ex.: parte com saldo do Mercado Pago e parte no cartão):
+        // cada parte é um pagamento, mas é uma venda só.
+        const chave = p.canal === 'mercadolivre' && p.pedido ? `ml:${p.pedido}` : `p:${p.id}`;
+        (doMP.get(chave) || doMP.set(chave, []).get(chave)).push(p);
       }
     } else if (/^betalabs_\d{4}-\d{2}$/.test(id)) {
       for (const b of doc?.pedidos || []) if (b?.data) betalabs.push(b);
     }
+  }
+
+  for (const ps of doMP.values()) {
+    ps.sort((a, b) => n(b.total) - n(a.total) || String(a.id).localeCompare(String(b.id)));
+    const p = ps[0];
+    const valorDe = x => n(x.total) - n(x.estornado);
+    const valor = Math.round(ps.reduce((s, x) => s + valorDe(x), 0) * 100) / 100;
+    const liq = ps.every(x => x.liquido != null) ? Math.round(ps.reduce((s, x) => s + n(x.liquido), 0) * 100) / 100 : null;
+    const comItens = ps.find(x => (x.itens || []).some(i => i.nome)) || p;
+    let itens = (comItens.itens || []).filter(i => i.nome).map(i => ({ nome: i.nome, qtd: n(i.qtd) || 1, valor: (n(i.qtd) || 1) * n(i.preco) }));
+    if (!itens.length) itens = [{ nome: ps.map(x => x.titulo).find(Boolean) || 'Venda sem descrição', qtd: 1, valor }];
+    const formasP = [...new Set(ps.map(x => x.forma || null))];
+    const v = {
+      id: `mp-${p.id}`, data: ps.map(x => x.data).sort()[0], mes: '',
+      canal: p.canal === 'mercadolivre' ? 'ml' : 'outros',
+      valor, liquido: liq, forma: formasP.length > 1 ? 'misto' : formasP[0], itens, cliente: null,
+      fonte: 'Mercado Pago', manual: false, situacao: 'Aprovada',
+      ref: ps.length > 1 && p.pedido ? String(p.pedido) : String(p.id),
+    };
+    v.mes = v.data.slice(0, 7);
+    if (ps.length > 1) v.partes = ps.map(x => ({ id: String(x.id), forma: x.forma || null, valor: valorDe(x), liquido: x.liquido != null ? n(x.liquido) : null }));
+    lista.push(v);
   }
 
   // Betalabs × Pagar.me: primeiro pelo ID da transação, depois valor igual com até 1 dia de diferença.
@@ -250,11 +267,19 @@ export function produtos(vendas) {
   return [...mapa.values()].map(p => ({ ...p, canais: [...p.canais] })).sort((a, b) => b.valor - a.valor || b.qtd - a.qtd);
 }
 
-export const FORMAS = { credit_card: 'Cartão de crédito', debit_card: 'Cartão de débito', pix: 'Pix', boleto: 'Boleto', ticket: 'Boleto', bank_transfer: 'Pix', account_money: 'Saldo Mercado Pago', checkout: 'Checkout',
+export const FORMAS = { credit_card: 'Cartão de crédito', debit_card: 'Cartão de débito', pix: 'Pix', boleto: 'Boleto', ticket: 'Boleto', bank_transfer: 'Pix', account_money: 'Saldo Mercado Pago', checkout: 'Checkout', misto: 'Mais de uma forma',
   d_sicredi: 'Pix no Sicredi', d_itau: 'Itaú do sócio', d_dinheiro: 'Dinheiro', d_outra: 'Outra conta' };
+// Nome da forma de pagamento; venda paga em partes mostra as formas juntas (ex.: "Saldo Mercado Pago + Cartão de crédito").
+export function nomeForma(v) {
+  if (v?.partes?.length) return [...new Set(v.partes.map(x => FORMAS[x.forma] || 'Outras'))].join(' + ');
+  return FORMAS[v?.forma] || 'Outras';
+}
 export function formas(vendas) {
   const m = {};
-  for (const v of vendas) { const f = FORMAS[v.forma] || 'Outras'; m[f] = (m[f] || 0) + v.valor; }
+  for (const v of vendas) {
+    if (v.partes?.length) for (const x of v.partes) { const f = FORMAS[x.forma] || 'Outras'; m[f] = (m[f] || 0) + x.valor; }
+    else { const f = FORMAS[v.forma] || 'Outras'; m[f] = (m[f] || 0) + v.valor; }
+  }
   return Object.entries(m).map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor);
 }
 

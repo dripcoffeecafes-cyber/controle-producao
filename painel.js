@@ -115,7 +115,7 @@ export function criarPainel(ctx) {
     cacheLig = { chave, vendas, cadastro, assinaturas, cadastroEm: docs.clientes_betalabs?.atualizado || '', assinaturasEm: docs.assinaturas_betalabs?.atualizado || '', ...U };
     return cacheLig;
   }
-  const nomeForma = v => M.FORMAS[v.forma] || 'Outras';
+  const nomeForma = M.nomeForma;
   const origemDe = v => (v.manual ? 'manual' : 'api');
   const ORIGENS = [{ v: 'api', t: 'Automática (API)' }, { v: 'manual', t: 'Lançada à mão' }];
   const distintos = (lista, f) => [...new Set(lista.map(f).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')).map(x => ({ v: x, t: x }));
@@ -206,7 +206,7 @@ export function criarPainel(ctx) {
     const cli = porId.get(deVenda.get(v.id));
     const campos = [
       ['Data', U.dataBR(v.data)], ['Canal', M.NOME_CANAL[v.canal]], ['Origem', v.manual ? 'Lançada à mão' : 'Automática (API)'], ['Fonte', v.fonte || ''],
-      ['Pagamento', nomeForma(v)], ['Situação', v.situacao || ''], ['Nº na fonte', v.ref || v.betalabs || v.id.replace(/^[a-z]+-/, '')], ...(v.betalabs && v.fonte !== 'Betalabs' ? [['Pedido na Betalabs', v.betalabs]] : []),
+      ['Pagamento', nomeForma(v)], ...(v.partes || []).map(x => [`Pago com ${M.FORMAS[x.forma] || 'outra forma'}`, real(x.valor)]), ['Situação', v.situacao || ''], ['Nº na fonte', v.ref || v.betalabs || v.id.replace(/^[a-z]+-/, '')], ...(v.betalabs && v.fonte !== 'Betalabs' ? [['Pedido na Betalabs', v.betalabs]] : []),
     ];
     const html = `
       ${voltar ? '<button type="button" class="ge-link ge-voltar" data-voltar>← Voltar</button>' : ''}

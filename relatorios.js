@@ -23,7 +23,7 @@ export function criarRelatorios(ctx) {
   }
 
   // ---------- o que dá para usar em cada base ----------
-  const nomeForma = v => M.FORMAS[v.forma] || 'Outras';
+  const nomeForma = M.nomeForma;
   const resumoItens = v => (v.itens || []).map(i => `${i.qtd > 1 ? `${i.qtd}× ` : ''}${i.nome}`).join(', ');
   const distintos = (lista, f) => [...new Set(lista.flatMap(x => { const v = f(x); return Array.isArray(v) ? v : [v]; }).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'pt-BR')).map(x => ({ v: String(x), t: String(x) }));
   const tagsCliente = c => [c.assinante ? 'assinante' : '', c.clube ? 'clube' : '', c.pedidos > 1 ? 'recompra' : '', c.pedidos === 0 ? 'semcompra' : '', c.cadastro ? 'cadastro' : 'semcadastro'].filter(Boolean);
