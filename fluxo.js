@@ -11,6 +11,8 @@ import {
   addDays, monthOf, addMonths, validDate, cent, dm, mesNome, mesCurto, money, FORMAS,
   montarEstado, calcular, resultadoMes, aClassificar, marcarSocios, lerCopia, iso,
 } from './fluxo/calculo.js';
+import { desejadosVendas, planoIntegracao, assinaturasBetalabs } from './fluxo/integra.js';
+import { diretasDe } from './vendas-modelo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -99,13 +101,14 @@ export function graficoSaldo(serie, { largura = 640, altura = 220, reserva = 0, 
 export function criarFluxo(ctx) {
   // ctx: { store, pode, toast, quem, hoje? }
   const area = $('#areaFluxo');
-  const S = { col: {}, pg: undefined, mp: undefined, receb: null, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, versao: 0 };
+  const S = { col: {}, pg: undefined, mp: undefined, receb: null, vendas: undefined, diretas: undefined, pedidos: undefined, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, versao: 0 };
   const hoje = () => (ctx.hoje ? ctx.hoje() : hojeISO());
   const visivel = () => area && !area.hidden;
   let memo = null;
 
   function conectar() {
     S.col = {}; S.pg = undefined; S.mp = undefined; S.receb = null; S.erro = null; S.imp = null; memo = null;
+    S.vendas = undefined; S.diretas = undefined; S.pedidos = undefined;
     const s = ctx.store();
     if (!ctx.pode() || !s?.onFluxo) return [];
     const re = () => { memo = null; S.versao++; if (visivel()) render(); };
@@ -113,6 +116,10 @@ export function criarFluxo(ctx) {
     if (s.onFluxoPagarme) fins.push(s.onFluxoPagarme(d => { S.pg = d; re(); }, () => { S.pg = null; re(); }));
     if (s.onFluxoMercadoPago) fins.push(s.onFluxoMercadoPago(d => { S.mp = d; re(); }, () => { S.mp = null; re(); }));
     if (s.onFinanceiro) fins.push(s.onFinanceiro(d => { S.receb = d; re(); }, () => {}));
+    // as outras frentes: Betalabs (assinaturas), vendas diretas e pedidos da Produção entram no fluxo sozinhos
+    if (s.onVendas) fins.push(s.onVendas(d => { S.vendas = d; re(); }, () => { S.vendas = null; re(); }));
+    if (s.onColecao) fins.push(s.onColecao('vendasDiretas', l => { S.diretas = l; re(); }, () => { S.diretas = null; re(); }));
+    if (s.onPedidos) fins.push(s.onPedidos(l => { S.pedidos = l; re(); }, () => { S.pedidos = null; re(); }));
     return fins;
   }
   const carregado = () => NOMES_COL.every(n => S.col[n] !== undefined);
@@ -462,7 +469,7 @@ export function criarFluxo(ctx) {
   }
   function htmlPend() {
     const { lista, notas } = pendentes();
-    const regras = ajustesRegras();
+    const regras = ajustesRegras(), venc = regrasVencidas(regras);
     const itens = lista.map(({ id, d, socio }) => `
       <li class="fx-pend" data-fx-pend="${esc(id)}">
         <div class="fx-item-corpo"><span class="fx-data">${dm(d.data)}</span><span class="fx-desc">${esc(d.descricao || d.contraparte || 'Sem descrição')}<small>${esc([nomeConta(d.conta), d.contraparte].filter(Boolean).join(' · '))}</small></span>${sinal({ tipo: d.tipo }, cent(d.valor))}</div>
@@ -474,21 +481,38 @@ export function criarFluxo(ctx) {
       ${cartao('A classificar', lista.length ? `<ul class="fx-lista fx-pends">${itens}</ul>` : '<p class="ge-vazio">Tudo classificado.</p>', { sub: 'Lançamentos sem categoria e pagamentos a sócio que esperam a sua resposta.' })}
       ${notas.length ? cartao('Para conferir', notas.map(({ id, r }) => `<div class="fx-nota-reg"><p><b>${esc(r.titulo)}</b> · ${esc(quando(r.em))}</p><ul class="fx-notas">${r.analisar.map(a => `<li>${esc(a)}</li>`).join('')}</ul>
         <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx-conferido="${esc(id)}">Conferido</button></div></div>`).join(''), { sub: 'Linhas dos extratos que o fluxo não conseguiu casar sozinho. Confira e lance pelo botão + Lançamento, se faltar.' }) : ''}
-      ${regras ? cartao('Previstos das regras', regras.mudancas.length ? `<p class="ge-nota fx-nota-topo">${regras.mudancas.length} ${regras.mudancas.length === 1 ? 'previsto vencido precisa' : 'previstos vencidos precisam'} de ajuste pelas regras do painel (assinaturas, contas fixas, orçamentos). Os de hoje em diante entram sozinhos; os vencidos esperam o seu toque. Nunca mexe em realizado.</p>
-        <details class="fx-grupo"><summary><span>Ver os ajustes</span></summary><ul class="fx-lista">${regras.mudancas.slice(0, 80).map(m => { const d = m.depois; return `<li class="fx-item"><div class="fx-item-corpo"><span class="fx-data">${dm(d.data)}</span><span class="fx-desc">${esc(d.descricao || '')}<small>${m.op === 'criar' ? 'Novo' : `Ajuste${m.antes && Number(m.antes.valor) !== Number(d.valor) ? ` de ${esc(money(cent(m.antes.valor)))}` : ''}`}</small></span>${sinal({ tipo: d.tipo }, cent(d.valor))}</div></li>`; }).join('')}</ul></details>
-        <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn btn-primary" data-fx="regras">Aplicar ${regras.mudancas.length}</button></div>${regras.avisos.length ? `<ul class="fx-notas">${regras.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}` : '<p class="ge-vazio">Em dia. Os previstos das regras entram sozinhos ao abrir o fluxo.</p>', { sub: 'Assinaturas, contas fixas e orçamentos, como no painel.' }) : ''}`;
+      ${regras ? cartao('Previstos das regras', (venc.length ? `<p class="ge-nota fx-nota-topo">${venc.length} ${venc.length === 1 ? 'previsto vencido precisa' : 'previstos vencidos precisam'} de ajuste pelas regras (assinaturas, contas fixas, orçamentos). Os de hoje em diante entram sozinhos; os vencidos esperam o seu toque. Nunca mexe em realizado.</p>
+        <details class="fx-grupo"><summary><span>Ver os ajustes</span></summary><ul class="fx-lista">${venc.slice(0, 80).map(m => { const d = m.depois || m.antes; return `<li class="fx-item"><div class="fx-item-corpo"><span class="fx-data">${dm(d.data)}</span><span class="fx-desc">${esc(d.descricao || '')}<small>${m.op === 'criar' ? 'Novo' : m.op === 'apagar' ? 'Sai' : `Ajuste${m.antes && Number(m.antes.valor) !== Number(d.valor) ? ` de ${esc(money(cent(m.antes.valor)))}` : ''}`}</small></span>${sinal({ tipo: d.tipo }, cent(d.valor))}</div></li>`; }).join('')}</ul></details>
+        <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn btn-primary" data-fx="regras">Aplicar ${venc.length}</button></div>` : '<p class="ge-vazio">Em dia. Os previstos das regras entram sozinhos ao abrir o fluxo.</p>')
+        + (regras.avisos.length ? `<ul class="fx-notas">${[...new Set(regras.avisos)].map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''), { sub: assinaturasBL() ? 'Assinaturas direto da Betalabs (uma a uma), contas fixas e orçamentos.' : 'Assinaturas, contas fixas e orçamentos, como no painel.' }) : ''}`;
+  }
+  // assinaturas da Betalabs (o coletor grava vendas/assinaturas_betalabs_pN e os pedidos em vendas/betalabs_AAAA-MM)
+  let blMemo = null;
+  function assinaturasBL() {
+    const planosCfg = S.col.config?.get('planos');
+    if (blMemo && blMemo.vendas === S.vendas && blMemo.planos === planosCfg) return blMemo.v;
+    const V = S.vendas; let v = null;
+    if (V && V.assinaturas_betalabs?.partes) {
+      const subs = []; for (let i = 1; i <= V.assinaturas_betalabs.partes; i++) subs.push(...(V[`assinaturas_betalabs_p${i}`]?.assinaturas || []));
+      const pedidos = Object.keys(V).filter(id => /^betalabs_\d{4}-\d{2}$/.test(id)).flatMap(id => V[id]?.pedidos || []);
+      v = assinaturasBetalabs(subs, pedidos, cfg('planos').gramasCafe || {});
+      const fora = subs.filter(a => ['overdue', 'paused'].includes(a.status));
+      if (fora.length) v.avisos.unshift(`${fora.length} ${fora.length === 1 ? 'assinatura pausada ou em atraso fica' : 'assinaturas pausadas ou em atraso ficam'} fora da receita prevista; volta${fora.length === 1 ? '' : 'm'} sozinha${fora.length === 1 ? '' : 's'} quando a Betalabs disser que está${fora.length === 1 ? '' : 'ão'} ativa${fora.length === 1 ? '' : 's'}.`);
+      if (!v.lista.length) v = null;
+    }
+    blMemo = { v, vendas: S.vendas, planos: planosCfg }; return v;
   }
   let regrasMemo = null;
   function ajustesRegras() {
     const { G } = motor(); if (!G) return null;
     if (regrasMemo && regrasMemo.v === S.versao) return regrasMemo.p;
-    let p = null; try { p = G.planejar(new Map(S.col.lancamentos), cfg('regras'), cfg('planos'), hoje()); } catch (e) { p = { mudancas: [], avisos: [`As regras não rodaram (${String(e?.message || e).slice(0, 60)}).`] }; }
+    let p = null; try { p = G.planejar(new Map(S.col.lancamentos), cfg('regras'), cfg('planos'), hoje(), assinaturasBL()); } catch (e) { p = { mudancas: [], avisos: [`As regras não rodaram (${String(e?.message || e).slice(0, 60)}).`] }; }
     regrasMemo = { v: S.versao, p }; return p;
   }
   async function aplicarRegras() {
     const p = ajustesRegras(); if (!p?.mudancas.length) return;
     const agora = new Date().toISOString();
-    const itens = p.mudancas.map(m => ({ id: m.id, antes: m.antes || null, depois: { ...m.depois, ...(m.op === 'criar' ? { criadoEm: agora } : { alteradoEm: agora }) } }));
+    const itens = regrasVencidas(p).map(paraItem(agora)); if (!itens.length) return;
     try { await gravarLote(`Previstos das regras (${itens.length})`, 'regras', itens); ctx.toast?.(`${itens.length} previstos ajustados`); }
     catch (e) { ctx.toast?.(erroGravar(e)); }
   }
@@ -496,7 +520,9 @@ export function criarFluxo(ctx) {
   // atualiza os previstos de hoje em diante. Nunca mexe em realizado, em lançamento fixo nem em previsto vencido (esses
   // ficam em Pendentes, com o botão Aplicar). Cada rodada fica no registro e pode ser desfeita em Importar.
   let regrasAutoV = -1;
-  const regrasAutoLista = p => { const h = hoje(); return (p?.mudancas || []).filter(m => m.depois?.data >= h && (!m.antes || m.antes.data >= h)); };
+  const paraItem = agora => m => ({ id: m.id, antes: m.antes || null, depois: m.op === 'apagar' ? null : { ...m.depois, ...(m.op === 'criar' ? { criadoEm: agora } : { alteradoEm: agora }) } });
+  const regrasAutoLista = p => { const h = hoje(); return (p?.mudancas || []).filter(m => (m.op === 'apagar' || m.depois?.data >= h) && (!m.antes || m.antes.data >= h)); };
+  const regrasVencidas = p => { const auto = new Set(regrasAutoLista(p)); return (p?.mudancas || []).filter(m => !auto.has(m)); };
   async function regrasAuto() {
     if (S.regrasRodando || regrasAutoV === S.versao || !ctx.pode()) return false;
     regrasAutoV = S.versao;
@@ -504,10 +530,36 @@ export function criarFluxo(ctx) {
     const lista = regrasAutoLista(ajustesRegras()); if (!lista.length) return false;
     S.regrasRodando = true;
     const agora = new Date().toISOString();
-    const itens = lista.map(m => ({ id: m.id, antes: m.antes || null, depois: { ...m.depois, ...(m.op === 'criar' ? { criadoEm: agora } : { alteradoEm: agora }) } }));
+    const itens = lista.map(paraItem(agora));
     try { await gravarLote(`Previstos das regras, automático (${itens.length})`, 'regras', itens); return true; }
     catch { return false; }
     finally { S.regrasRodando = false; }
+  }
+  // ---------- vendas diretas e pedidos da Produção entram sozinhos ----------
+  // Venda direta e pedido pago: entrada realizada na conta onde o dinheiro caiu. Pedido ainda não pago: a receber (previsto)
+  // até ser marcado como Pago. Cada um uma vez só (chave int|...); o que foi lançado à mão é ligado, não duplicado; previsto
+  // lançado à mão nunca recebe baixa sozinho (vai para Pendentes). Fica no registro e pode ser desfeito em Importar.
+  let intV = -1;
+  function planoVendas() {
+    if (S.diretas === undefined || S.pedidos === undefined || !carregado()) return null;
+    const diretas = S.diretas || [], pedidos = S.pedidos || [];
+    const desejados = desejadosVendas({ diretas: diretasDe(diretas, pedidos), pedidos, hoje: hoje(), ...(cfg('auto').vendasDesde ? { desde: cfg('auto').vendasDesde } : {}) })
+      .filter(x => S.col.contas.has(x.doc.conta)); // conta que não existe no fluxo: fica de fora
+    // só apaga o que veio de uma fonte que foi lida de verdade (lista vazia pode ser leitura sem internet)
+    const fontes = k => (/^vd-/.test(k) ? diretas.length > 0 : pedidos.length > 0);
+    return planoIntegracao(desejados, new Map(S.col.lancamentos), { hoje: hoje(), agora: new Date().toISOString(), fontes });
+  }
+  async function integracaoAuto() {
+    if (S.intRodando || intV === S.versao || !ctx.pode()) return false;
+    intV = S.versao;
+    const p = planoVendas(); if (!p) return false;
+    const ja = new Set(); for (const [, g] of S.col.registro) if (g && !g.desfeito) for (const a of g.analisar || []) ja.add(a);
+    const analisar = [...new Set(p.analisar)].filter(a => !ja.has(a));
+    if (!p.itens.length && !analisar.length) return false;
+    S.intRodando = true;
+    try { await gravarLote(`Vendas e pedidos, automático (${p.itens.length} ${p.itens.length === 1 ? 'lançamento' : 'lançamentos'})`, 'automatico', p.itens, { analisar: analisar.slice(0, 40), fonte: 'vendas' }); return true; }
+    catch { return false; }
+    finally { S.intRodando = false; }
   }
   async function classificar(id, categoria, nota = '') {
     const d = S.col.lancamentos.get(id); if (!d || !categoria) return;
@@ -685,8 +737,9 @@ export function criarFluxo(ctx) {
     }
     if (!carregado()) { area.innerHTML = '<div class="ge-pagina"><p class="ge-carregando">Carregando o fluxo de caixa…</p></div>'; return; }
     if (!S.col.contas.size) { area.innerHTML = `<div class="ge-pagina">${htmlMigrar()}</div>`; ligar(); return; }
+    // uma rodada por vez: Pagar.me e Mercado Pago, depois vendas e pedidos, depois os previstos das regras
     if (algumPendente()) conciliarAuto().then(feito => { if (feito && visivel()) render(); });
-    else regrasAuto().then(feito => { if (feito && visivel()) render(); });
+    else integracaoAuto().then(feito => feito ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); }));
     if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
     const corpo = { hoje: htmlHoje, agenda: htmlAgenda, lanc: htmlLanc, mes: htmlMes, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;
     const y = window.scrollY;

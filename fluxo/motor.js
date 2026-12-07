@@ -27,7 +27,16 @@ const RegrasBC = (() => {
     return out;
   }
 
-  function planejar(docs, R, planos, hoje) {
+  // B (opcional): assinaturas direto da Betalabs, uma a uma ({ lista: [{ id, cliente, plano, forma, valorC, gramas, ate }], avisos }).
+  // Com B, a receita das assinaturas sai da Betalabs (valor real da última cobrança de cada assinatura, forma de pagamento,
+  // prazo do plano) em vez da contagem por plano × preço de tabela. Cartão, boleto e depósito somam nas séries de sempre;
+  // Pix e as demais formas viram um previsto por assinatura. Quem está nas regras como off-line e também na Betalabs usa
+  // o dia e a conta da regra off-line (mesmo lançamento de sempre) com o valor da Betalabs; quem não está continua como era.
+  const semAc = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
+  const mesmoNome = (a, b) => { const x = semAc(a), y = semAc(b); return x.length > 0 && y.length > 0 && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w)) || (x.length >= 2 && y.includes(x[0]) && y.includes(x[x.length - 1]))); };
+  const SERIE_DA_FORMA = { cartao: "asct", boleto: "asbl", deposito: "asdp" };
+
+  function planejar(docs, R, planos, hoje, B) {
     const P = R.parametros || {}, S = R.series || {};
     const precos = (planos && planos.precos) || {}, gramas = (planos && planos.gramasCafe) || {};
     const mesAtual = hoje.slice(0, 7), N = Math.max(1, Math.min(36, Number(R.mesesAFrente) || 24));
@@ -45,30 +54,66 @@ const RegrasBC = (() => {
 
     const por = (ym, dia, suf, base) => { const id = idDe(ym, dia, suf); desejado.set(id, Object.assign({ data: dataDe(ym, dia), status: "previsto", origem: "regras", regra: suf }, base)); return id; };
 
+    // assinaturas da Betalabs: liga as off-line das regras pelo nome do cliente
+    const BL = B && Array.isArray(B.lista) && B.lista.length ? B.lista : null;
+    const offlineLigada = new Map(); // sufixo -> assinatura da Betalabs (paga por fora: usa a regra off-line com o valor da Betalabs)
+    const offlineTrocou = new Map(); // sufixo -> assinatura que hoje paga no cartão ou boleto pela Betalabs (a regra off-line para)
+    if (BL) {
+      const usadas = new Set();
+      for (const o of R.offline || []) { const a = BL.find((x) => !SERIE_DA_FORMA[x.forma] && !usadas.has(x) && mesmoNome(o.cliente, x.cliente)) || BL.find((x) => !usadas.has(x) && mesmoNome(o.cliente, x.cliente)); if (!a) continue;
+        usadas.add(a);
+        if (SERIE_DA_FORMA[a.forma]) { offlineTrocou.set(o.sufixo, a); avisos.push(o.cliente + " estava nas regras pagando por fora (" + o.forma + "), mas na Betalabs paga por " + a.forma + ": entrou nas assinaturas por " + a.forma + " e saiu do previsto por fora."); }
+        else offlineLigada.set(o.sufixo, a);
+      }
+      for (const a of (B.avisos || [])) avisos.push(a);
+    }
+
     // 1) assinaturas e café, mês a mês
     const fatOrcado = new Map(); // ym -> centavos das receitas orçadas pelas regras (valor restante)
     for (const ym of meses) {
-      const A = assinantesDoMes(R, ym);
-      const tot = (forma) => { let c = 0, n = 0; for (const pl in A[forma] || {}) { const q = A[forma][pl]; if (q > 0) { c += q * precoC(pl); n += q; } } return { c, n }; };
+      const A = BL ? {} : assinantesDoMes(R, ym);
+      const ligadaBL = new Set(offlineLigada.values());
+      const ativasBL = BL ? BL.filter((a) => !a.ate || ym <= a.ate).map((a) => (ligadaBL.has(a) ? Object.assign({}, a, { __ligada: true }) : a)) : [];
+      const totBL = (forma) => { let c = 0, n = 0; for (const a of ativasBL) if (!a.__ligada && SERIE_DA_FORMA[a.forma] === SERIE_DA_FORMA[forma]) { c += a.valorC; n++; } return { c, n }; };
+      const tot0 = (forma) => { let c = 0, n = 0; for (const pl in A[forma] || {}) { const q = A[forma][pl]; if (q > 0) { c += q * precoC(pl); n += q; } } return { c, n }; };
+      const tot = (forma) => (BL ? totBL(forma) : tot0(forma));
       let receita = 0, g = 0;
+      for (const a of ativasBL) g += Number(a.gramas || 0);
       for (const forma in A) for (const pl in A[forma]) if (A[forma][pl] > 0) g += A[forma][pl] * gramasDe(pl);
       const serieAss = [["asct", "cartao", "Assinaturas no cartão"], ["aspx", "pix", "Assinaturas por Pix"], ["asbl", "boleto", "Assinaturas por boleto"], ["asdp", "deposito", "Assinatura por depósito"]];
       let cartaoRest = 0;
       for (const [suf, forma, rot] of serieAss) {
         const s = S[suf]; if (!ativo(s, ym)) continue;
+        if (BL && forma === "pix") continue; // Pix da Betalabs: um previsto por assinatura (abaixo)
         const t = tot(forma), id = idDe(ym, s.dia, suf), rest = restante(id, t.c);
+        if (BL && !t.n && !consumo.has(id) && !docs.has(id)) continue;
         por(ym, s.dia, suf, { tipo: "entrada", categoria: "assinaturas", conta: s.conta, forma: s.forma, orcamento: reais(t.c), valor: reais(rest),
           descricao: rot + ", orçamento do mês (" + t.n + (t.n === 1 ? " assinante)" : " assinantes)"),
-          obs: "Gerado pelas regras do painel: assinantes ativos × preço de tabela, valor cheio (relatório de assinantes " + (R.relatorioAssinantes || "") + "). O valor é o orçamento menos os recebimentos já ligados a ele." });
+          obs: BL ? "Gerado sozinho pelas assinaturas ativas na Betalabs: soma da última cobrança de cada uma (valor real, com frete e desconto). Pausadas, em atraso e canceladas ficam fora. O valor é o orçamento menos os recebimentos já ligados a ele."
+            : "Gerado pelas regras do painel: assinantes ativos × preço de tabela, valor cheio (relatório de assinantes " + (R.relatorioAssinantes || "") + "). O valor é o orçamento menos os recebimentos já ligados a ele." });
         receita += rest + (consumo.get(id) || 0);
         if (suf === "asct") cartaoRest = rest;
       }
       for (const o of R.offline || []) {
-        if (!ativo(o, ym)) continue;
-        const c = precoC(o.plano), id = idDe(ym, o.dia, o.sufixo), rest = restante(id, c);
-        g += gramasDe(o.plano);
+        if (!ativo(o, ym) || offlineTrocou.has(o.sufixo)) continue;
+        const a = offlineLigada.get(o.sufixo);
+        if (a && a.ate && ym > a.ate) continue;
+        const c = a ? a.valorC : precoC(o.plano), id = idDe(ym, o.dia, o.sufixo), rest = restante(id, c);
+        if (!a) g += gramasDe(o.plano);
         por(ym, o.dia, o.sufixo, { tipo: "entrada", categoria: "assinaturas", conta: o.conta, forma: o.forma, contraparte: o.cliente, orcamento: reais(c), valor: reais(rest),
-          descricao: o.plano + ", " + o.cliente + " (" + mesBR(ym) + ")", obs: "Assinatura off-line, fora do relatório e da Pagar.me; controle manual. Gerado pelas regras do painel." });
+          descricao: (a ? a.plano : o.plano) + ", " + o.cliente + " (" + mesBR(ym) + ")",
+          obs: a ? "Assinatura que paga por fora (" + o.forma + "), com o valor da última cobrança na Betalabs. Gerado sozinho." : "Assinatura off-line, fora do relatório e da Pagar.me; controle manual. Gerado pelas regras do painel." });
+        receita += rest + (consumo.get(id) || 0);
+      }
+      // Pix e outras formas da Betalabs sem regra off-line: um previsto por assinatura (o Pix das assinaturas cai direto no Sicredi,
+      // não passa pela Pagar.me; o resto vai para a carteira)
+      for (const a of ativasBL) {
+        if (a.__ligada || SERIE_DA_FORMA[a.forma]) continue;
+        const pix = a.forma === "pix", dia = pix ? 5 : 10, suf = "b" + String(a.id).replace(/\W/g, "");
+        const id = idDe(ym, dia, suf), rest = restante(id, a.valorC);
+        por(ym, dia, suf, { tipo: "entrada", categoria: "assinaturas", conta: pix ? "sicredi" : "carteira", forma: pix ? "pix" : "outro", ...(a.cliente ? { contraparte: a.cliente } : {}), orcamento: reais(a.valorC), valor: reais(rest),
+          descricao: a.plano + (a.cliente ? ", " + a.cliente : "") + " (" + mesBR(ym) + ")", serieBL: true,
+          obs: "Gerado sozinho pela assinatura " + a.id + " na Betalabs (" + (pix ? "Pix direto no Sicredi" : "pagamento fora da Pagar.me") + "), valor da última cobrança. Sai sozinho se a assinatura for pausada ou cancelada." });
         receita += rest + (consumo.get(id) || 0);
       }
       fatOrcado.set(ym, receita);
@@ -105,11 +150,20 @@ const RegrasBC = (() => {
       }
     }
 
+    // assinatura da Betalabs que saiu (pausada, cancelada, mudou de forma): o previsto dela de hoje em diante sai, se nada foi ligado a ele
+    const apagar = [];
+    if (BL) for (const [id, d] of docs) {
+      if (!d || desejado.has(id) || d.status !== "previsto" || d.fixo === true || d.origem !== "regras" || !(d.serieBL || offlineTrocou.has(d.regra))) continue;
+      if (String(d.data || "") < hoje || consumo.has(id)) continue;
+      apagar.push(id);
+    }
+    const sai = new Set(apagar);
+
     // 2) faturamento por competência: vendas lançadas (fora as que as regras geram) mais as receitas orçadas acima
     const receitaCat = new Set(R.categoriasReceita || []);
     const fatLanc = new Map();
     for (const [id, d] of docs) {
-      if (!d || d.tipo !== "entrada" || !receitaCat.has(d.categoria) || desejado.has(id)) continue;
+      if (!d || d.tipo !== "entrada" || !receitaCat.has(d.categoria) || desejado.has(id) || sai.has(id)) continue;
       const ym = compDe(d); fatLanc.set(ym, (fatLanc.get(ym) || 0) + cent(d.valor));
     }
     const faturamento = (ym) => (fatLanc.get(ym) || 0) + (fatOrcado.get(ym) || 0);
@@ -143,6 +197,7 @@ const RegrasBC = (() => {
       novo.descricao = alvo.descricao; novo.obs = alvo.obs; novo.regra = alvo.regra;
       mudancas.push({ op: "alterar", id, antes: atual, depois: novo, campos: dif });
     }
+    for (const id of apagar) mudancas.push({ op: "apagar", id, antes: docs.get(id), depois: null, campos: ["apagar"] });
     // orçamentos do mês atual: só o saldo (orçamento menos o consumo ligado), nunca o orçamento cheio
     for (const [id, d] of docs) {
       if (!d || d.status !== "previsto" || d.fixo === true || d.orcamento == null || desejado.has(id)) continue;
