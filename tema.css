@@ -379,11 +379,63 @@ button.fx-item-corpo:hover { background: var(--surface-2); }
 .g-s-saldo { fill: var(--serie-1); background: var(--serie-1); }
 .g-s-futuro { fill: var(--serie-1); background: var(--serie-1); opacity: .6; }
 
-/* ---------- Celular: botão Gestão e a lista das telas dos sócios ---------- */
-#botaoGestaoCel { display: none; }
+/* ---------- Navegação no celular (pedido de 08/12/2026) ----------
+   Barra de baixo com 5 itens fixos (a tela aberta fica marcada com uma pílula), "Mais" com o resto,
+   topo com seta de voltar, o caminho em cima do título e o painel de detalhes com a mesma seta.
+   No computador nada disso aparece: o menu lateral continua igual. */
+#navVoltar, #caminhoArea, .ge-lado-voltar { display: none; }
+.gc-grupo { margin: 10px 2px 0; font-size: 12px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); }
+.gc-grupo:first-child { margin-top: 0; }
+.gc-item[hidden], .gc-grupo[hidden] { display: none; }
 @media (max-width: 1023px) {
-  #botaoGestaoCel:not([hidden]) { display: flex; }
-  #botaoPainel { display: none !important; }
+  /* barra: só os botões da barra de quem está usando (sócios: g; equipe: e) e o Mais */
+  .areas button[data-area] { display: none; }
+  body.com-gestao .areas button[data-barra~="g"]:not([hidden]),
+  body:not(.com-gestao) .areas button[data-barra~="e"],
+  .areas #botaoMais { display: flex; }
+  .areas button { gap: 4px; padding: 6px 2px 6px; font-size: 11px; }
+  .areas button svg { box-sizing: content-box; width: 22px; height: 22px; padding: 4px 16px; border-radius: 16px; transition: background-color .15s; }
+  .areas #botaoMais svg { fill: currentColor; stroke: none; }
+  .areas button[aria-current="page"]::before { display: none; }
+  .areas button[aria-current="page"] svg { background: var(--surface-2); }
+  .areas .rot-longo { display: none; }
+  /* folha Mais: o que já está na barra não se repete */
+  body.com-gestao .gc-item[data-barra~="g"], body:not(.com-gestao) .gc-item[data-barra~="e"] { display: none; }
+
+  /* topo: seta de voltar + caminho + título; os ajustes ficam no Mais */
+  #abrirAjustes { display: none; }
+  .area-cab { gap: 4px; padding-right: max(16px, calc(50vw - 364px)); }
+  #navVoltar:not([hidden]) { display: inline-grid; flex: none; margin-left: -10px; color: #F9F6F4; }
+  #navVoltar:active, #navVoltar:hover { background: rgba(255, 255, 255, .12); }
+  .area-cab-txt { min-width: 0; flex: 1; }
+  #caminhoArea:not([hidden]) { display: block; margin: 0 0 1px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: rgba(249, 246, 244, .62); }
+  .area-cab h2 { font-size: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* painel de detalhes: ocupa a tela, com o mesmo topo escuro e a seta de voltar */
+  .ge-lado, .ge-lado.ge-lado-largo { width: 100vw; box-shadow: none; }
+  .ge-lado-topo {
+    justify-content: flex-start; align-items: center; gap: 4px;
+    padding: calc(var(--safe-top) + 8px) 16px 10px 6px; border-bottom: 0;
+    background: var(--lateral-bg); color: #F9F6F4;
+  }
+  .ge-lado-topo > div { min-width: 0; flex: 1; }
+  .ge-lado-topo h2 { font-size: 19px; }
+  .ge-lado-sub { color: rgba(249, 246, 244, .65); }
+  .ge-lado-x, .ge-lado .ge-voltar { display: none; }
+  .ge-lado-voltar { display: inline-grid; flex: none; color: #F9F6F4; }
+  .ge-lado-voltar:active, .ge-lado-voltar:hover { background: rgba(255, 255, 255, .12); }
+
+  /* troca de tela: entra da direita ao avançar, da esquerda ao voltar (bem curto) */
+  body.nav-vai .area-cab-txt { animation: nav-entra-dir .22s ease-out; }
+  body.nav-volta .area-cab-txt { animation: nav-entra-esq .22s ease-out; }
+  body.nav-vai #app main:not([hidden]), body.nav-volta #app main:not([hidden]) { animation: nav-aparece .22s ease-out; }
+}
+@keyframes nav-entra-dir { from { transform: translateX(18px); opacity: 0; } }
+@keyframes nav-entra-esq { from { transform: translateX(-18px); opacity: 0; } }
+@keyframes nav-aparece { from { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  body.nav-vai .area-cab-txt, body.nav-volta .area-cab-txt,
+  body.nav-vai #app main, body.nav-volta #app main { animation: none; }
 }
 .gc-folha .sheet-corpo { padding-top: 4px; }
 .gc-lista { display: grid; gap: 8px; padding-bottom: 8px; }

@@ -1,6 +1,6 @@
 // Service worker: guarda o app no aparelho para abrir rápido e funcionar sem internet.
 // Ao publicar uma nova versão, aumente o número abaixo.
-const VERSAO = 'producao-v79';
+const VERSAO = 'producao-v80';
 const ARQUIVOS = [
   './',
   'index.html',
@@ -19,7 +19,7 @@ const ARQUIVOS = [
   'notas.js',
   'financeiro.js',
   'painel.js',
-  'gestao-ui.js',
+  'gestao-ui.js', 'navegacao.js',
   'clientes-modelo.js',
   'relatorios.js', 'assinaturas.js', 'assinaturas-modelo.js',
   'graficos.js', 'dash.js', 'producao-dash.js',

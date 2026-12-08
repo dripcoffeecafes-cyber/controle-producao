@@ -276,7 +276,7 @@ export function criarAssinaturas(ctx) {
       ${(a.historico || []).length ? `<h3 class="ge-lado-h">Mudanças de status</h3>${linhas(['Data', 'Status'], a.historico.slice().reverse().map(x => `<tr><td>${esc(U.dataBR(x.data))}</td><td class="num">${esc(A.STATUS[x.status] || x.nome || x.status || '')}</td></tr>`), '')}` : ''}
       ${temCliente && ctx.abrirCliente ? '<div class="vd-botoes"><button type="button" class="btn" data-ver-cliente>Ver cliente</button></div>' : ''}
       <p class="ge-nota">Só leitura: para mudar a assinatura, use a Betalabs.</p>`;
-    const el = U.abrirLado(a.cliente?.nome || `Assinatura ${a.id}`, corpo, { subtitulo: `${A.nomeStatus(a.status)} · ${a.nomePlano}`, largo: true, aoFechar: () => { S.sel = ''; } });
+    const el = U.abrirLado(a.cliente?.nome || `Assinatura ${a.id}`, corpo, { voltar, subtitulo: `${A.nomeStatus(a.status)} · ${a.nomePlano}`, largo: true, aoFechar: () => { S.sel = ''; } });
     el.querySelector('[data-voltar]')?.addEventListener('click', () => voltar());
     if (comVenda) el.querySelectorAll('tr[data-venda]').forEach(tr => {
       const ir = () => ctx.abrirVenda(tr.dataset.venda, { voltar: () => abrir(a.id, { voltar }) });

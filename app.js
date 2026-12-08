@@ -12,6 +12,8 @@ import { criarAssinaturas } from './assinaturas.js';
 import { criarVendaDireta } from './vendas-diretas.js';
 import { criarFluxo } from './fluxo.js';
 import { criarDashProducao } from './producao-dash.js';
+import { criarNavegacao } from './navegacao.js';
+import { ladoAberto, voltarLado, aoMudarLado } from './gestao-ui.js';
 
 // ---------------- Utilidades ----------------
 const $ = (s, el = document) => el.querySelector(s);
@@ -307,7 +309,7 @@ function mostrarFinanceiro() {
   $$('[data-gestao]').forEach(el => { el.hidden = !podeFinanceiro(); });
   $('#blocoFinanceiro').hidden = !podeFinanceiro();
   document.body.classList.toggle('com-gestao', podeFinanceiro());
-  if (GESTAO.includes(estado.area) && !podeFinanceiro()) irPara('producao');
+  if (GESTAO.includes(estado.area) && !podeFinanceiro()) irPara('producao', { modo: 'raiz' });
 }
 
 // Catálogo e pedidos da página do cliente ficam fora da equipe no Firebase: só quem entrou
@@ -339,17 +341,20 @@ const TITULOS = {
   direta: ['Venda direta', 'Lance uma venda feita fora da loja: Pix, Itaú ou dinheiro.'],
 };
 function renderProdutos() { $('#areaProdutos').innerHTML = kits.html(); }
-function irPara(area) {
+// modo: 'raiz' = barra de baixo ou abertura do app; 'mais' = folha Mais do celular; '' = de dentro de outra tela (empilha)
+function irPara(area, { modo = '' } = {}) {
   if (!AREAS.includes(area) || (GESTAO.includes(area) && !podeFinanceiro())) area = 'producao';
   const mudou = estado.area !== area;
+  nav.antesDeIr(area, modo);
   estado.area = area;
   document.body.dataset.area = area;
-  try { localStorage.setItem('cp_area2', area); } catch {}
+  try { localStorage.setItem('cp_area2', area); localStorage.setItem('cp_area2_em', String(Date.now())); } catch {}
   $$('.areas button[data-area]').forEach(b => {
     if (b.dataset.area === area) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-  const gc = $('#botaoGestaoCel');
-  if (gc) { if (GESTAO.includes(area) || area === 'leads') gc.setAttribute('aria-current', 'page'); else gc.removeAttribute('aria-current'); }
+  // celular: "Mais" fica marcado quando a tela aberta não está na barra de baixo
+  const bm = $('#botaoMais');
+  if (bm) { if (!naBarra(area)) bm.setAttribute('aria-current', 'page'); else bm.removeAttribute('aria-current'); }
   const producao = area === 'producao';
   $('#tituloArea').textContent = TITULOS[area][0];
   $('#subtituloArea').textContent = TITULOS[area][1];
@@ -386,19 +391,88 @@ function irPara(area) {
   if (area === 'direta') vendaDireta.render();
   if (area === 'fluxo') fluxo.render();
   if (area === 'extracao') extracao.render(); else extracao.esconder();
-  if (mudou) window.scrollTo({ top: 0 });
+  if (mudou) { window.scrollTo({ top: 0 }); if (modo !== 'raiz') animarTela('vai'); }
+  else if (modo === 'raiz') window.scrollTo({ top: 0, behavior: 'smooth' }); // tocar de novo no item da barra sobe ao topo
+  nav.depoisDeIr(area, modo);
 }
-$$('.areas button[data-area]').forEach(b => b.addEventListener('click', () => irPara(b.dataset.area)));
-// celular: a barra de baixo não cabe todas as telas; o botão Gestão abre a lista das telas dos sócios
+// barra de baixo (celular) e menu lateral (computador): telas principais
+$$('.areas button[data-area]').forEach(b => b.addEventListener('click', () => irPara(b.dataset.area, { modo: 'raiz' })));
+
+// ---------------- Navegação no celular ----------------
+// Barra de baixo: sócios veem Painel, Vendas, Fluxo de caixa, Produção e Mais; sem a gestão, Produção, Orçar kit,
+// Produtos, Notas e Mais. O resto abre pela folha Mais, por cima da tela em que se estava (com a seta de voltar).
+const BARRA_GESTAO = ['painel', 'vendas', 'fluxo', 'producao'];
+const BARRA_EQUIPE = ['producao', 'orcar', 'produtos', 'notas'];
+function naBarra(area) { return (podeFinanceiro() ? BARRA_GESTAO : BARRA_EQUIPE).includes(area); }
+const inicioApp = () => (podeFinanceiro() ? 'painel' : 'producao');
+const ehCelular = () => matchMedia('(max-width: 1023px)').matches;
+// sub-telas que entram no voltar: as abas do Fluxo de caixa (lidas e trocadas pelos próprios botões da tela)
+const abaFluxo = v => $(`#areaFluxo [role="radio"][data-fx-aba="${v}"]`);
+const SUBTELAS = {
+  fluxo: {
+    padrao: 'hoje',
+    ler: () => $('#areaFluxo [role="radio"][data-fx-aba][aria-checked="true"]')?.dataset.fxAba ?? null,
+    ir: v => abaFluxo(v)?.click(),
+    nome: v => abaFluxo(v)?.firstChild?.textContent.trim() || '',
+  },
+};
+// janela aberta (folha) ou painel de detalhes: o voltar fecha primeiro o que está por cima
+const janelasAbertas = () => $$('dialog[open]');
+function fecharCamada() {
+  const d = janelasAbertas().pop();
+  if (d) { d.close(); return true; }
+  if (ladoAberto()) { voltarLado(); return true; }
+  return false;
+}
+let animTimer;
+function animarTela(sentido) {
+  if (!ehCelular()) return;
+  document.body.classList.remove('nav-vai', 'nav-volta');
+  void document.body.offsetWidth;
+  document.body.classList.add(sentido === 'volta' ? 'nav-volta' : 'nav-vai');
+  clearTimeout(animTimer);
+  animTimer = setTimeout(() => document.body.classList.remove('nav-vai', 'nav-volta'), 260);
+}
+// topo do celular: seta de voltar, o caminho (grupo ou tela de cima) e o título
+function cabecalhoNav({ area, sub, nomeSub, seta }) {
+  if (!area || !TITULOS[area]) return;
+  $('#navVoltar').hidden = !seta;
+  const cam = $('#caminhoArea');
+  const grupo = GESTAO.includes(area) ? 'Gestão' : podeFinanceiro() ? 'Operação' : '';
+  cam.textContent = sub ? TITULOS[area][0] : grupo;
+  cam.hidden = !cam.textContent;
+  // no computador o título fica o da área (o menu lateral já mostra onde está)
+  $('#tituloArea').textContent = sub && nomeSub && ehCelular() ? nomeSub : TITULOS[area][0];
+}
+const nav = criarNavegacao({
+  irPara: area => irPara(area),
+  areaAtual: () => estado.area,
+  inicio: inicioApp,
+  sub: SUBTELAS,
+  fecharCamada,
+  temCamada: () => janelasAbertas().length > 0 || ladoAberto(),
+  aoMudar: cabecalhoNav,
+  animar: animarTela,
+});
+$('#navVoltar').addEventListener('click', () => nav.voltarTopo());
+// janela aberta entra no voltar do aparelho; ao fechar, confere de novo
 {
-  const dlgGC = $('#dlgGestaoCel');
-  $('#botaoGestaoCel')?.addEventListener('click', () => {
-    $$('[data-ir-cel]', dlgGC).forEach(b => { if (b.dataset.irCel === estado.area) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-    dlgGC.showModal();
+  const abrir = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function (...a) { const r = abrir.apply(this, a); nav.armar(); return r; };
+  document.addEventListener('close', e => { if (e.target instanceof HTMLDialogElement) nav.mudou(); }, true);
+  aoMudarLado(() => nav.mudou(), () => nav.voltarTopo());
+}
+// folha Mais (celular): as outras telas, em grupos; a que está aberta fica marcada
+{
+  const dlg = $('#dlgMais');
+  $('#botaoMais')?.addEventListener('click', () => {
+    $$('[data-ir-cel]', dlg).forEach(b => { if (b.dataset.irCel === estado.area) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    dlg.showModal();
   });
-  $$('[data-ir-cel]', dlgGC).forEach(b => b.addEventListener('click', () => { dlgGC.close(); irPara(b.dataset.irCel); window.scrollTo?.({ top: 0 }); }));
-  dlgGC.querySelector('[data-fechar]')?.addEventListener('click', () => dlgGC.close());
-  dlgGC.addEventListener('click', e => { if (e.target === dlgGC) dlgGC.close(); });
+  $$('[data-ir-cel]', dlg).forEach(b => b.addEventListener('click', () => { dlg.close(); irPara(b.dataset.irCel, { modo: 'mais' }); }));
+  $('[data-mais-ajustes]', dlg)?.addEventListener('click', () => { dlg.close(); $('#abrirAjustes').click(); });
+  dlg.querySelector('[data-fechar]')?.addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 }
 
 // ---------------- Toast ----------------
@@ -908,9 +982,14 @@ function mostrarTela(nome) {
 function mostrarApp() {
   mostrarTela('app');
   // sistema novo: quem é sócio começa pelo Painel; depois, volta para a última área aberta
-  let area = podeFinanceiro() ? 'painel' : 'producao';
-  try { area = localStorage.getItem('cp_area2') || area; } catch {}
-  irPara(area);
+  // Se o app foi aberto há pouco (até 30 min, ex.: voltou do WhatsApp), continua na última tela; depois disso,
+  // abre sempre na tela inicial, para não "abrir em qualquer lugar".
+  let area = inicioApp();
+  try {
+    const em = Number(localStorage.getItem('cp_area2_em')) || 0;
+    if (Date.now() - em < 30 * 60 * 1000) area = localStorage.getItem('cp_area2') || area;
+  } catch {}
+  irPara(area, { modo: 'raiz' });
 }
 
 // Chave do link da equipe (#k=...), usada só na transição para o login

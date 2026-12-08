@@ -199,19 +199,25 @@ export function ligarTabela(raiz, { ordem, aoOrdenar, aoFiltrar, aoAbrir, aoMais
 }
 
 // ---------- painel lateral (detalhes sem sair da tela nem perder os filtros) ----------
-let lado = null, aoFecharLado = null;
-export function abrirLado(titulo, html, { subtitulo = '', aoFechar = null, largo = false } = {}) {
+let lado = null, aoFecharLado = null, voltarDoLado = null, avisarLado = null, pedirVoltar = null;
+// app avisa a navegação quando o painel abre ou fecha, e a seta do painel passa pelo voltar do app
+export function aoMudarLado(fn, voltarApp) { avisarLado = fn; pedirVoltar = voltarApp || null; }
+// voltar dentro do painel: volta ao detalhe anterior (ex.: venda -> cliente) ou fecha
+export function voltarLado() { if (voltarDoLado) voltarDoLado(); else fecharLado(); }
+export function abrirLado(titulo, html, { subtitulo = '', aoFechar = null, largo = false, voltar = null } = {}) {
   if (!lado) {
     lado = document.createElement('div');
     lado.className = 'ge-lado-fundo';
     lado.hidden = true;
-    lado.innerHTML = '<aside class="ge-lado" role="dialog" aria-modal="true" aria-labelledby="geLadoTitulo"><header class="ge-lado-topo"><div><h2 id="geLadoTitulo"></h2><p class="ge-lado-sub"></p></div><button type="button" class="icon-btn ge-lado-x" aria-label="Fechar">×</button></header><div class="ge-lado-corpo"></div></aside>';
+    lado.innerHTML = '<aside class="ge-lado" role="dialog" aria-modal="true" aria-labelledby="geLadoTitulo"><header class="ge-lado-topo"><button type="button" class="icon-btn ge-lado-voltar" aria-label="Voltar"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div><h2 id="geLadoTitulo"></h2><p class="ge-lado-sub"></p></div><button type="button" class="icon-btn ge-lado-x" aria-label="Fechar">×</button></header><div class="ge-lado-corpo"></div></aside>';
     document.body.appendChild(lado);
     lado.addEventListener('click', e => { if (e.target === lado) fecharLado(); });
     lado.querySelector('.ge-lado-x').addEventListener('click', () => fecharLado());
+    lado.querySelector('.ge-lado-voltar').addEventListener('click', () => (pedirVoltar ? pedirVoltar() : voltarLado()));
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && lado && !lado.hidden) fecharLado(); });
   }
   aoFecharLado = aoFechar;
+  voltarDoLado = voltar;
   lado.querySelector('.ge-lado').classList.toggle('ge-lado-largo', !!largo);
   lado.querySelector('#geLadoTitulo').textContent = titulo;
   const sub = lado.querySelector('.ge-lado-sub'); sub.textContent = subtitulo; sub.hidden = !subtitulo;
@@ -222,13 +228,16 @@ export function abrirLado(titulo, html, { subtitulo = '', aoFechar = null, largo
   lado.hidden = false;
   document.body.classList.add('ge-com-lado');
   if (abria) lado.querySelector('.ge-lado-x').focus({ preventScroll: true });
+  if (abria) avisarLado?.(true);
   return corpo;
 }
 export function fecharLado() {
   if (!lado || lado.hidden) return;
   lado.hidden = true;
   document.body.classList.remove('ge-com-lado');
+  voltarDoLado = null;
   const f = aoFecharLado; aoFecharLado = null; f?.();
+  avisarLado?.(false);
 }
 export const ladoAberto = () => !!lado && !lado.hidden;
 

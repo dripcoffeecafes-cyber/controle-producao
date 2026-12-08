@@ -1067,7 +1067,6 @@ body[data-area="orcar"] .toast { bottom: calc(230px + var(--safe-bottom)); }
 .bl-larga { font-family: var(--bl-sans); font-stretch: 125%; font-variation-settings: 'wdth' 125; text-transform: uppercase; }
 
 /* no celular, a área entra por Ajustes (a barra de baixo comporta 6); no computador, fica no menu lateral */
-@media (max-width: 1023px) { .areas button.area-lateral { display: none; } }
 @media (min-width: 1024px) { .so-celular { display: none; } }
 
 #areaExtracao { padding: 6px 16px calc(var(--barra, 0px) + 32px); }

@@ -247,7 +247,7 @@ export function criarPainel(ctx) {
       ${v.obs ? `<p class="ge-nota">${esc(v.obs)}</p>` : ''}
       ${podeEditar || sid ? `<div class="vd-botoes">${podeEditar ? `<button type="button" class="btn" data-editar-venda>${v.origem === 'pedido' ? 'Abrir o pedido' : 'Editar lançamento'}</button>` : ''}${sid ? '<button type="button" class="btn" data-ver-assinatura>Ver assinatura</button>' : ''}</div>` : ''}
       <p class="ge-nota">${!v.manual ? 'Vem da fonte por leitura automática: o app não altera nada lá.' : v.origem === 'pedido' ? `Pedido da Produção marcado como pago. ${podeEditar ? 'Para mudar, toque em Abrir o pedido.' : 'Para mudar, abra o pedido na Produção.'}` : podeEditar ? 'Lançada no app. Para mudar, toque em Editar lançamento.' : 'Lançada no app. Para mudar, abra a tela Venda direta.'}</p>`;
-    const corpo = U.abrirLado(v.itens?.[0]?.nome || 'Venda', html, { subtitulo: `${U.dataBR(v.data)} · ${M.NOME_CANAL[v.canal]}`, aoFechar: () => { S.vsel = ''; marcarSelecao(); } });
+    const corpo = U.abrirLado(v.itens?.[0]?.nome || 'Venda', html, { voltar, subtitulo: `${U.dataBR(v.data)} · ${M.NOME_CANAL[v.canal]}`, aoFechar: () => { S.vsel = ''; marcarSelecao(); } });
     marcarSelecao();
     corpo.querySelector('[data-voltar]')?.addEventListener('click', voltar);
     corpo.querySelector('[data-lado-cli]')?.addEventListener('click', e => abrirCliente(e.currentTarget.dataset.ladoCli, { voltar: () => abrirVenda(id, { voltar }) }));
@@ -403,7 +403,7 @@ export function criarPainel(ctx) {
       ], c.vendas, { vazio: 'Ainda sem compras.', totais: c.vendas.length ? { valor: c.total } : null })}</div>
       ${c.vendas.length ? '<p class="ge-nota">Toque numa compra para ver os detalhes.</p>' : ''}
       <p class="ge-nota">Dados da Betalabs, só leitura. Para corrigir o cadastro, altere na Betalabs; a cópia aqui se atualiza sozinha na coleta seguinte.</p>`;
-    const corpo = U.abrirLado(c.nome, html, { subtitulo: c.primeira ? `Cliente desde ${U.dataBR(c.primeira)}` : (c.clienteDesde ? `Cadastro desde ${U.dataBR(c.clienteDesde)}` : 'Sem compras ainda'), largo: true, aoFechar: () => { S.csel = ''; marcarSelecao(); } });
+    const corpo = U.abrirLado(c.nome, html, { voltar, subtitulo: c.primeira ? `Cliente desde ${U.dataBR(c.primeira)}` : (c.clienteDesde ? `Cadastro desde ${U.dataBR(c.clienteDesde)}` : 'Sem compras ainda'), largo: true, aoFechar: () => { S.csel = ''; marcarSelecao(); } });
     marcarSelecao();
     corpo.querySelector('[data-voltar]')?.addEventListener('click', voltar);
     corpo.querySelector('[data-ver-vendas]')?.addEventListener('click', () => filtrarVendasDoCliente(c.id));

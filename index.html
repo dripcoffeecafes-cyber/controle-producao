@@ -75,22 +75,22 @@
         </div>
         <nav class="areas" aria-label="Áreas do app">
           <span class="nav-grupo" data-gestao hidden>Gestão</span>
-          <button data-area="painel" id="botaoPainel" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="8" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="3.5" y="14.5" width="7" height="6" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/></svg><span>Painel</span></button>
-          <button data-area="vendas" class="area-lateral" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M5 15l4.5-4.5 3.5 3 6-6.5"/><path d="M15 7h4v4"/></svg><span>Vendas</span></button>
-          <button data-area="clientes" class="area-lateral" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5"/></svg><span>Clientes</span></button>
-          <button data-area="assinaturas" class="area-lateral" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4.5v4h-4"/><path d="M9 12.5l2 2 4-4"/></svg><span>Assinaturas</span></button>
-          <button data-area="relatorios" class="area-lateral" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7.5l4 4v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1Z"/><path d="M14.5 3.5v4h4M9 16.5v-3M12 16.5v-6M15 16.5v-4"/></svg><span>Relatórios</span></button>
-          <button data-area="financeiro" class="area-lateral" id="botaoFinanceiro" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16.5v-4M10.5 16.5v-8M14.5 16.5v-6M18.5 16.5v-10"/></svg><span>Recebíveis</span></button>
-          <button data-area="fluxo" class="area-lateral" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg><span>Fluxo de caixa</span></button>
-          <button data-area="direta" class="area-lateral" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M12 9.5v5M9.5 12h5"/></svg><span>Venda direta</span></button>
-          <button type="button" id="botaoGestaoCel" class="so-celular" data-gestao hidden aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Gestão</span></button>
+          <button data-area="painel" id="botaoPainel" data-barra="g" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="8" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="3.5" y="14.5" width="7" height="6" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/></svg><span>Painel</span></button>
+          <button data-area="vendas" data-barra="g" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M5 15l4.5-4.5 3.5 3 6-6.5"/><path d="M15 7h4v4"/></svg><span>Vendas</span></button>
+          <button data-area="clientes" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5"/></svg><span>Clientes</span></button>
+          <button data-area="assinaturas" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4.5v4h-4"/><path d="M9 12.5l2 2 4-4"/></svg><span>Assinaturas</span></button>
+          <button data-area="relatorios" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7.5l4 4v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1Z"/><path d="M14.5 3.5v4h4M9 16.5v-3M12 16.5v-6M15 16.5v-4"/></svg><span>Relatórios</span></button>
+          <button data-area="financeiro" id="botaoFinanceiro" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16.5v-4M10.5 16.5v-8M14.5 16.5v-6M18.5 16.5v-10"/></svg><span>Recebíveis</span></button>
+          <button data-area="fluxo" data-barra="g" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg><span>Fluxo<span class="rot-longo"> de caixa</span></span></button>
+          <button data-area="direta" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M12 9.5v5M9.5 12h5"/></svg><span>Venda direta</span></button>
           <span class="nav-grupo" data-gestao hidden>Operação</span>
-          <button data-area="producao" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/></svg><span>Produção</span></button>
-          <button data-area="orcar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10h15v9.5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V10Z"/><path d="M3.5 6.5h17V10h-17zM12 6.5v14M12 6.5C10.5 3.5 7 3.5 7 5.3c0 1.2 2.4 1.2 5 1.2Zm0 0c1.5-3 5-3 5-1.2 0 1.2-2.4 1.2-5 1.2Z"/></svg><span>Orçar kit</span></button>
-          <button data-area="produtos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9.5h12v5.5a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5V9.5Z"/><path d="M17 11h1.3a2.3 2.3 0 0 1 0 4.6H16.6M9 3.5c-.8 1 .8 2-.1 3M12.5 3.5c-.8 1 .8 2-.1 3"/></svg><span>Produtos</span></button>
+          <button data-area="producao" data-barra="g e" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/></svg><span>Produção</span></button>
+          <button data-area="orcar" data-barra="e"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10h15v9.5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V10Z"/><path d="M3.5 6.5h17V10h-17zM12 6.5v14M12 6.5C10.5 3.5 7 3.5 7 5.3c0 1.2 2.4 1.2 5 1.2Zm0 0c1.5-3 5-3 5-1.2 0 1.2-2.4 1.2-5 1.2Z"/></svg><span>Orçar kit</span></button>
+          <button data-area="produtos" data-barra="e"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9.5h12v5.5a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5V9.5Z"/><path d="M17 11h1.3a2.3 2.3 0 0 1 0 4.6H16.6M9 3.5c-.8 1 .8 2-.1 3M12.5 3.5c-.8 1 .8 2-.1 3"/></svg><span>Produtos</span></button>
           <button data-area="custos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v15H5z"/><path d="M8 8.5h8M8 12h3M13 12h3M8 15.5h3M13 15.5h3"/></svg><span>Custos</span></button>
-          <button data-area="notas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z"/><path d="M8.5 9l1.5 1.5 2.5-3M14.5 9H16M8.5 15h7.5"/></svg><span>Notas</span></button>
+          <button data-area="notas" data-barra="e"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z"/><path d="M8.5 9l1.5 1.5 2.5-3M14.5 9H16M8.5 15h7.5"/></svg><span>Notas</span></button>
           <button data-area="extracao"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.5h16"/><path d="M6 17.5a6 6 0 0 1 12 0"/><path d="M12 17.5l3.2-4.2"/><path d="M9.5 5.5c-.7.9.7 1.8-.1 2.8M13 4.5c-.8 1 .8 2-.1 3"/></svg><span>Extração</span></button>
+          <button type="button" id="botaoMais" class="so-celular" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18.5" cy="12" r="1.4"/></svg><span>Mais</span></button>
         </nav>
         <button id="instalarApp" class="lateral-btn" type="button" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 7.5v6M9.5 11l2.5 2.5 2.5-2.5"/></svg>
@@ -102,8 +102,12 @@
         </button>
       </div>
       <div class="area-cab">
-        <h2 id="tituloArea">Produção</h2>
-        <p id="subtituloArea">Os pedidos da equipe, do pedido à entrega.</p>
+        <button type="button" id="navVoltar" class="icon-btn nav-voltar" aria-label="Voltar" hidden><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div class="area-cab-txt">
+          <small id="caminhoArea" class="caminho" hidden></small>
+          <h2 id="tituloArea">Produção</h2>
+          <p id="subtituloArea">Os pedidos da equipe, do pedido à entrega.</p>
+        </div>
       </div>
       <div id="avisoLocal" class="aviso" hidden>
         Modo de teste: os pedidos ficam só neste aparelho. Configure o Firebase para a equipe compartilhar.
@@ -259,21 +263,32 @@
 
   <!-- Notas: anotação ou pendência -->
   <!-- Extração: receita guiada (criar e editar) -->
-  <dialog id="dlgGestaoCel" class="sheet gc-folha" aria-labelledby="gcTitulo">
+  <!-- Celular: folha Mais, com as telas que não cabem na barra de baixo -->
+  <dialog id="dlgMais" class="sheet gc-folha" aria-labelledby="maisTitulo">
     <div class="sheet-topo">
-      <h2 id="gcTitulo">Gestão</h2>
+      <h2 id="maisTitulo">Mais</h2>
       <button type="button" class="icon-btn" data-fechar aria-label="Fechar"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6.7 5.3a1 1 0 0 0-1.4 1.4L10.6 12l-5.3 5.3a1 1 0 1 0 1.4 1.4l5.3-5.3 5.3 5.3a1 1 0 0 0 1.4-1.4L13.4 12l5.3-5.3a1 1 0 0 0-1.4-1.4L12 10.6 6.7 5.3Z"/></svg></button>
     </div>
     <div class="sheet-corpo">
-      <nav class="gc-lista" aria-label="Telas da gestão">
-        <button type="button" class="gc-item" data-ir-cel="painel"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="8" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="3.5" y="14.5" width="7" height="6" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/></svg><span><b>Painel</b><small>Resumo do dia e do mês</small></span></button>
-        <button type="button" class="gc-item" data-ir-cel="vendas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M5 15l4.5-4.5 3.5 3 6-6.5"/><path d="M15 7h4v4"/></svg><span><b>Vendas</b><small>Por canal e por mês</small></span></button>
-        <button type="button" class="gc-item" data-ir-cel="clientes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5"/></svg><span><b>Clientes</b><small>Cadastro, perfil e histórico</small></span></button>
-        <button type="button" class="gc-item" data-ir-cel="assinaturas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4.5v4h-4"/><path d="M9 12.5l2 2 4-4"/></svg><span><b>Assinaturas</b><small>Clube: ativas, cancelamentos e cobranças</small></span></button>
-        <button type="button" class="gc-item" data-ir-cel="relatorios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7.5l4 4v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1Z"/><path d="M14.5 3.5v4h4M9 16.5v-3M12 16.5v-6M15 16.5v-4"/></svg><span><b>Relatórios</b><small>Monte, baixe em CSV ou imprima</small></span></button>
-        <button type="button" class="gc-item" data-ir-cel="financeiro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16.5v-4M10.5 16.5v-8M14.5 16.5v-6M18.5 16.5v-10"/></svg><span><b>Recebíveis</b><small>O que cai em 7, 30 e 60 dias</small></span></button>
-        <button type="button" class="gc-item" data-ir-cel="fluxo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg><span><b>Fluxo de caixa</b><small>Saldo, a pagar e a receber</small></span></button>
-        <button type="button" class="gc-item" data-ir-cel="direta"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M12 9.5v5M9.5 12h5"/></svg><span><b>Venda direta</b><small>Lançar e ver vendas dos sócios</small></span></button>
+      <nav class="gc-lista" aria-label="Outras telas">
+        <h3 class="gc-grupo" data-gestao hidden>Gestão</h3>
+        <button type="button" class="gc-item" data-gestao hidden data-ir-cel="painel" data-barra="g"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="8" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="3.5" y="14.5" width="7" height="6" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/></svg><span><b>Painel</b><small>Resumo do dia e do mês</small></span></button>
+        <button type="button" class="gc-item" data-gestao hidden data-ir-cel="vendas" data-barra="g"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M5 15l4.5-4.5 3.5 3 6-6.5"/><path d="M15 7h4v4"/></svg><span><b>Vendas</b><small>Por canal e por mês</small></span></button>
+        <button type="button" class="gc-item" data-gestao hidden data-ir-cel="clientes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5"/></svg><span><b>Clientes</b><small>Cadastro, perfil e histórico</small></span></button>
+        <button type="button" class="gc-item" data-gestao hidden data-ir-cel="assinaturas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4.5v4h-4"/><path d="M9 12.5l2 2 4-4"/></svg><span><b>Assinaturas</b><small>Clube: ativas, cancelamentos e cobranças</small></span></button>
+        <button type="button" class="gc-item" data-gestao hidden data-ir-cel="relatorios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7.5l4 4v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1Z"/><path d="M14.5 3.5v4h4M9 16.5v-3M12 16.5v-6M15 16.5v-4"/></svg><span><b>Relatórios</b><small>Monte, baixe em CSV ou imprima</small></span></button>
+        <button type="button" class="gc-item" data-gestao hidden data-ir-cel="financeiro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16"/><path d="M6.5 16.5v-4M10.5 16.5v-8M14.5 16.5v-6M18.5 16.5v-10"/></svg><span><b>Recebíveis</b><small>O que cai em 7, 30 e 60 dias</small></span></button>
+        <button type="button" class="gc-item" data-gestao hidden data-ir-cel="fluxo" data-barra="g"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg><span><b>Fluxo de caixa</b><small>Saldo, a pagar e a receber</small></span></button>
+        <button type="button" class="gc-item" data-gestao hidden data-ir-cel="direta"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M12 9.5v5M9.5 12h5"/></svg><span><b>Venda direta</b><small>Lançar e ver vendas dos sócios</small></span></button>
+        <h3 class="gc-grupo" data-gestao hidden>Operação</h3>
+        <button type="button" class="gc-item" data-ir-cel="producao" data-barra="g e"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/></svg><span><b>Produção</b><small>Pedidos da equipe, do pedido à entrega</small></span></button>
+        <button type="button" class="gc-item" data-ir-cel="orcar" data-barra="e"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10h15v9.5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V10Z"/><path d="M3.5 6.5h17V10h-17zM12 6.5v14M12 6.5C10.5 3.5 7 3.5 7 5.3c0 1.2 2.4 1.2 5 1.2Zm0 0c1.5-3 5-3 5-1.2 0 1.2-2.4 1.2-5 1.2Z"/></svg><span><b>Orçar kit</b><small>Monte o kit e veja o preço</small></span></button>
+        <button type="button" class="gc-item" data-ir-cel="produtos" data-barra="e"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9.5h12v5.5a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5V9.5Z"/><path d="M17 11h1.3a2.3 2.3 0 0 1 0 4.6H16.6M9 3.5c-.8 1 .8 2-.1 3M12.5 3.5c-.8 1 .8 2-.1 3"/></svg><span><b>Produtos</b><small>Cafés, drips e embalagens</small></span></button>
+        <button type="button" class="gc-item" data-ir-cel="custos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v15H5z"/><path d="M8 8.5h8M8 12h3M13 12h3M8 15.5h3M13 15.5h3"/></svg><span><b>Custos</b><small>Quanto custa cada item</small></span></button>
+        <button type="button" class="gc-item" data-ir-cel="notas" data-barra="e"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z"/><path d="M8.5 9l1.5 1.5 2.5-3M14.5 9H16M8.5 15h7.5"/></svg><span><b>Notas</b><small>Anotações e pendências</small></span></button>
+        <button type="button" class="gc-item" data-ir-cel="extracao"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.5h16"/><path d="M6 17.5a6 6 0 0 1 12 0"/><path d="M12 17.5l3.2-4.2"/><path d="M9.5 5.5c-.7.9.7 1.8-.1 2.8M13 4.5c-.8 1 .8 2-.1 3"/></svg><span><b>Extração</b><small>Receitas de preparo</small></span></button>
+        <h3 class="gc-grupo">Ajustes</h3>
+        <button type="button" class="gc-item" data-mais-ajustes><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg><span><b>Ajustes</b><small>Conta, leads, instalar e sair</small></span></button>
       </nav>
     </div>
   </dialog>
