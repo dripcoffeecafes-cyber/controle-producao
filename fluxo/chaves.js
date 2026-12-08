@@ -229,10 +229,23 @@ const ChavesBC = (() => {
     // cobranças novas, por dia de pagamento e por transação
     const dias = new Map();
     for (const r of novo.itens) { if (fora.has(r) || ehEst(r)) continue; const k = r.pagamento + "|" + tx(r); const g = dias.get(k) || { data: r.pagamento, t: tx(r), bruto: 0, n: 0, criacao: r.criacao, metodo: r.metodo, rows: [] }; g.bruto += r.bruto; g.n++; g.rows.push(r); dias.set(k, g); taxaDia(r.pagamento, r.taxa); }
-    const lotes = new Map(), boletos = new Map();
+    const lotes = new Map(), boletos = new Map(), ligados = new Set();
     for (const g of [...dias.values()].sort((a, b) => (a.data + a.t < b.data + b.t ? -1 : 1))) {
       const ks = g.rows.map((r) => chave.get(r)), comp = g.criacao && g.criacao.slice(0, 7) !== g.data.slice(0, 7) ? g.criacao.slice(0, 7) : null;
-      if (g.metodo === "boleto") { const b = boletos.get(g.data) || { c: 0, n: 0, ks: [], ts: [], cri: g.criacao }; b.c += g.bruto; b.n++; b.ks.push(...ks); b.ts.push(g.t); boletos.set(g.data, b); continue; }
+      if (g.metodo === "boleto") {
+        // boleto de pedido da Betalabs a receber (não de assinatura): liga ao previsto do pedido, pela transação ou, sem ela,
+        // por um único previsto de mesmo valor; a taxa fica no lançamento de taxas do dia
+        const abertos = [...docs].filter(([id, d]) => d && !ligados.has(id) && d.fonte === "betalabs-pedido" && d.conta === "pagarme" && d.forma === "boleto" && d.status === "previsto" && d.tipo === "entrada");
+        const pTx = abertos.filter(([, d]) => d.transacao && idNum(d.transacao) === g.t), pV = abertos.filter(([, d]) => !d.transacao && cent(d.valor) === g.bruto);
+        const alvo = pTx.length === 1 ? pTx[0] : pV.length === 1 ? pV[0] : null;
+        if (alvo) {
+          const [pid, pd] = alvo; ligados.add(pid);
+          out.push({ id: pid, antes: pd, depois: Object.assign({}, pd, { data: g.data, status: g.data <= hoje ? "realizado" : "previsto", valor: g.bruto / 100, chaves: (pd.chaves || []).concat(ks), extrato: marca("pagarme-" + g.t),
+            obs: (pd.obs ? pd.obs + " " : "") + "Boleto liquidado na Pagar.me (transação " + g.t + ", " + arquivo + "), liberado em " + dm(g.data) + ". Valor bruto; taxa no lançamento de taxas do dia.", alteradoEm: agora }) });
+          continue;
+        }
+        if (pTx.length + pV.length > 1) analisar.push("Pagar.me " + dm(g.data) + ": boleto de R$ " + brl(g.bruto) + " (transação " + g.t + ") pode ser mais de um pedido da Betalabs a receber; lançado como assinatura por boleto. Se for um pedido, ligue em Recebido > \"É este\".");
+        const b = boletos.get(g.data) || { c: 0, n: 0, ks: [], ts: [], cri: g.criacao }; b.c += g.bruto; b.n++; b.ks.push(...ks); b.ts.push(g.t); boletos.set(g.data, b); continue; }
       const plano = tabela.get(g.bruto);
       if (plano && (g.criacao || "").slice(8) === "05") { const l = lotes.get(g.data) || { c: 0, n: 0, ks: [], cri: g.criacao }; l.c += g.bruto; l.n++; l.ks.push(...ks); lotes.set(g.data, l); continue; }
       let e;

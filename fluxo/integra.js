@@ -9,7 +9,7 @@
 // 2) Assinaturas do Clube direto da Betalabs (assinatura por assinatura): ver assinaturasBetalabs().
 // 3) Pedidos da Betalabs que não são de assinatura (venda avulsa do site, drip personalizado, kit, pedido com nota emitida
 //    pela Betalabs): ver desejadosPedidosBetalabs(). Dono, 08/12/2026: "tudo que a gente fizer na Beta Labs ali conta";
-//    o dinheiro cai na Pagar.me se for cartão ou no Sicredi se for Pix, um pouco menor por causa da taxa.
+//    o dinheiro cai na Pagar.me se for cartão ou boleto, ou no Sicredi se for Pix, um pouco menor por causa da taxa.
 
 export const CONTA_FLUXO = { sicredi: 'sicredi', itau: 'carteira', dinheiro: 'carteira', outra: 'carteira' };
 const FORMA_DA_CONTA = { sicredi: 'pix', itau: 'transferencia', dinheiro: 'dinheiro', outra: 'outro' };
@@ -47,34 +47,41 @@ export function desejadosVendas({ diretas = [], hoje, desde = INTEGRA_DESDE }) {
 
 // ---------- Pedidos da Betalabs (fora as assinaturas) ----------
 // Cada pedido vira um a receber pelo valor bruto, na conta onde o dinheiro cai, uma vez só (chave int|bl-<pedido>).
-// Cartão e boleto passam pela Pagar.me: o recebível da Pagar.me já é o a receber desse pedido (entra sozinho pelo coletor,
-// bruto e taxa em lançamentos próprios), então aqui não cria nada para eles. Pix e os demais (pagamento na entrega,
-// depósito, pedido manual) caem no Sicredi: vira previsto no Sicredi e só passa a realizado quando o extrato mostra o
-// dinheiro (conciliação na importação, ou Recebido > "É este"). Pedido de assinatura fica com as assinaturas (motor).
+// Cartão passa pela Pagar.me, que cria o recebível na hora da compra: esse recebível já é o a receber do pedido (entra sozinho
+// pelo coletor, bruto e taxa em lançamentos próprios), então aqui não cria nada. Boleto também cai na Pagar.me, mas o
+// recebível só existe depois que o cliente paga (dono, 08/12/2026: "tem cobrança via boleto também e processa no pagar.me"):
+// vira previsto na Pagar.me pelo bruto, e quando o boleto é liquidado o coletor liga a ele (pela transação ou, sem ela, pelo
+// valor) em vez de criar outra entrada; a taxa da Pagar.me sai no lançamento de taxas do dia. Pix e os demais (pagamento
+// na entrega, depósito, pedido manual) caem no Sicredi: vira previsto no Sicredi e só passa a realizado quando o extrato
+// mostra o dinheiro (conciliação na importação, ou Recebido > "É este"). Pedido de assinatura fica com as assinaturas (motor).
 // O "pago" da Betalabs não decide nada: em pedido manual a loja quase nunca marca pago, e quem confirma é o extrato.
 // Pedido negado ou cancelado não entra; se sair da Betalabs ou for cancelado depois, o previsto criado aqui sai.
 export const BL_PEDIDOS_DESDE = '2026-12-01'; // os anteriores já estão no fluxo pelos extratos e pelo painel antigo
 const NEGADO = /negad|cancel|reembols|estorn|devolv/i;
-const PELA_PAGARME = t => /credit|cr[eé]dito|card|cart|slip|boleto/i.test(String(t || ''));
+const CARTAO = t => /credit|cr[eé]dito|card|cart/i.test(String(t || ''));
+const BOLETO = t => /slip|boleto/i.test(String(t || ''));
 export function desejadosPedidosBetalabs({ pedidos = [], desde = BL_PEDIDOS_DESDE }) {
   const out = [], vistos = new Set();
   for (const p of pedidos) {
     if (!p?.id || vistos.has(String(p.id))) continue; vistos.add(String(p.id));
     if (p.assinatura || (p.assinaturas || []).length) continue;           // assinatura: fica com o motor
     if (!p.data || p.data < desde || NEGADO.test(p.status || '')) continue;
-    if (PELA_PAGARME(p.formaTipo || p.pagamento)) continue;              // cartão e boleto: o recebível da Pagar.me já é o a receber
+    const forma = `${p.formaTipo || ''} ${p.pagamento || ''}`;
+    if (CARTAO(forma)) continue;                                          // cartão: o recebível da Pagar.me já é o a receber
+    const boleto = BOLETO(forma);
     const valor = Math.round(Number(p.total || 0) * 100) / 100; if (!(valor > 0)) continue;
     const quem = p.cliente?.nome ? String(p.cliente.nome).trim() : '';
     const itens = (p.itens || []).map(i => `${i.qtd || 1}x ${i.nome || 'item ' + (i.produto || '')}`.trim()).join(', ');
     const manual = !p.canal; // pedido lançado à mão na Betalabs (nota, kit, B2B); com canal = loja do site
     out.push({ k: `bl-${p.id}`, doc: {
-      tipo: 'entrada', categoria: manual ? 'vendas-b2b' : 'vendas-avulsas', conta: 'sicredi', valor,
-      data: p.pagoEm && p.pagoEm >= p.data ? p.pagoEm : p.data, status: 'previsto', forma: 'pix',
+      tipo: 'entrada', categoria: manual ? 'vendas-b2b' : 'vendas-avulsas', conta: boleto ? 'pagarme' : 'sicredi', valor,
+      data: p.pagoEm && p.pagoEm >= p.data ? p.pagoEm : p.data, status: 'previsto', forma: boleto ? 'boleto' : 'pix',
+      ...(boleto && p.transacao ? { transacao: String(p.transacao) } : {}),
       ...(quem ? { contraparte: quem } : {}),
       descricao: `Pedido ${p.id} da Betalabs` + (quem ? `: ${quem}` : ''),
       origem: 'integracao', fonte: 'betalabs-pedido', pedidoBetalabs: String(p.id),
       obs: `Entrou sozinho pelo pedido ${p.id} da Betalabs (${dm(p.data)}, ${p.formaTipo || p.pagamento || 'sem forma'}, ${manual ? 'lançado à mão' : 'loja do site'})`
-        + (itens ? `: ${linha1(itens)}` : '') + '. Fica previsto até o extrato do Sicredi mostrar o dinheiro; a taxa sai em lançamento próprio.',
+        + (itens ? `: ${linha1(itens)}` : '') + (boleto ? '. Boleto: fica previsto na Pagar.me até o boleto ser pago; a taxa sai em lançamento próprio.' : '. Fica previsto até o extrato do Sicredi mostrar o dinheiro; a taxa sai em lançamento próprio.'),
     } });
   }
   return out;
@@ -104,6 +111,15 @@ export function planoIntegracao(desejados, docs, { hoje, agora, fontes = null, t
     if (doc.fonte === 'betalabs-pedido') {
       const livre = ([id, d]) => d && !usados.has(id) && !nosso(d) && d.tipo === 'entrada' && d.status === 'realizado' && d.conta === doc.conta
         && !d.ligadoA && !d.orcamentoDe && !(d.chaves || []).some(c => c.startsWith('int|')) && dias(d.data, doc.data) >= -3; // o Pix pode cair muitos dias depois do pedido (dono, 08/12/2026): sem limite depois
+      // boleto já liquidado na Pagar.me: liga pela transação do pedido, mesmo que o coletor tenha posto como assinatura por boleto
+      const pelaTx = doc.transacao ? [...docs].filter(([id, d]) => d && !usados.has(id) && !nosso(d) && d.tipo === 'entrada' && d.conta === doc.conta
+        && (d.chaves || []).some(c => c.startsWith(`pg|${doc.transacao}|`)) && !(d.chaves || []).some(c => c.startsWith('int|'))) : [];
+      if (pelaTx.length === 1) {
+        const [id, d] = pelaTx[0]; usados.add(id); const { orcamentoDe, ...resto } = d;
+        itens.push({ id, antes: d, depois: { ...resto, categoria: doc.categoria, contraparte: doc.contraparte || d.contraparte, descricao: doc.descricao, pedidoBetalabs: doc.pedidoBetalabs,
+          chaves: [...(d.chaves || []), CHAVE(k)], alteradoEm: agora, obs: `${d.obs ? d.obs + ' ' : ''}É o boleto do pedido ${doc.pedidoBetalabs} da Betalabs.` } });
+        continue;
+      }
       const igualV = [...docs].filter(x => livre(x) && cent(x[1].valor) === cent(doc.valor));
       if (igualV.length === 1) { const [id, d] = igualV[0]; usados.add(id); itens.push({ id, antes: d, depois: { ...d, chaves: [...(d.chaves || []), CHAVE(k)], alteradoEm: agora } }); continue; }
       // repasse da Safe2Pay (Pix pago pela loja): chega com a taxa descontada; um só crédito que fecha com este pedido.
