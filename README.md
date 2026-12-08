@@ -189,7 +189,7 @@ Substitui o painel Fluxo de Caixa BLOOMING (artefato do claude.ai), com as mesma
 - **Migração do painel antigo:** feita em 07/12/2026 pelo `gestao-coletor` (workflow `migrar-fluxo`), a partir da cópia do próprio painel. A tela "Trazer do painel antigo" só aparece com o fluxo vazio.
 - **Dados:** `fluxo/banco/{lancamentos|contas|categorias|config|registro}` no Firestore. Leitura e escrita só para membro ativo com `financeiro: true`. O bloco dessas regras está no `gestao-coletor` (`src/regras-firebase.js`, workflow `regras-firebase`) e é publicado junto com o ok de pôr no ar.
 
-## DRE gerencial (pedido do Adriano em 08/12/2026: "criar uma DRE gerencial mensal completa"; v83)
+## DRE gerencial (pedido do Adriano em 08/12/2026: "criar uma DRE gerencial mensal completa"; no ar desde 08/12/2026, v83, com o "Pode publicar" dele; voltar = v82 `17bb9a2`)
 
 Área **DRE** (Gestão; no computador no menu ao lado, logo abaixo de Fluxo; no celular em Mais). Usa os mesmos lançamentos, contas e categorias do Fluxo de caixa: nada é digitado de novo e nada é gravado, a não ser o mapa das linhas. Só sócios (`financeiro: true`).
 
