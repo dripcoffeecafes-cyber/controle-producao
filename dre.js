@@ -24,7 +24,6 @@ export function criarDre(ctx) {
   const area = $('#areaDre');
   const hoje = () => (ctx.hoje ? ctx.hoje() : hojeISO());
   const S = {
-    regime: ler('dre-regime', 'competencia') === 'caixa' ? 'caixa' : 'competencia',
     soReal: ler('dre-soreal', '') === '1',
     per: ler('dre-periodo', 'ano'), ano: '', de: ler('dre-de', ''), ate: ler('dre-ate', ''),
     mes: '', fechados: new Set(JSON.parse(ler('dre-fechados', '[]') || '[]')),
@@ -45,7 +44,7 @@ export function criarDre(ctx) {
     if (S.per === '12m') { ate = mh; de = addMonths(mh, -11); }
     else if (S.per === 'pers' && /^\d{4}-\d{2}$/.test(S.de) && /^\d{4}-\d{2}$/.test(S.ate) && S.de <= S.ate) { de = S.de; ate = S.ate; }
     else { const ano = S.ano || mh.slice(0, 4); de = `${ano}-01`; ate = `${ano}-12`; }
-    const R = montarDre(E.lancs, cats, E.contas, { mapa, regime: S.regime, soReal: S.soReal, hoje: hoje(), de, ate });
+    const R = montarDre(E.lancs, cats, E.contas, { mapa, soReal: S.soReal, hoje: hoje(), de, ate });
     R.cats = E.cats; R.mapaSalvo = x.config?.get('dre')?.mapa || {};
     if (!R.meses.includes(S.mes)) {
       const fechados = R.meses.filter(m => m < mh);
@@ -73,11 +72,10 @@ export function criarDre(ctx) {
 
   function filtros() {
     const anos = anosPossiveis(), ano = S.ano || monthOf(hoje()).slice(0, 4);
-    return `<div class="ge-filtros dre-filtros" role="toolbar" aria-label="Período e regime">
+    return `<div class="ge-filtros dre-filtros" role="toolbar" aria-label="Período">
       ${seg('Período', 'data-dre-per', [['ano', 'Ano'], ['12m', 'Últimos 12 meses'], ['pers', 'Personalizado']], S.per)}
       ${S.per === 'ano' ? `<select data-dre-ano aria-label="Ano">${anos.map(a => `<option value="${a}"${a === ano ? ' selected' : ''}>${a}</option>`).join('')}</select>` : ''}
       ${S.per === 'pers' ? `<span class="dre-de-ate"><label>De <input type="month" data-dre-de value="${esc(S.de || D?.de || '')}"></label><label>até <input type="month" data-dre-ate value="${esc(S.ate || D?.ate || '')}"></label></span>` : ''}
-      ${seg('Regime', 'data-dre-regime', [['competencia', 'Competência'], ['caixa', 'Caixa']], S.regime)}
       <button type="button" class="dre-chip" aria-pressed="${S.soReal}" data-dre-soreal title="Mostra só o que já foi pago e recebido">Só realizado</button>
       <span class="dre-acoes"><button type="button" class="ge-link" data-dre-csv>Baixar CSV</button><button type="button" class="ge-link" data-dre-linhas>Linhas da DRE</button></span>
     </div>`;
@@ -239,9 +237,6 @@ export function criarDre(ctx) {
     if (!D) { area.innerHTML = `<div class="ge-pagina">${estado('carregando', 'Lendo os lançamentos do fluxo de caixa.')}</div>`; ctx.carregar?.(); return; }
     const vazio = !D.meses.length || !S.mes;
     const ini = D.inicio ? mesNome(D.inicio) : '';
-    const regimeTxt = S.regime === 'caixa'
-      ? 'Regime de caixa: cada lançamento conta no mês em que o dinheiro entrou ou saiu (compra no cartão, no mês da fatura).'
-      : 'Regime de competência: venda no mês da venda (campo Competência quando o dinheiro cai em outro mês) e compra no cartão no mês da compra, parcela por parcela.';
     area.innerHTML = `<div class="ge-pagina dre">
       ${filtros()}
       ${vazio ? `<div class="ge-vazio-grande"><h2>Sem meses neste período</h2><p>O fluxo de caixa começa em ${esc(ini || 'outro mês')}. Escolha outro ano ou período.</p></div>` : `
@@ -254,7 +249,7 @@ export function criarDre(ctx) {
       </div>
       ${cartao('Mês a mês', `<div class="g-area" data-dre-g="mensal"></div><ul class="g-legenda"><li><i class="g-chave dre-k-rl"></i>Receita líquida</li><li><i class="g-chave dre-k-res"></i>Resultado líquido</li><li><i class="g-chave dre-k-neg"></i>Prejuízo</li></ul>`, { sub: 'Toque num mês para destacá-lo.' })}
       ${cartao('DRE completa', tabela(), { sub: `${esc(mesTab(D.meses[0]))} a ${esc(mesTab(D.meses[D.meses.length - 1]))} · toque em qualquer valor para ver os lançamentos`, acao: '<button type="button" class="ge-link" data-dre-csv>Baixar CSV</button>' })}
-      <p class="ge-rodape">${esc(regimeTxt)} ${S.soReal ? 'Só o que já foi pago e recebido.' : 'Inclui o previsto (a receber e a pagar), menos a sobra de orçamento de mês que já passou.'} Transferências entre contas e pagamento de fatura não entram (o gasto já está na compra). Aporte, retirada, empréstimo e cota capital ficam fora do resultado. Margens sobre a receita líquida. A DRE começa em ${esc(ini)}, quando o fluxo começou${D.avisos.antesDoInicio ? `; ${D.avisos.antesDoInicio} ${D.avisos.antesDoInicio === 1 ? 'lançamento é' : 'lançamentos são'} de antes disso (parcelas de compras antigas) e não entram` : ''}.</p>`}
+      <p class="ge-rodape">Regime de caixa: cada lançamento conta no mês da data dele no fluxo (compra no cartão, no mês da fatura). Entram todos os lançamentos do fluxo${S.soReal ? ' já pagos e recebidos' : ', realizados e previstos (a receber e a pagar)'}. Só as transferências entre contas ficam fora, porque o dinheiro só muda de conta (o pagamento da fatura é uma delas; o gasto já está nas compras do cartão). Aporte, retirada de sócio, empréstimo e cota capital aparecem embaixo do resultado, e a última linha, Sobra de caixa do mês, é tudo o que entrou menos tudo o que saiu, como no Fluxo. Margens sobre a receita líquida.</p>`}
     </div>`;
     ligar();
     obs?.disconnect();
@@ -280,7 +275,7 @@ export function criarDre(ctx) {
         <ul class="dre-itens">${ls.map(i => `<li><button type="button" class="dre-item" data-dre-lanc="${esc(i.id)}">
           <span class="dre-item-data">${esc(dm(i.data))}</span>
           <span class="dre-item-desc"><b>${esc(i.descricao || cats.get(i.categoria)?.nome || 'Lançamento')}</b>
-            <small>${esc(nomesContas.get(i.conta) || i.conta || 'sem conta')} · ${esc(cats.get(i.categoria)?.nome || i.categoria || 'sem categoria')}${i.status === 'previsto' ? ' · <em>previsto</em>' : ''}${i.dataCompra ? ` · compra ${esc(dm(i.dataCompra))}` : ''}${i.competencia ? ` · competência ${esc(mesTab(i.competencia))}` : ''}${i.motivo === 'sem-linha' ? ' · categoria sem linha' : ''}</small></span>
+            <small>${esc(nomesContas.get(i.conta) || i.conta || 'sem conta')} · ${esc(cats.get(i.categoria)?.nome || i.categoria || 'sem categoria')}${i.status === 'previsto' ? ' · <em>previsto</em>' : ''}${i.dataCompra ? ` · compra ${esc(dm(i.dataCompra))}` : ''}${i.motivo === 'sem-linha' ? ' · categoria sem linha' : ''}</small></span>
           <span class="dre-item-v ${i.v < 0 ? 'fx-neg' : 'fx-ent'}">${esc(r$(i.v))}</span></button></li>`).join('')}</ul></section>`;
     }).join('');
     const nota = chave === 'nc' ? '<p class="ge-nota">Lançamentos "A classificar" ganham categoria no Fluxo de caixa (Pendentes). Categoria sem linha ganha linha em "Linhas da DRE".</p>' : '';
@@ -336,7 +331,7 @@ export function criarDre(ctx) {
         if (t.margem) rows.push([t.margem + ' (%)', ...ms.map(m => { const x = D.margem(t.id, m); return x == null ? '' : (x * 100).toFixed(1).replace('.', ','); }), (() => { const x = D.margem(t.id); return x == null ? '' : (x * 100).toFixed(1).replace('.', ','); })()]);
       }
     }
-    baixar(`dre-${S.regime}-${ms[0]}-a-${ms[ms.length - 1]}.csv`, '﻿' + rows.map(r => r.map(cel).join(';')).join('\r\n'));
+    baixar(`dre-caixa-${ms[0]}-a-${ms[ms.length - 1]}.csv`, '﻿' + rows.map(r => r.map(cel).join(';')).join('\r\n'));
   }
 
   // ---------- eventos ----------
@@ -345,7 +340,6 @@ export function criarDre(ctx) {
     $('[data-dre-ano]', area)?.addEventListener('change', e => { S.ano = e.target.value; render(); });
     const deAte = () => { const de = $('[data-dre-de]', area)?.value || '', ate = $('[data-dre-ate]', area)?.value || ''; if (de && ate && de <= ate) { S.de = de; S.ate = ate; guardar('dre-de', de); guardar('dre-ate', ate); render(); } };
     $('[data-dre-de]', area)?.addEventListener('change', deAte); $('[data-dre-ate]', area)?.addEventListener('change', deAte);
-    $$('[data-dre-regime]', area).forEach(b => b.addEventListener('click', () => { S.regime = b.dataset.dreRegime; guardar('dre-regime', S.regime); render(); }));
     $('[data-dre-soreal]', area)?.addEventListener('click', () => { S.soReal = !S.soReal; guardar('dre-soreal', S.soReal ? '1' : ''); render(); });
     $$('[data-dre-csv]', area).forEach(b => b.addEventListener('click', exportar));
     $$('[data-dre-linhas]', area).forEach(b => b.addEventListener('click', abrirLinhas));

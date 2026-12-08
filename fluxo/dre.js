@@ -2,14 +2,15 @@
 // Função pura: lê os lançamentos do fluxo de caixa (os mesmos de sempre, nada digitado de novo) e monta a
 // Demonstração do Resultado mês a mês. Cada valor guarda a lista dos lançamentos que o formaram.
 // Regras (README do gestao-coletor, "DRE gerencial"):
-// - Regime de competência por padrão: o mês é o campo "Competência" do lançamento; compra no cartão conta no mês da
-//   compra (parcela k de N: mês da compra + k - 1); o resto, no mês da data. Regime de caixa: mês da data.
+// - Regime de caixa (só ele, pedido do Adriano em 08/12/2026): o mês é o da data do lançamento. Compra no cartão
+//   conta no mês da data dela no fluxo (o vencimento da fatura), como no Fluxo de caixa.
 // - Transferências (fatura do cartão paga, repasse Pagar.me/Mercado Pago, entre contas) ficam fora: o gasto já
 //   está na compra do cartão e a venda já está na entrada bruta. Nada conta duas vezes.
 // - Aporte, retirada de sócio, empréstimo (recebido e pago) e cota capital não são resultado: aparecem embaixo,
 //   em "Fora do resultado".
 // - Categoria sem linha (nova ou "A classificar") vai para "Não classificado", com aviso. Nunca some.
-// - Previsto entra (venda a receber e conta a pagar são do mês), menos a sobra de orçamento em mês que já passou.
+// - Todos os lançamentos entram, realizados e previstos ("Só realizado" tira os previstos). A última linha,
+//   "Sobra de caixa do mês", é o que entrou menos o que saiu no mês, igual ao resultado do mês no Fluxo.
 import { monthOf, addMonths, validDate } from './calculo.js';
 
 // Linhas da DRE. sec = bloco; total = linha calculada (soma dos blocos até ela); margem = % sobre a receita líquida
@@ -79,7 +80,7 @@ export const TOTAIS = [
   { id: 'LB', depois: 'cmv', nome: 'Lucro bruto', blocos: ['rb', 'de', 'cmv'], margem: 'Margem bruta' },
   { id: 'RO', depois: 'da', nome: 'Resultado operacional (EBITDA)', blocos: ['rb', 'de', 'cmv', 'dv', 'dp', 'da'], margem: 'Margem operacional' },
   { id: 'RLQ', depois: 'nc', nome: 'Resultado líquido', blocos: ['rb', 'de', 'cmv', 'dv', 'dp', 'da', 'rf', 'no', 'nc'], margem: 'Margem líquida' },
-  { id: 'CX', depois: 'fo', nome: 'Sobra depois de sócios e empréstimos', blocos: ['rb', 'de', 'cmv', 'dv', 'dp', 'da', 'rf', 'no', 'nc', 'fo'] },
+  { id: 'CX', depois: 'fo', nome: 'Sobra de caixa do mês', blocos: ['rb', 'de', 'cmv', 'dv', 'dp', 'da', 'rf', 'no', 'nc', 'fo'] },
 ];
 
 // Categoria do fluxo -> linha da DRE (o que vale até alguém mudar em Ajustes > DRE: linhas)
@@ -147,17 +148,8 @@ export function linhaDe(l, mapa, cats) {
   return { linha: 'nc', motivo: 'sem-linha' };
 }
 
-// Mês de competência: campo competencia; compra no cartão: mês da compra (+ parcela - 1); senão, mês da data
-export function competenciaDe(l) {
-  const d = l.raw || {};
-  if (typeof d.competencia === 'string' && /^\d{4}-\d{2}$/.test(d.competencia)) return d.competencia;
-  if (validDate(d.dataCompra)) {
-    const p = /parcela (\d+) de (\d+)/i.exec(l.descricao || d.descricao || '');
-    return addMonths(monthOf(d.dataCompra), p ? Math.max(0, Number(p[1]) - 1) : 0);
-  }
-  return monthOf(l.data);
-}
-export const mesDe = (l, regime) => (regime === 'caixa' ? monthOf(l.data) : competenciaDe(l));
+// Regime de caixa (Adriano, 08/12/2026: "não precisa ter por competência apenas por caixa"): o mês é o da data do lançamento
+export const mesDe = l => monthOf(l.data);
 
 // meses de de até ate (inclusive)
 export function mesesEntre(de, ate) {
@@ -166,41 +158,39 @@ export function mesesEntre(de, ate) {
   return out;
 }
 
-// Início da DRE: o mês em que o fluxo começou (saldo inicial das contas). Antes disso os dados não estão completos.
-export function inicioDre(contas) {
+// Início da DRE: o primeiro mês com lançamento (ou o saldo inicial das contas, o que vier antes)
+export function inicioDre(contas, lancs = []) {
   let ini = '';
   for (const c of contas || []) if (c.ativa !== false && validDate(c.dataSaldo) && c.dataSaldo > '1900-01-01') { const m = monthOf(c.dataSaldo); if (!ini || m < ini) ini = m; }
+  for (const l of lancs) if (l.tipo !== 'transferencia' && validDate(l.data)) { const m = monthOf(l.data); if (!ini || m < ini) ini = m; }
   return ini;
 }
 
 // lancs: lançamentos normalizados (normLanc); cats: Map id -> {nome, ...}; contas: normConta[]
-// op: { mapa, regime: 'competencia'|'caixa', soReal, hoje: 'AAAA-MM-DD', de, ate: 'AAAA-MM' }
+// op: { mapa, soReal, hoje: 'AAAA-MM-DD', de, ate: 'AAAA-MM' }. Todos os lançamentos do fluxo entram (Adriano, 08/12/2026: "pode por todos os lançamentos"), realizados e previstos;
+// só a transferência entre contas (e o pagamento de fatura, que é transferência) fica fora, porque o dinheiro só muda de conta.
 export function montarDre(lancs, cats, contas, op = {}) {
-  const regime = op.regime === 'caixa' ? 'caixa' : 'competencia';
   const mapa = op.mapa || mapaEfetivo();
   const hoje = op.hoje || '';
   const mesHoje = hoje ? monthOf(hoje) : '';
-  const inicio = inicioDre(contas);
+  const inicio = inicioDre(contas, lancs);
   const de = op.de && (!inicio || op.de >= inicio) ? op.de : (inicio || op.de);
   const ate = op.ate || mesHoje || de;
   const meses = mesesEntre(de, ate);
   const noPeriodo = new Set(meses);
   const linhas = new Map(LINHAS.map(l => [l.id, { ...l, mes: new Map(), total: 0, itens: [] }]));
-  const avisos = { semLinha: new Map(), aClassificar: 0, antesDoInicio: 0, sobraOrcamento: 0, previstoAtrasado: 0 };
+  const avisos = { semLinha: new Map(), aClassificar: 0, previstoAtrasado: 0 };
   let n = 0;
   for (const l of lancs) {
     if (l.tipo === 'transferencia') continue;
     if (op.soReal && l.status !== 'realizado') continue;
-    const ym = mesDe(l, regime);
-    // sobra de orçamento (previsto que só existe porque o orçamento não foi todo gasto) em mês que já passou: não aconteceu
-    if (l.status === 'previsto' && l.raw?.orcamento != null && mesHoje && monthOf(l.data) < mesHoje && ym < mesHoje) { if (noPeriodo.has(ym)) avisos.sobraOrcamento++; continue; }
-    if (inicio && ym < inicio) { if (ym >= addMonths(inicio, -1) || noPeriodo.has(ym)) avisos.antesDoInicio++; continue; }
+    const ym = mesDe(l);
     if (!noPeriodo.has(ym)) continue;
     const { linha, motivo } = linhaDe(l, mapa, cats);
     const v = l.tipo === 'entrada' ? l.c : -l.c;
     const L = linhas.get(linha);
     L.mes.set(ym, (L.mes.get(ym) || 0) + v); L.total += v;
-    const item = { id: l.id, ym, v, data: l.data, descricao: l.descricao, conta: l.conta, categoria: l.categoria, status: l.status, contraparte: l.contraparte, dataCompra: l.raw?.dataCompra || '', competencia: l.raw?.competencia || '', motivo };
+    const item = { id: l.id, ym, v, data: l.data, descricao: l.descricao, conta: l.conta, categoria: l.categoria, status: l.status, contraparte: l.contraparte, dataCompra: l.raw?.dataCompra || '', motivo };
     L.itens.push(item); n++;
     if (motivo === 'sem-linha') avisos.semLinha.set(l.categoria, (avisos.semLinha.get(l.categoria) || 0) + 1);
     if (motivo === 'a-classificar' || motivo === 'sem-categoria') avisos.aClassificar++;
@@ -216,7 +206,7 @@ export function montarDre(lancs, cats, contas, op = {}) {
   const rl = totais.get('RL');
   const margem = (id, ym) => { const base = ym ? rl.mes.get(ym) : rl.total, v = ym ? totais.get(id).mes.get(ym) : totais.get(id).total; return base > 0 ? v / base : null; };
   const estadoMes = ym => (!mesHoje ? 'fechado' : ym < mesHoje ? 'fechado' : ym === mesHoje ? 'atual' : 'futuro');
-  return { regime, de, ate, inicio, meses, linhas, blocos, totais, margem, estadoMes, avisos, n, mapa };
+  return { de, ate, inicio, meses, linhas, blocos, totais, margem, estadoMes, avisos, n, mapa };
 }
 
 // lista de lançamentos de uma linha, bloco ou total, num mês (ym) ou no período todo (ym vazio)
