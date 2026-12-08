@@ -44,6 +44,9 @@ const RotinaBC = (() => {
   const mesAntes = (data, n) => { const [y, mo] = data.split("-").map(Number); const d = new Date(y, mo - 1 - n, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
 
   // ctx: { docs: Map (é alterado com o resultado), contas: Map, R, planos, legado, hoje, agora, nome, esc }
+  // texto da linha com as chaves em ordem fixa: o coletor relê a mesma janela e a mesma linha tem de dar o mesmo texto,
+  // senão a nota volta a cada leitura em Pendentes (o fluxo.js descarta só nota repetida igual)
+  const fixo = (o) => JSON.stringify(o && typeof o === "object" && !Array.isArray(o) ? Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]])) : o);
   function processar(arq, ctx) {
     const { docs, contas, R, hoje, agora, nome } = ctx, legado = ctx.legado || null, esc = ctx.esc || {}, precos = (ctx.planos && ctx.planos.precos) || {};
     const originais = new Map(docs), escrever = [], perguntas = [], analisar = [];
@@ -108,7 +111,7 @@ const RotinaBC = (() => {
     } else if (fmt === "mp-conta") {
       const jaMp = new Set(); for (const [k, id] of CH.conhecidas(docs, legado)) if (k.startsWith("mpl|")) jaMp.add(id);
       prop = CH.proporConta(novo, { docs, ligados: jaMp, classificar: (tipo, memo) => IMP.classificar(R, arq.conta, tipo, memo) });
-      prop.itens.forEach((it, i) => { const e = esc[i]; if (e) it.acao = e; else if (it.acao === "revisar") { perguntas.push({ indice: i, data: it.mov.data, resumo: JSON.stringify(it.mov), nota: it.nota, opcoes: "novo, ignorar" }); it.acao = "ignorar"; } });
+      prop.itens.forEach((it, i) => { const e = esc[i]; if (e) it.acao = e; else if (it.acao === "revisar") { perguntas.push({ indice: i, data: it.mov.data, resumo: fixo(it.mov), nota: it.nota, opcoes: "novo, ignorar" }); it.acao = "ignorar"; } });
       w = CH.montarConta(prop, { docs, agora, hoje }, nome); aplica(w);
       imp.saldoArquivo = arq.saldo; imp.saldoPainel = saldoPainel(arq.conta);
     } else if (fmt === "pagarme-recebiveis") {
@@ -120,7 +123,7 @@ const RotinaBC = (() => {
       else {
         prop.itens.forEach((it, i) => {
           const e = esc[i] || (it.acao === "revisar" ? "perguntar" : it.acao);
-          if (e === "perguntar") { it.acao = "ignorar"; perguntas.push({ indice: i, data: it.mov.data || it.mov.liberacaoEstimada, resumo: JSON.stringify(it.mov).slice(0, 400), nota: it.nota, candidatos: (it.cands || []).map((id) => ({ id, desc: docs.get(id).descricao, valor: docs.get(id).valor, data: docs.get(id).data })), opcoes: "c:<id>[,<id>] (baixa nos previstos), novo, ignorar" }); return; }
+          if (e === "perguntar") { it.acao = "ignorar"; perguntas.push({ indice: i, data: it.mov.data || it.mov.liberacaoEstimada, resumo: fixo(it.mov).slice(0, 400), nota: it.nota, candidatos: (it.cands || []).map((id) => ({ id, desc: docs.get(id).descricao, valor: docs.get(id).valor, data: docs.get(id).data })), opcoes: "c:<id>[,<id>] (baixa nos previstos), novo, ignorar" }); return; }
           if (e.startsWith("c:")) { it.acao = "conciliar"; it.alvos = e.slice(2).split(","); } else it.acao = e;
         });
         w = REL.montar(prop, { docs, R, agora, hoje }, nome, fmt); aplica(w); imp.avisos = prop.avisos;
@@ -130,7 +133,7 @@ const RotinaBC = (() => {
       // liga cada linha nova ao lançamento que a cobre (criado agora, baixado agora ou feito à mão antes)
       const car = CH.carimbar(novo, docs, legado); for (const [id, ks] of car.add) poeChave(id, ks);
       const con = CH.conhecidas(docs, legado);
-      for (const x of CH.chavesDe(novo)) if (x.classe === "mov" && !con.has(x.k)) analisar.push((NOMES[fmt] || fmt) + ": linha nova sem lançamento | " + x.k + " | " + JSON.stringify(x.row).slice(0, 200));
+      for (const x of CH.chavesDe(novo)) if (x.classe === "mov" && !con.has(x.k)) analisar.push((NOMES[fmt] || fmt) + ": linha nova sem lançamento | " + x.k + " | " + fixo(x.row).slice(0, 200));
       for (const x of w) if (!x.antes && /^a-classificar/.test(x.depois.categoria || "")) analisar.push("A classificar | " + [x.id, x.depois.data, brl(cent(x.depois.valor)), x.depois.descricao].join(" | "));
       for (const q of perguntas) analisar.push((NOMES[fmt] || fmt) + ": " + (q.nota || "conferir") + " | " + (q.memo || q.resumo || "") + (q.valor ? " | " + q.valor : "") + (q.candidatos && q.candidatos.length ? " | candidatos: " + q.candidatos.map((c) => c.id).join(", ") : ""));
       if (imp.saldoArquivo != null && imp.saldoPainel != null && imp.saldoArquivo !== imp.saldoPainel) analisar.push((NOMES[fmt] || fmt) + ": saldo do painel " + brl(imp.saldoPainel) + " diferente do arquivo " + brl(imp.saldoArquivo) + ".");
