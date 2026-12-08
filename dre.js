@@ -1,7 +1,7 @@
 // Tela DRE gerencial: resultado mês a mês (receita, deduções, custos, despesas, lucro e margens), lido dos
 // lançamentos do fluxo de caixa. Cada número abre os lançamentos que o formaram; cada lançamento abre o
 // formulário do fluxo. O cálculo está em fluxo/dre.js; aqui é só a tela e o editor das linhas (Ajustes).
-import { montarEstado, monthOf, addMonths, MES_CURTO, MES_LONGO, mesNome, dm } from './fluxo/calculo.js';
+import { montarEstado, calcular as calcFluxo, monthOf, addMonths, MES_CURTO, MES_LONGO, mesNome, dm } from './fluxo/calculo.js';
 import { montarDre, itensDe, mapaEfetivo, linhasDasCategorias, BLOCOS, LINHAS, LINHA, TOTAIS, MAPA_PADRAO } from './fluxo/dre.js';
 import { esc, abrirLado, fecharLado, estado, baixar } from './gestao-ui.js';
 import { ligarDicas, realCompacto } from './graficos.js';
@@ -46,6 +46,14 @@ export function criarDre(ctx) {
     else { const ano = S.ano || mh.slice(0, 4); de = `${ano}-01`; ate = `${ano}-12`; }
     const R = montarDre(E.lancs, cats, E.contas, { mapa, soReal: S.soReal, hoje: hoje(), de, ate });
     R.cats = E.cats; R.mapaSalvo = x.config?.get('dre')?.mapa || {};
+    // saldo das contas no fim de cada mês: o mesmo cálculo do Fluxo de caixa (Visão geral, "Saldo no fim")
+    try {
+      const [y, mo] = ate.split('-').map(Number), fimAte = `${ate}-${String(new Date(y, mo, 0).getDate()).padStart(2, '0')}`;
+      const geral = { ...(x.config?.get('geral') || {}), horizonteFim: S.soReal || fimAte < hoje() ? hoje() : fimAte };
+      const E2 = montarEstado({ contas: x.contas, categorias: x.categorias, docs: x.lancamentos, config: { geral } });
+      if (S.soReal) E2.lancs = E2.lancs.filter(l => l.status === 'realizado');
+      R.saldoFim = new Map(calcFluxo(E2, hoje()).mensal.map(q => [q.ym, q.c]));
+    } catch { R.saldoFim = new Map(); }
     if (!R.meses.includes(S.mes)) {
       const fechados = R.meses.filter(m => m < mh);
       S.mes = fechados.length ? fechados[fechados.length - 1] : R.meses[R.meses.length - 1] || '';
@@ -224,6 +232,7 @@ export function criarDre(ctx) {
         if (t.margem) linhas.push(`<tr class="dre-margem"><th class="dre-fixa" scope="row">${esc(t.margem)}</th>${ms.map(m => `<td class="num ${m === S.mes ? 'dre-sel' : ''}">${pct(D.margem(t.id, m))}</td>`).join('')}<td class="num dre-tot">${pct(D.margem(t.id))}</td><td></td></tr>`);
       }
     }
+    if (D.saldoFim?.size) linhas.push(`<tr class="dre-total dre-fora dre-saldo"><th class="dre-fixa" scope="row">Saldo das contas no fim do mês</th>${ms.map(m => { const v = D.saldoFim.get(m); return `<td class="num ${m === S.mes ? 'dre-sel' : ''} ${v < 0 ? 'fx-neg' : ''}">${v == null ? '<span class="ge-fraco">–</span>' : esc(r0(v))}</td>`; }).join('')}<td class="num dre-tot"></td><td></td></tr>`);
     return `<div class="ge-tabela-caixa dre-caixa"><table class="ge-tabela dre-tabela">${cab}<tbody>${linhas.join('')}</tbody></table></div>`;
   }
 
@@ -249,7 +258,7 @@ export function criarDre(ctx) {
       </div>
       ${cartao('Mês a mês', `<div class="g-area" data-dre-g="mensal"></div><ul class="g-legenda"><li><i class="g-chave dre-k-rl"></i>Receita líquida</li><li><i class="g-chave dre-k-res"></i>Resultado líquido</li><li><i class="g-chave dre-k-neg"></i>Prejuízo</li></ul>`, { sub: 'Toque num mês para destacá-lo.' })}
       ${cartao('DRE completa', tabela(), { sub: `${esc(mesTab(D.meses[0]))} a ${esc(mesTab(D.meses[D.meses.length - 1]))} · toque em qualquer valor para ver os lançamentos`, acao: '<button type="button" class="ge-link" data-dre-csv>Baixar CSV</button>' })}
-      <p class="ge-rodape">Regime de caixa: cada lançamento conta no mês da data dele no fluxo (compra no cartão, no mês da fatura). Entram todos os lançamentos do fluxo${S.soReal ? ' já pagos e recebidos' : ', realizados e previstos (a receber e a pagar)'}. Só as transferências entre contas ficam fora, porque o dinheiro só muda de conta (o pagamento da fatura é uma delas; o gasto já está nas compras do cartão). Aporte, retirada de sócio, empréstimo e cota capital aparecem embaixo do resultado, e a última linha, Sobra de caixa do mês, é tudo o que entrou menos tudo o que saiu, como no Fluxo. Margens sobre a receita líquida.</p>`}
+      <p class="ge-rodape">Regime de caixa: cada lançamento conta no mês da data dele no fluxo (compra no cartão, no mês da fatura). Entram todos os lançamentos do fluxo${S.soReal ? ' já pagos e recebidos' : ', realizados e previstos (a receber e a pagar)'}. Só as transferências entre contas ficam fora, porque o dinheiro só muda de conta (o pagamento da fatura é uma delas; o gasto já está nas compras do cartão). Aporte, retirada de sócio, empréstimo e cota capital aparecem embaixo do resultado. A Sobra de caixa do mês é tudo o que entrou menos tudo o que saiu, a mesma Sobra do mês do Fluxo, e o Saldo das contas no fim do mês é o mesmo Saldo no fim do Fluxo. Previsto que venceu e não foi pago conta no mês de hoje, como no Fluxo. O Resultado do mês do Fluxo é este Resultado líquido só com o realizado. Margens sobre a receita líquida.</p>`}
     </div>`;
     ligar();
     obs?.disconnect();

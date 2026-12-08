@@ -10,7 +10,8 @@
 //   em "Fora do resultado".
 // - Categoria sem linha (nova ou "A classificar") vai para "Não classificado", com aviso. Nunca some.
 // - Todos os lançamentos entram, realizados e previstos ("Só realizado" tira os previstos). A última linha,
-//   "Sobra de caixa do mês", é o que entrou menos o que saiu no mês, igual ao resultado do mês no Fluxo.
+//   "Sobra de caixa do mês", é o que entrou menos o que saiu no mês, igual à "Sobra do mês" do Fluxo. Previsto vencido
+//   conta no mês de hoje, como no Fluxo. O Resultado do mês do Fluxo é o Resultado líquido daqui, só realizado.
 import { monthOf, addMonths, validDate } from './calculo.js';
 
 // Linhas da DRE. sec = bloco; total = linha calculada (soma dos blocos até ela); margem = % sobre a receita líquida
@@ -148,8 +149,10 @@ export function linhaDe(l, mapa, cats) {
   return { linha: 'nc', motivo: 'sem-linha' };
 }
 
-// Regime de caixa (Adriano, 08/12/2026: "não precisa ter por competência apenas por caixa"): o mês é o da data do lançamento
-export const mesDe = l => monthOf(l.data);
+// Regime de caixa (Adriano, 08/12/2026: "não precisa ter por competência apenas por caixa"): o mês é o da data do lançamento.
+// Previsto que já venceu e não foi pago conta no mês de hoje, a mesma regra do Fluxo de caixa ("pendência vencida conta a
+// partir de hoje", fluxo/calculo.js), para a Sobra de caixa do mês ser sempre a Sobra do mês do Fluxo.
+export const mesDe = (l, hoje = '') => monthOf(l.status === 'previsto' && hoje && l.data < hoje ? hoje : l.data);
 
 // meses de de até ate (inclusive)
 export function mesesEntre(de, ate) {
@@ -184,7 +187,7 @@ export function montarDre(lancs, cats, contas, op = {}) {
   for (const l of lancs) {
     if (l.tipo === 'transferencia') continue;
     if (op.soReal && l.status !== 'realizado') continue;
-    const ym = mesDe(l);
+    const ym = mesDe(l, hoje);
     if (!noPeriodo.has(ym)) continue;
     const { linha, motivo } = linhaDe(l, mapa, cats);
     const v = l.tipo === 'entrada' ? l.c : -l.c;

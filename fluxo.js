@@ -15,6 +15,7 @@ import {
 import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturasBetalabs, planoAssinaturasMes } from './fluxo/integra.js';
 import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, ranking, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
+import { montarDre, mapaEfetivo } from './fluxo/dre.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -381,7 +382,7 @@ export function criarFluxo(ctx) {
   }
   function htmlHoje() {
     const { M } = modelo(), h = hoje(), ym = monthOf(h), so = S.soReal;
-    const a = M.meses.get(ym) || { ent: 0, sai: 0, entP: 0, saiP: 0 }, R = resultadoMes(M, ym);
+    const a = M.meses.get(ym) || { ent: 0, sai: 0, entP: 0, saiP: 0 }, R = dreMes(modelo().E, ym);
     const lim7 = addDays(h, 7);
     const prox = so ? [] : M.pagar.concat(M.receber).filter(l => l.ref <= lim7).sort((x, y) => (x.ref < y.ref ? -1 : 1));
     const atrasados = so ? [] : M.pagar.concat(M.receber).filter(l => l.atraso > 0);
@@ -397,7 +398,7 @@ export function criarFluxo(ctx) {
         <div class="ge-hero"><span>Saldo hoje · todas as contas</span><strong>${esc(money(M.saldoHoje))}</strong><small class="ge-delta">${!so && M.projHoje !== M.saldoHoje ? `${esc(money(M.projHoje))} com o previsto para hoje` : `realizado até ${esc(dm(h))}`}</small></div>
         ${tileIr(`Entrou em ${MES_CURTO[Number(ym.slice(5, 7)) - 1]}`, esc(money(a.ent)), !so && a.entP ? `<small class="ge-delta neutro">+ ${esc(money(a.entP))} previsto</small>` : '', `data-fx-ir-lanc="${ym}|entrada"`, 'Ver as entradas do mês')}
         ${tileIr(`Saiu em ${MES_CURTO[Number(ym.slice(5, 7)) - 1]}`, esc(money(a.sai)), !so && a.saiP ? `<small class="ge-delta neutro">+ ${esc(money(a.saiP))} previsto</small>` : '', `data-fx-ir-lanc="${ym}|saida"`, 'Ver as saídas do mês')}
-        ${tileIr('Resultado do mês', `<span class="${R.resultado < 0 ? 'fx-neg' : ''}">${esc(money(R.resultado))}</span>`, '<small class="ge-delta neutro">receitas − custos − despesas</small>', `data-fx-ir-mes="${ym}"`, 'Ver o mês por categoria')}
+        ${tileIr('Resultado do mês', `<span class="${R.resultado < 0 ? 'fx-neg' : ''}">${esc(money(R.resultado))}</span>`, '<small class="ge-delta neutro">resultado líquido da DRE, realizado</small>', `data-fx-ir-mes="${ym}"`, 'Ver o mês por categoria')}
         ${so ? '' : tileIr('Saldo em 30 dias', esc(money(M.em30)), M.menor ? `<small class="ge-delta neutro">menor: ${esc(money(M.menor.c))} em ${dm(M.menor.data)}</small>` : '', 'data-fx-aba="agenda"', 'Ver o que vai entrar e sair')}
       </div>
       ${blocoContas(M)}${conf}
@@ -466,9 +467,18 @@ export function criarFluxo(ctx) {
         { sub: `Entradas ${esc(money(ent))} · saídas ${esc(money(sai))} (transferências não contam).` })}`;
   }
 
+  // Resultado do mês = Resultado líquido da DRE, só realizado (um número só no sistema; Adriano, 08/12/2026: "porque o saldo
+  // final ou o lucro não é igual da dre e do fluxo de caixa"). Linhas e mapa das categorias: os da DRE (Ajustes > Linhas da DRE).
+  function dreMes(E, ym) {
+    const D = montarDre(E.lancs.filter(l => l.status === 'realizado'), new Map(E.cats.map(c => [c.id, c])), E.contas, { mapa: mapaEfetivo(cfg('dre').mapa), soReal: true, hoje: hoje(), de: ym, ate: ym });
+    const v = id => (D.meses.includes(ym) ? D.blocos.get(id).mes.get(ym) || 0 : 0);
+    const rb = v('rb'), custos = v('de') + v('cmv'), despesas = v('dv') + v('dp') + v('da'), outros = v('rf') + v('no') + v('nc');
+    return { rb, custos, despesas, outros, resultado: rb + custos + despesas + outros, fora: v('fo') };
+  }
+
   // ---------- Mês ----------
   function htmlMes() {
-    const { M } = modelo(), ym = S.mes || monthOf(hoje()), R = resultadoMes(M, ym);
+    const { M, E } = modelo(), ym = S.mes || monthOf(hoje()), R = resultadoMes(M, ym), Dm = dreMes(E, ym);
     const so = S.soReal;
     const linhaCat = k => `<tr><td>${esc(k.nome)}</td><td class="num">${esc(money(k.real))}</td>${so ? '' : `<td class="num">${k.prev ? esc(money(k.prev)) : '<span class="ge-fraco">–</span>'}</td>`}</tr>`;
     const grupos = R.grupos.map(g => `<details class="fx-grupo"><summary><span>${esc(g.nome)}</span><b class="${g.tipo === 'entrada' ? 'fx-ent' : 'fx-sai'}">${esc(money(g.real + (so ? 0 : g.prev)))}</b></summary>
@@ -477,13 +487,14 @@ export function criarFluxo(ctx) {
     return `
       <div class="ge-filtros"><div class="vd-meses"><button type="button" class="icon-btn" data-fx-mes="${addMonths(ym, -1)}" aria-label="Mês anterior">‹</button><strong>${esc(mesNome(ym))}</strong><button type="button" class="icon-btn" data-fx-mes="${addMonths(ym, 1)}" aria-label="Próximo mês">›</button></div></div>
       <div class="ge-grade ge-topo">
-        <div class="ge-hero"><span>Resultado do mês · realizado</span><strong>${esc(money(R.resultado))}</strong><small class="ge-delta">receitas menos custos e despesas, sem transferências e sem o não operacional</small></div>
-        ${tile('Receitas', esc(money(R.receita)))}
-        ${tile('Custos', esc(money(R.custo)))}
-        ${tile('Despesas', esc(money(R.despesa)))}
+        <div class="ge-hero"><span>Resultado do mês · realizado</span><strong class="${Dm.resultado < 0 ? 'fx-neg' : ''}">${esc(money(Dm.resultado))}</strong><small class="ge-delta">o mesmo resultado líquido da DRE, só com o que já entrou e saiu</small></div>
+        ${tile('Receita bruta', esc(money(Dm.rb)))}
+        ${tile('Impostos, taxas e custos', esc(money(-Dm.custos)))}
+        ${tile('Despesas', esc(money(-Dm.despesas)))}
+        ${Dm.outros ? tile('Financeiro e outros', esc(money(Dm.outros))) : ''}
       </div>
       ${cartao('Por grupo', grupos || '<p class="ge-vazio">Sem lançamentos neste mês.</p>', { sub: so ? 'Toque num grupo para ver as categorias. Só o que já entrou e saiu.' : `Toque num grupo para ver as categorias. Ainda previsto no mês: entradas ${esc(money(R.entP))}, saídas ${esc(money(R.saiP))}.` })}
-      <p class="ge-rodape">${mensal ? `Saldo no fim do mês: ${esc(money(mensal.c))}${mensal.fut || mensal.atual ? ' (com o previsto)' : ''}; menor saldo no mês: ${esc(money(mensal.min))} em ${dm(mensal.minData)}. ` : ''}Não operacional (fora do resultado): entradas ${esc(money(R.entNao))}, saídas ${esc(money(R.saiNao))}.</p>`;
+      <p class="ge-rodape">${mensal ? `Saldo no fim do mês: ${esc(money(mensal.c))}${mensal.fut || mensal.atual ? ' (com o previsto)' : ''}; menor saldo no mês: ${esc(money(mensal.min))} em ${dm(mensal.minData)}. ` : ''}Fora do resultado (aporte, retirada de sócio, empréstimo e cota capital): ${esc(money(Dm.fora))}. Detalhe linha a linha na DRE.</p>`;
   }
 
   // ---------- Importar ----------
