@@ -9,6 +9,7 @@
 import * as M from './vendas-modelo.js';
 import * as U from './gestao-ui.js';
 import * as A from './assinaturas-modelo.js';
+import { ciclosDoMes } from './fluxo/integra.js';
 import { colunas, legenda, segmentada, cliqueColunas, real, realInteiro, realCompacto } from './graficos.js';
 
 const { esc } = U;
@@ -36,7 +37,8 @@ const iguais = (x = [], y = []) => x.length === y.length && x.every((v, i) => v 
 
 export function criarAssinaturas(ctx) {
   // ctx: { pode: () => boolean, dados: () => { assinaturas, vendas, porId } | null, estadoDados: () => { carregando, erro },
-  //        abrirCliente: (id, op) => void, abrirVenda: id => void, hoje?: () => 'AAAA-MM-DD' }
+  //        abrirCliente: (id, op) => void, abrirVenda: id => void, hoje?: () => 'AAAA-MM-DD',
+  //        fluxoDocs?: () => Map | null (lançamentos do fluxo, para saber se o Pix da assinatura já entrou) }
   const hoje = () => (ctx.hoje ? ctx.hoje() : M.hojeISO());
   const area = document.querySelector('#areaAssinaturas');
   const S = { F: null, ord: { col: 'inicio', dir: 'desc' }, lim: 100, sel: '', periodo: 'mes' };
@@ -122,6 +124,46 @@ export function criarAssinaturas(ctx) {
     ];
   }
 
+  // ---------- cobrança do mês em aberto (v81) ----------
+  // Pedido do dono (08/12/2026): "AQUI VOCE PODERIA POR AS ASSINATURA DO MES COM FATURAMENTO EM ABERTO". A regra é a do fluxo
+  // (fluxo/integra.js, ciclosDoMes): assinatura ativa cujo ciclo do mês não foi pago. No mês corrente entram também as que
+  // ainda vão ser cobradas; nos meses passados, só o que ficou sem pagar. Substitui o antigo número "Em atraso" (status da
+  // Betalabs), que ficava em 0 com cartão negado: a assinatura segue ativa na Betalabs enquanto a Pagar.me tenta de novo.
+  // O status "Em atraso" da Betalabs continua na Situação de todas as assinaturas e no filtro da lista.
+  const abertoTitulo = ms => (ms.length > 1 ? `Sem pagar nos últimos ${ms.length} meses` : ms[0] === mesDe(hoje()) ? `Em aberto em ${M.nomeMes(ms[0])}` : `Sem pagar em ${M.nomeMes(ms[0])}`);
+  function emAberto(ms) {
+    const B = base(), h = hoje(), subs = B.lista, pedidos = subs.flatMap(a => a.pedidos || []);
+    const docs = ctx.fluxoDocs ? ctx.fluxoDocs() : null;
+    const linhas = ms.flatMap(m => ciclosDoMes({ subs, pedidos, ym: m, hoje: h, docs }).linhas);
+    return { linhas, total: Math.round(linhas.reduce((t, x) => t + Math.round((x.valor || 0) * 100), 0)) / 100, comFluxo: Boolean(docs) };
+  }
+  const FORMA_NOME = { cartao: 'Cartão', pix: 'Pix', boleto: 'Boleto', deposito: 'Depósito', dinheiro: 'Dinheiro', outro: 'Outra' };
+  const dm = d => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
+  function situacaoAberto(x, h) {
+    if (x.estado === 'negada') return ['Cartão negado', 'a Pagar.me tenta de novo'];
+    if (x.estado === 'vencida') return ['Cobrança vencida', `venceu ${dm(x.data)}, sem pedido na Betalabs`];
+    if (x.estado === 'a-cobrar') return ['Ainda vai ser cobrada', `dia ${dm(x.data)}`];
+    const t = x.forma === 'pix' ? 'Pix aguardando' : x.forma === 'boleto' ? 'Boleto aguardando' : 'Aguardando pagamento';
+    return [t, `${x.data < h ? 'venceu' : 'vence'} ${dm(x.data)}`];
+  }
+  function abrirAberto() {
+    const B = base(); if (!B) return;
+    const h = hoje(), per = PERIODOS.find(p => p.id === S.periodo) || PERIODOS[0], ms = per.meses(B.meses), ab = emAberto(ms);
+    const varios = ms.length > 1, atr = ab.linhas.filter(x => x.atrasada), vem = ab.linhas.filter(x => x.estado === 'a-cobrar');
+    const soma = ls => real(ls.reduce((t, x) => t + (x.valor || 0), 0));
+    const linhas = ab.linhas.map(x => { const [t, sub] = situacaoAberto(x, h); return `<tr data-sub="${esc(x.sid)}" tabindex="0"><td>${esc(x.cliente)}<small class="ge-sub">${esc(x.plano)}${varios ? ` · ${esc(M.nomeMes(x.mes, true))}` : ''}</small></td><td>${esc(FORMA_NOME[x.forma] || 'Outra')}</td><td>${x.atrasada ? `<span class="ge-st ge-st-overdue">${esc(t)}</span>` : esc(t)}<small class="ge-sub">${esc(sub)}</small></td><td class="num">${esc(real(x.valor))}</td></tr>`; });
+    const corpo = `
+      <div class="ge-mini ge-mini-3"><div><strong>${esc(real(ab.total))}</strong><span>em aberto, ${ab.linhas.length} ${ab.linhas.length === 1 ? 'assinatura' : 'assinaturas'}</span></div><div><strong>${esc(soma(atr))}</strong><span>${atr.length} ${atr.length === 1 ? 'atrasada' : 'atrasadas'}</span></div><div><strong>${esc(soma(vem))}</strong><span>${vem.length} ainda ${vem.length === 1 ? 'vai ser cobrada' : 'vão ser cobradas'}</span></div></div>
+      ${linhas.length ? `<div class="ge-tabela-caixa"><table class="ge-tabela ge-tabela-clique"><thead><tr><th>Cliente</th><th>Forma</th><th>Situação</th><th class="num">Valor</th></tr></thead><tbody>${linhas.join('')}</tbody></table></div>` : `<p class="ge-vazio">${ms.includes(mesDe(h)) ? 'Todas as assinaturas ativas já pagaram o ciclo do mês.' : 'Nenhuma assinatura ativa ficou sem pagar o ciclo.'}</p>`}
+      <p class="ge-nota">Assinaturas ativas cujo ciclo ${varios ? 'de cada mês' : 'do mês'} ainda não foi pago, pela mesma regra do fluxo de caixa: cada assinatura conta uma vez; cobrança refeita no cartão não é venda nova; quem trocou de Pix para cartão no mês já conta como pago; Pix que já entrou no Sicredi (extrato ou repasse da Safe2Pay ligado à assinatura no fluxo) conta como pago, mesmo que a Betalabs não tenha marcado. Pausadas não são cobradas; canceladas e adesões recusadas ficam fora.${ab.comFluxo ? '' : ' O fluxo de caixa não foi lido agora: o Pix pago fora da Betalabs pode aparecer como aguardando.'} Toque numa assinatura para ver tudo dela. Só leitura: nada é alterado na Betalabs.</p>`;
+    const el = U.abrirLado(abertoTitulo(ms), corpo, { subtitulo: 'Valor de cada ciclo como está na Betalabs', largo: true });
+    el.querySelectorAll('tr[data-sub]').forEach(tr => {
+      const ir = () => abrir(tr.dataset.sub, { voltar: abrirAberto });
+      tr.addEventListener('click', ir);
+      tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ir(); } });
+    });
+  }
+
   function html() {
     const B = base();
     const { lista, meses, pm, r } = B;
@@ -143,6 +185,8 @@ export function criarAssinaturas(ctx) {
     const totalProx = prox.reduce((s, p) => s + (p.valor || 0), 0);
     const partes = A.ORDEM_STATUS.filter(s => r.porStatus[s]).map(s => ({ id: `st-${s}`, nome: A.nomeStatus(s), valor: r.porStatus[s] }));
     const qtdTxt = n => `${n.toLocaleString('pt-BR')} ${n === 1 ? 'assinatura' : 'assinaturas'}`;
+    const ab = emAberto(mesesPer), abAtr = ab.linhas.filter(x => x.atrasada).length, abVem = ab.linhas.filter(x => x.estado === 'a-cobrar').length;
+    const abNota = ab.linhas.length ? `${qtdTxt(ab.linhas.length)}${abAtr ? ` · ${abAtr} ${abAtr === 1 ? 'atrasada' : 'atrasadas'}` : ''}${abVem ? ` · ${abVem} ainda ${abVem === 1 ? 'vai ser cobrada' : 'vão ser cobradas'}` : ''}` : (mesesPer.includes(mesDe(h)) ? 'todas as ativas pagaram o mês' : 'nenhum ciclo ficou sem pagar');
     const linhaSub = (a, extra) => `<tr data-sub="${esc(a.id)}" tabindex="0"><td>${esc(a.cliente?.nome || 'Sem cliente')}<small class="ge-sub">${esc(a.nomePlano)}</small></td>${extra}</tr>`;
     return `
       <div class="ge-filtros" role="toolbar" aria-label="Período dos números">
@@ -157,7 +201,7 @@ export function criarAssinaturas(ctx) {
         ${tile(`Novas ${perTxt}`, novasPer.toLocaleString('pt-BR'), nota(`saldo de ${saldo > 0 ? '+' : ''}${saldo.toLocaleString('pt-BR')} (novas menos canceladas)`), { campo: 'safra', valores: mesesPer })}
         ${tile(`Canceladas ${perTxt}`, cancPer.toLocaleString('pt-BR'), nota(esc(churnTxt)), { campo: 'terminou', valores: mesesPer })}
         ${tile('Pausadas', (r.porStatus.paused || 0).toLocaleString('pt-BR'), nota(`${pausaram} já ${pausaram === 1 ? 'pausou' : 'pausaram'} alguma vez`), { campo: 'status', valores: ['paused'] })}
-        ${tile('Em atraso', (r.porStatus.overdue || 0).toLocaleString('pt-BR'), nota(`${fal.length} ${fal.length === 1 ? 'falha' : 'falhas'} de cobrança em 90 dias`), { campo: 'situacao', valores: ['atraso'] })}
+        <button type="button" class="ge-tile ge-clicavel" data-em-aberto title="Ver a lista"><span>${esc(abertoTitulo(mesesPer))}</span><strong>${esc(real(ab.total))}</strong>${nota(esc(abNota))}</button>
         ${tile('Pediram cancelamento', r.pediram.toLocaleString('pt-BR'), nota('ainda vivas, com pedido aberto'), { campo: 'situacao', valores: ['pediu'] })}
       </div>
       ${cartao('Situação de todas as assinaturas', `${segmentada(partes, { formato: v => qtdTxt(v) })}
@@ -328,6 +372,7 @@ export function criarAssinaturas(ctx) {
       if (iguais(S.F[campo], [v])) { S.F[campo] = []; S.lim = 100; de(); return; }
       S.F[campo] = [v]; atalho('situacao', ['viva']);
     }));
+    area.querySelector('[data-em-aberto]')?.addEventListener('click', abrirAberto);
     area.querySelectorAll('[data-situacao]').forEach(b => b.addEventListener('click', () => atalho('situacao', b.dataset.situacao.split(','))));
     area.querySelectorAll('[data-atalho]').forEach(b => b.addEventListener('click', () => atalho(b.dataset.atalho, b.dataset.valores.split(','))));
     area.querySelectorAll('[data-filtro-safra]').forEach(b => b.addEventListener('click', () => atalho('safra', [b.dataset.filtroSafra])));

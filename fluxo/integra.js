@@ -254,6 +254,88 @@ const STATUS_PAGO_BL = /^(paga|pago|enviada|entregue|faturada|processando etique
 const pagoBL = p => !NEGADO.test(p.status || '') && !/aguardando/i.test(p.status || '') && (p.pago === true || !!p.pagoEm || STATUS_PAGO_BL.test(String(p.status || '').trim()));
 const reais = c => (c / 100).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const nomeBonito = t => String(t || '').trim().replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\S/g, s => s.toUpperCase());
+// Pedido do ciclo do mês de cada assinatura: o pedido que a Betalabs gera no dia da cobrança (o pago primeiro, se houver
+// mais de um; a cobrança refeita fica no mesmo pedido). Regra única: o fluxo (abaixo) e a aba Assinaturas usam esta.
+const sidDoPedido = p => (p?.assinatura?.id ? String(p.assinatura.id) : p?.sid ? String(p.sid) : '');
+export function pedidosDoCiclo(pedidos = [], ym) {
+  const ciclo = new Map();
+  for (const p of pedidos) {
+    const sid = sidDoPedido(p); if (!sid || String(p.data || '').slice(0, 7) !== ym) continue;
+    const a = ciclo.get(sid); if (!a || (pagoBL(p) && !pagoBL(a)) || (pagoBL(p) === pagoBL(a) && p.data > a.data)) ciclo.set(sid, p);
+  }
+  return ciclo;
+}
+// De qual assinatura é um Pix previsto do mês no fluxo: pelo nº no id (-b<assinatura>), pela chave int|ass-<assinatura>-<mês>
+// ou pelo nome do cliente (e o valor, se houver mais de um com o mesmo nome).
+function assinaturaDoLancamento(id, d, ciclo, sub) {
+  const m = /-b(\d+)$/.exec(id); if (m) return m[1];
+  const k = (d?.chaves || []).map(x => /^int\|ass-(.+)-\d{4}-\d{2}$/.exec(x)).find(Boolean); if (k) return k[1];
+  const cands = [...ciclo].filter(([sid, p]) => mesmoNome(d.contraparte, p?.cliente?.nome || sub.get(sid)?.cliente?.nome));
+  const v = cent(d.orcamento != null ? d.orcamento : d.valor), mesmoV = cands.filter(([, p]) => cent(p.total) === v);
+  return (mesmoV.length === 1 ? mesmoV[0] : cands.length === 1 ? cands[0] : [null])[0];
+}
+
+// ---------- Cobrança do mês de cada assinatura (aba Assinaturas, v81) ----------
+// Pedido do dono (08/12/2026): "AQUI VOCE PODERIA POR AS ASSINATURA DO MES COM FATURAMENTO EM ABERTO". Para cada assinatura
+// ativa (ativa, processando ou em atraso; pausada não é cobrada; cancelada ou que não chegou a ativar fica fora, como no fluxo),
+// olha o ciclo do mês pelas mesmas regras do fluxo (pedidosDoCiclo): pago, cartão negado (a Pagar.me tenta de novo), Pix ou
+// boleto aguardando, cobrança vencida sem pedido ou ainda a cobrar no mês. O Pix que a Betalabs não marcou pago mas que o
+// fluxo já mostra entrando (extrato do Sicredi ou repasse da Safe2Pay ligado ao previsto da assinatura) conta como pago.
+// Cada assinatura conta uma vez (cliente com duas assinaturas tem dois ciclos). Só leitura: não grava nada.
+export function ciclosDoMes({ subs = [], pedidos = [], ym, hoje, docs = null }) {
+  const fimMes = `${ym}-31`, iniMes = `${ym}-01`, corrente = ym === String(hoje || '').slice(0, 7);
+  const ciclo = pedidosDoCiclo(pedidos, ym), sub = new Map(subs.map(s => [String(s.id), s]));
+  const pagosDe = new Map(); for (const p of pedidos) { const sid = sidDoPedido(p); if (sid && p.data && pagoBL(p)) { if (!pagosDe.has(sid)) pagosDe.set(sid, []); pagosDe.get(sid).push(p.data); } }
+  // Pix já entrou pelo fluxo: previsto da assinatura no mês realizado ou com dinheiro ligado a ele
+  const pixPago = new Set();
+  if (docs) {
+    const ligado = new Map(); for (const [, d] of docs) if (d?.orcamentoDe && d.status === 'realizado') ligado.set(d.orcamentoDe, (ligado.get(d.orcamentoDe) || 0) + cent(d.valor));
+    for (const [id, d] of docs) {
+      if (!d || d.tipo !== 'entrada' || d.categoria !== 'assinaturas' || !['sicredi', 'carteira'].includes(d.conta) || String(d.data || '').slice(0, 7) !== ym) continue;
+      const entrou = (d.status === 'realizado' && cent(d.valor) > 0) || (ligado.get(id) || 0) > 0; if (!entrou) continue;
+      const sid = assinaturaDoLancamento(id, d, ciclo, sub); if (sid) pixPago.add(String(sid));
+    }
+  }
+  const linhas = [];
+  for (const s of subs) {
+    if (!s || !['active', 'processing', 'overdue'].includes(s.status)) continue;
+    const sid = String(s.id), p = ciclo.get(sid);
+    const forma = FORMA_BL(p ? `${p.formaTipo || ''} ${p.pagamento || ''}` : s.pagamento) || 'outro';
+    const base = { sid, cliente: nomeBonito(p?.cliente?.nome || s.cliente?.nome || '') || 'Sem cliente', plano: s.plano?.nome || '', forma, mes: ym };
+    if (p) {
+      if (pagoBL(p) || pixPago.has(sid)) continue;
+      // negada no cartão: a Pagar.me tenta de novo (como o "falta no cartão" do fluxo); cancelado ou estornado não é cobrado
+      const estado = /negad/i.test(p.status || '') ? (CARTAO(`${p.formaTipo || ''} ${p.pagamento || ''}`) ? 'negada' : 'aguardando') : NEGADO.test(p.status || '') ? '' : 'aguardando';
+      if (!estado) continue;
+      linhas.push({ ...base, estado, valor: Number(p.total) || 0, data: p.data, pedido: String(p.id ?? '') });
+      continue;
+    }
+    if (pixPago.has(sid)) continue;
+    // sem pedido no mês: vale a cobrança do mês no financeiro da Betalabs (vencimento no mês). Se a próxima cobrança em aberto
+    // já é de um mês seguinte, o ciclo deste mês está coberto. Sem cobranças na Betalabs, o dia de cobrança do plano; ciclo pago
+    // na adesão ou logo antes (menos de 25 dias) já cobre o mês. Dia que passou sem pedido = não foi cobrada.
+    const cob = (s.cobrancas || []).filter(c => c?.vencimento && c.vencimento >= iniMes && c.vencimento <= fimMes);
+    if (cob.some(c => c.pago)) continue;
+    const aberta = cob.filter(c => !c.pago).sort((x, y) => x.vencimento.localeCompare(y.vencimento))[0];
+    if (!aberta && (s.cobrancas || []).length) continue;
+    const dia = s.plano?.diaCobranca ? Math.min(28, Math.max(1, Number(s.plano.diaCobranca))) : 0;
+    const data = aberta?.vencimento || (dia ? `${ym}-${String(dia).padStart(2, '0')}` : '');
+    if (!data || String(s.inicio || '').slice(0, 10) > data) continue;
+    const pagos = [...(pagosDe.get(sid) || []), ...(s.cobrancas || []).filter(c => c?.pago).map(c => c.pagoEm || c.vencimento)].filter(d => d && d <= data);
+    const ult = pagos.sort().pop();
+    if (ult && dias(data, ult) < 25) continue;
+    const estado = data < hoje ? 'vencida' : 'a-cobrar';
+    if (estado === 'a-cobrar' && !corrente) continue;
+    const valorPlano = s.plano?.valor != null ? Math.max(0, Number(s.plano.valor) - (Number(s.desconto) < Number(s.plano.valor) ? Number(s.desconto) || 0 : 0)) : 0;
+    linhas.push({ ...base, estado, valor: aberta?.valor != null ? Number(aberta.valor) : valorPlano, data, pedido: '' });
+  }
+  const atrasada = x => x.estado === 'negada' || x.estado === 'vencida' || (x.estado === 'aguardando' && x.data < hoje);
+  for (const x of linhas) x.atrasada = atrasada(x);
+  const ORD = { negada: 0, vencida: 1, aguardando: 2, 'a-cobrar': 3 };
+  linhas.sort((a, b) => ORD[a.estado] - ORD[b.estado] || String(a.data).localeCompare(String(b.data)) || a.cliente.localeCompare(b.cliente, 'pt-BR'));
+  return { mes: ym, linhas, total: linhas.reduce((t, x) => t + cent(x.valor), 0) / 100 };
+}
+
 export function planoAssinaturasMes({ subs = [], pedidos = [], docs, hoje, agora, taxaSafe2Pay = 0 }) {
   const itens = [], analisar = [];
   if (!subs.length || !pedidos.length) return { itens, analisar }; // Betalabs não lida nesta rodada: não mexe em nada
@@ -261,12 +343,7 @@ export function planoAssinaturasMes({ subs = [], pedidos = [], docs, hoje, agora
   const D = new Map(docs); const muda = (id, antes, depois) => { itens.push({ id, antes, depois }); D.set(id, depois); };
   const sub = new Map(subs.map(s => [String(s.id), s]));
   const ativa = s => s && ['active', 'processing', 'overdue'].includes(s.status);
-  // pedido do ciclo do mês de cada assinatura (o pago primeiro, se houver mais de um)
-  const ciclo = new Map();
-  for (const p of pedidos) {
-    const sid = p?.assinatura?.id ? String(p.assinatura.id) : ''; if (!sid || String(p.data || '').slice(0, 7) !== ym) continue;
-    const a = ciclo.get(sid); if (!a || (pagoBL(p) && !pagoBL(a)) || (pagoBL(p) === pagoBL(a) && p.data > a.data)) ciclo.set(sid, p);
-  }
+  const ciclo = pedidosDoCiclo(pedidos, ym);
   const quem = (p, s) => nomeBonito(p?.cliente?.nome || s?.cliente?.nome || '');
   const consumo = id => { let c = 0; for (const [, d] of D) if (d && d.orcamentoDe === id) c += cent(d.valor); return c; };
   const asct = [...D].find(([id, d]) => d && id.endsWith('-asct') && String(d.data || '').slice(0, 7) === ym && d.orcamento != null);
@@ -305,12 +382,7 @@ export function planoAssinaturasMes({ subs = [], pedidos = [], docs, hoje, agora
 
   // 3) e 4) Pix das assinaturas no mês: zera quem pagou no cartão; cria o que falta
   const prevMes = [...D].filter(([, d]) => d && d.tipo === 'entrada' && d.categoria === 'assinaturas' && String(d.data || '').slice(0, 7) === ym);
-  const subDoPrev = (id, d) => {
-    const m = /-b(\d+)$/.exec(id); if (m) return m[1];
-    const cands = [...ciclo].filter(([sid, p]) => mesmoNome(d.contraparte, p?.cliente?.nome || sub.get(sid)?.cliente?.nome));
-    const v = cent(d.orcamento != null ? d.orcamento : d.valor), mesmoV = cands.filter(([, p]) => cent(p.total) === v);
-    return (mesmoV.length === 1 ? mesmoV[0] : cands.length === 1 ? cands[0] : [null])[0];
-  };
+  const subDoPrev = (id, d) => assinaturaDoLancamento(id, d, ciclo, sub);
   const cobertos = new Set();
   for (const [id, d] of prevMes) {
     if (d.fonte === 'betalabs-assinatura' || (!d.contraparte && !/-b\d+$/.test(id))) continue; // os criados aqui seguem o pedido (abaixo)

@@ -281,6 +281,7 @@ const assinaturas = criarAssinaturas({
   pode: podeFinanceiro, dados: () => painel.dados(), estadoDados: () => painel.estadoDados(),
   abrirCliente: (id, op) => painel.abrirCliente(id, op), abrirVenda: (id, op) => painel.abrirVenda(id, op),
   abrirVendas: o => painel.abrirVendas(o),
+  fluxoDocs: () => fluxo.lancamentos(),
 });
 // Relatórios: monta relatórios com os mesmos dados de Vendas e Clientes (mesma regra do Financeiro)
 const relatorios = criarRelatorios({
@@ -302,7 +303,7 @@ const fluxo = criarFluxo({ store: () => estado.store, pode: podeFinanceiro, toas
   nomesClientes: () => (painel.dados()?.clientes || []).map(c => c.nome).sort((a, b) => a.localeCompare(b, 'pt-BR')),
   abrirPedido: id => abrirPedidoPorId(id),
   // o Painel mostra o caixa: redesenha quando o fluxo muda
-  aoMudar: () => { if (estado.area === 'painel') painel.atualizar(); },
+  aoMudar: () => { if (estado.area === 'painel') painel.atualizar(); if (estado.area === 'assinaturas') assinaturas.render(); },
 });
 const GESTAO = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'direta'];
 function mostrarFinanceiro() {

@@ -1212,5 +1212,7 @@ export function criarFluxo(ctx) {
     }));
   }
 
-  return { conectar, render, pendentes: () => pendentes().n, abrirForm, lancarVenda: () => abrirForm(null, { venda: true }), editarVenda, caixa };
+  // lançamentos (só leitura) para a aba Assinaturas saber se o Pix de uma assinatura já entrou; null enquanto não carregou
+  const lancamentos = () => (carregado() ? S.col.lancamentos : null);
+  return { conectar, render, pendentes: () => pendentes().n, abrirForm, lancarVenda: () => abrirForm(null, { venda: true }), editarVenda, caixa, lancamentos };
 }

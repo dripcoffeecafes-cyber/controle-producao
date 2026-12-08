@@ -660,6 +660,9 @@ body.ge-com-lado { overflow: hidden; }
 @media (min-width: 900px) { .ge-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ge-mini-2 { grid-template-columns: 1fr 1fr; }
 .ge-mini-2 strong { font-size: 21px; }
+.ge-mini-3 { grid-template-columns: 1fr; }
+.ge-mini-3 strong { font-size: 19px; }
+@media (min-width: 520px) { .ge-mini-3 { grid-template-columns: repeat(3, 1fr); } }
 .ge-tabela-clique tbody tr { cursor: pointer; }
 .ge-tabela-clique tbody tr:hover td { background: var(--surface-2); }
 .ge-tabela-clique tbody tr:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
