@@ -26,9 +26,9 @@ export const ORIGENS = {
   painel: 'Veio do painel antigo',
 };
 const AGREGADAS = new Set(['asct', 'aspx', 'asbl', 'asdp']);
-const ORCAMENTOS = new Set(['cafo', 'fbor', 'frto', 'das1', 'astx']);
+const ORCAMENTOS = new Set(['cafo', 'fbor', 'frto', 'das1', 'astx', 'emba', 'aspt']);
 const NOME_REGRA = { asct: 'Assinaturas no cartão', aspx: 'Assinaturas por Pix', asbl: 'Assinaturas por boleto', asdp: 'Assinaturas por depósito',
-  cafo: 'Compra de café', fbor: 'Anúncios Facebook e Instagram', frto: 'Frete Frenet', das1: 'DAS Simples Nacional', astx: 'Taxa da Pagar.me nas assinaturas' };
+  cafo: 'Compra de café', fbor: 'Anúncios Facebook e Instagram', frto: 'Frete Frenet', das1: 'DAS Simples Nacional', astx: 'Taxa da Pagar.me nas assinaturas', emba: 'Embalagens do Clube', aspt: 'Taxa da Safe2Pay no Pix das assinaturas' };
 
 // tira o mês e a parcela do fim da descrição, para a série ter um nome só
 export const limparRotulo = t => String(t || '').replace(/\s*\((\d{2}\/\d{4}|[a-zç]+\/\d{2,4})\)\s*$/i, '').replace(/,?\s*competência \d{2}\/\d{4}\s*$/i, '')
@@ -46,7 +46,8 @@ export function grupoDe(id, d, { R = {}, rel = () => false, cartao = () => false
   if (d.origem === 'regras' && d.regra) {
     const r = d.regra;
     const kind = fixas.has(r) ? 'fixa' : offline.has(r) ? 'offline' : d.serieBL || /^b\w+$/.test(r) && !AGREGADAS.has(r) && !ORCAMENTOS.has(r) ? 'bl' : AGREGADAS.has(r) ? 'agregada' : 'orc';
-    return { key: `r|${r}`, kind, regra: r };
+    const sug = kind === 'fixa' && (R.fixas || []).some(f => f.sufixo === r && f.sugerida);
+    return { key: `r|${r}`, kind, regra: r, ...(sug ? { sugerida: true } : {}) };
   }
   if (d.repeteDe) return { key: `rep|${d.repeteDe}`, kind: 'rep', base: d.repeteDe };
   if (d.repete) return { key: `rep|${id}`, kind: 'rep', base: id };

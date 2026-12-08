@@ -72,6 +72,14 @@ const RegrasBC = (() => {
       for (const a of (B.avisos || [])) avisos.push(a);
     }
 
+    // projetado refeito (08/12/2026, Adriano: "nossa única certeza é o faturamento do clube"): com B.custo, o custo do Clube sai
+    // de cada assinatura ativa × a configuração dela (tela Custos): café (gramas × custo do grama, ou
+    // à mão), embalagem e frete por envio, taxas pela forma de pagamento. Ver fluxo/projetado.js.
+    const CU = BL && B.custo ? B.custo : null;
+    const gMes = (a, ym) => { const c = a.cfg || {}, v = c.porMes && c.porMes[ym]; return v !== "" && v != null && isFinite(Number(v)) ? Number(v) : Number(c.gramas != null ? c.gramas : a.gramas || 0); };
+    const cafeC = (a, ym) => (a.cfg && a.cfg.cafeMaoC != null ? a.cfg.cafeMaoC : Math.round((gMes(a, ym) * CU.porKgC) / 1000));
+    const freteMes = new Map(); // ym -> centavos do frete das assinaturas (com B.custo)
+
     // 1) assinaturas e café, mês a mês
     const fatOrcado = new Map(); // ym -> centavos das receitas orçadas pelas regras (valor restante)
     for (const ym of meses) {
@@ -81,8 +89,12 @@ const RegrasBC = (() => {
       const totBL = (forma) => { let c = 0, n = 0; for (const a of ativasBL) if (!a.__ligada && SERIE_DA_FORMA[a.forma] === SERIE_DA_FORMA[forma]) { c += a.valorC; n++; } return { c, n }; };
       const tot0 = (forma) => { let c = 0, n = 0; for (const pl in A[forma] || {}) { const q = A[forma][pl]; if (q > 0) { c += q * precoC(pl); n += q; } } return { c, n }; };
       const tot = (forma) => (BL ? totBL(forma) : tot0(forma));
-      let receita = 0, g = 0;
-      for (const a of ativasBL) g += Number(a.gramas || 0);
+      let receita = 0, g = 0, cafeMesC = 0, embMesC = 0, freteMesC = 0, nBoleto = 0, pixC = 0;
+      for (const a of ativasBL) {
+        g += CU ? gMes(a, ym) : Number(a.gramas || 0);
+        if (CU) { cafeMesC += cafeC(a, ym); embMesC += a.cfg ? a.cfg.embC || 0 : 0; freteMesC += a.cfg ? a.cfg.freteC || 0 : 0; if (a.forma === "boleto") nBoleto++; if (a.forma === "pix") pixC += a.valorC; }
+      }
+      if (CU) freteMes.set(ym, freteMesC);
       for (const forma in A) for (const pl in A[forma]) if (A[forma][pl] > 0) g += A[forma][pl] * gramasDe(pl);
       const serieAss = [["asct", "cartao", "Assinaturas no cartão"], ["aspx", "pix", "Assinaturas por Pix"], ["asbl", "boleto", "Assinaturas por boleto"], ["asdp", "deposito", "Assinatura por depósito"]];
       let cartaoRest = 0;
@@ -103,7 +115,7 @@ const RegrasBC = (() => {
         const a = offlineLigada.get(o.sufixo);
         if (a && a.ate && ym > a.ate) continue;
         const c = a ? a.valorC : precoC(o.plano), id = idDe(ym, o.dia, o.sufixo), rest = restante(id, c);
-        if (!a) g += gramasDe(o.plano);
+        if (!a) { g += gramasDe(o.plano); if (CU) cafeMesC += Math.round((gramasDe(o.plano) * CU.porKgC) / 1000); }
         por(ym, o.dia, o.sufixo, { tipo: "entrada", categoria: "assinaturas", conta: o.conta, forma: o.forma, contraparte: o.cliente, orcamento: reais(c), valor: reais(rest),
           descricao: (a ? a.plano : o.plano) + ", " + o.cliente + " (" + mesBR(ym) + ")",
           obs: a ? "Assinatura que paga por fora (" + o.forma + "), com o valor da última cobrança na Betalabs. Gerado sozinho." : "Assinatura off-line, fora do relatório e da Pagar.me; controle manual. Gerado pelas regras do painel." });
@@ -122,21 +134,37 @@ const RegrasBC = (() => {
       }
       fatOrcado.set(ym, receita);
       if (ativo(S.astx, ym) && ativo(S.asct, ym)) {
-        const tx = Math.round(cartaoRest * Number(P.taxaCartao || 0));
+        const txB = CU ? nBoleto * CU.boletoC : 0, tx = Math.round(cartaoRest * Number(P.taxaCartao || 0)) + txB;
         por(ym, S.astx.dia, "astx", { tipo: "saida", categoria: "taxas-pagamento", conta: S.astx.conta, forma: "outro", contraparte: "Pagar.me", orcamentoTaxa: true, valor: reais(tx),
-          descricao: "Taxas Pagar.me sobre as assinaturas no cartão (" + pct(P.taxaCartao) + ")",
-          obs: "Gerado pelas regras do painel: " + pct(P.taxaCartao) + " sobre o orçamento restante das assinaturas no cartão (" + brl(cartaoRest) + ")." });
+          descricao: "Taxas Pagar.me sobre as assinaturas no cartão (" + pct(P.taxaCartao) + ")" + (txB ? " e no boleto" : ""),
+          obs: "Gerado pelas regras do painel: " + pct(P.taxaCartao) + " sobre o orçamento restante das assinaturas no cartão (" + brl(cartaoRest) + ")" + (txB ? " + " + nBoleto + " boleto(s) × " + brl(CU.boletoC) : "") + "." });
+      }
+      // Pix das assinaturas (Safe2Pay): taxa à parte, no Sicredi; o realizado da mesma categoria e conta no mês desconta
+      if (CU && CU.pixPct > 0 && pixC > 0) {
+        const c = Math.round(pixC * CU.pixPct), id = idDe(ym, 5, "aspt");
+        por(ym, 5, "aspt", { tipo: "saida", categoria: "taxas-pagamento", conta: "sicredi", forma: "outro", contraparte: "Safe2Pay", orcamento: reais(c), valor: reais(restante(id, c)), orcamentoCat: "taxas-pagamento", orcamentoConta: "sicredi",
+          descricao: "Taxas Safe2Pay sobre as assinaturas por Pix (" + pct(CU.pixPct) + ")",
+          obs: "Projetado: " + pct(CU.pixPct) + " sobre as assinaturas por Pix do mês (" + brl(pixC) + "). As taxas do mês já lançadas no Sicredi descontam." });
+      }
+      // embalagens do Clube: envios do mês × embalagem de cada configuração
+      if (CU && embMesC > 0) {
+        const id = idDe(ym, CU.emb.dia, "emba");
+        por(ym, CU.emb.dia, "emba", { tipo: "saida", categoria: "embalagens", conta: CU.emb.conta, forma: CU.emb.forma, orcamento: reais(embMesC), valor: reais(restante(id, embMesC)), orcamentoCat: "embalagens",
+          descricao: "Embalagens do Clube, orçamento do mês (" + ativasBL.length + " envios)",
+          obs: "Projetado: " + ativasBL.length + " assinaturas ativas × a embalagem de cada configuração (tela Custos). As compras de embalagem do mês descontam." });
       }
       const sc = S.cafo;
       if (ativo(sc, ym)) {
         // café do clube: gramas × (1 + quebra) × preço por kg, metade em cada boleto (centavos inteiros, arredondando para cima o meio centavo)
-        const metade = Math.round((g * (100 + Number(P.cafeQuebraPct || 1)) * Number(P.cafePrecoKg || 0)) / 2000);
+        // com B.custo: gramas de cada configuração × custo do grama (compras ÷ café que saiu), ou o café fixado à mão
+        const metade = CU ? Math.round(cafeMesC / 2) : Math.round((g * (100 + Number(P.cafeQuebraPct || 1)) * Number(P.cafePrecoKg || 0)) / 2000);
         const kg = (g / 1000).toFixed(2).replace(".", ",");
         sc.dias.forEach((dia, i) => {
           const id = idDe(ym, dia, "cafo");
           por(ym, dia, "cafo", { tipo: "saida", categoria: "cafe", conta: sc.conta, forma: sc.forma, contraparte: sc.contraparte, orcamento: reais(metade), valor: reais(restante(id, metade)),
             descricao: "Café, orçamento do " + (i + 1) + "º boleto do mês (" + sc.contraparte + ")",
-            obs: "Gerado pelas regras do painel: café do clube, " + kg + " kg (assinantes × gramas do plano) + quebra × preço por kg, metade em cada boleto. O valor é o orçamento menos as compras ligadas a ele. Compra extra para estoque não entra aqui." });
+            obs: CU ? "Projetado: café do Clube, " + kg + " kg (assinaturas ativas × gramas de cada configuração) × " + brl(CU.porKgC) + " o kg (" + ({ mao: "fixado à mão", calculado: "compras de café ÷ café que saiu nos últimos 3 meses", regras: "preço por kg das regras" }[CU.fonteKg] || "sem custo do kg") + "), metade em cada boleto. O valor é o orçamento menos as compras ligadas a ele."
+              : "Gerado pelas regras do painel: café do clube, " + kg + " kg (assinantes × gramas do plano) + quebra × preço por kg, metade em cada boleto. O valor é o orçamento menos as compras ligadas a ele. Compra extra para estoque não entra aqui." });
         });
       }
       if (ativo(S.fbor, ym)) {
@@ -146,7 +174,7 @@ const RegrasBC = (() => {
       }
       for (const f of R.fixas || []) {
         if (!ativo(f, ym)) continue;
-        const b = { tipo: f.tipo, categoria: f.categoria, conta: f.conta, valor: f.valor, descricao: f.descricao, obs: "Recorrência mensal, gerada pelas regras do painel." };
+        const b = { tipo: f.tipo, categoria: f.categoria, conta: f.conta, valor: f.valor, descricao: f.descricao, obs: f.sugerida ? f.obs || "Conta fixa sugerida pelo realizado." : "Recorrência mensal, gerada pelas regras do painel." };
         if (f.forma) b.forma = f.forma; if (f.contraparte) b.contraparte = f.contraparte;
         // fixa com orcamento: true (assinaturas no cartão): vira orçamento; a cobrança real da fatura liga a ele (orcamentoDe) e desconta
         if (f.orcamento) { const c = cent(f.valor); b.orcamento = reais(c); b.valor = reais(restante(idDe(ym, f.dia, f.sufixo), c)); b.obs = "Recorrência mensal, gerada pelas regras do painel. Orçamento: o valor é o orçamento menos as cobranças da fatura ligadas a ele."; }
@@ -174,9 +202,10 @@ const RegrasBC = (() => {
 
     for (const ym of meses) {
       if (ativo(S.frto, ym)) {
-        const base = faturamento(ym), c = Math.round(base * Number(P.freteSobreFaturamento || 0)), id = idDe(ym, S.frto.dia, "frto");
+        const base = faturamento(ym), c = CU ? freteMes.get(ym) || 0 : Math.round(base * Number(P.freteSobreFaturamento || 0)), id = idDe(ym, S.frto.dia, "frto");
         por(ym, S.frto.dia, "frto", { tipo: "saida", categoria: "fretes", conta: S.frto.conta, forma: S.frto.forma, contraparte: "Lithium Software (Frenet)", orcamento: reais(c), valor: reais(restante(id, c)),
-          descricao: "Frete Frenet (Lithium Software), orçamento do mês", obs: "Gerado pelas regras do painel: " + pct(P.freteSobreFaturamento) + " do faturamento bruto do mês (" + brl(base) + "). O valor é o orçamento menos os pagamentos ligados a ele." });
+          descricao: "Frete Frenet (Lithium Software), orçamento do mês", obs: CU ? "Projetado: assinaturas ativas × o frete de cada configuração (tela Custos). Venda avulsa entra quando acontece. O valor é o orçamento menos os pagamentos ligados a ele."
+            : "Gerado pelas regras do painel: " + pct(P.freteSobreFaturamento) + " do faturamento bruto do mês (" + brl(base) + "). O valor é o orçamento menos os pagamentos ligados a ele." });
       }
       if (ativo(S.das1, ym)) {
         const comp = addM(ym, -1), base = faturamento(comp), c = Math.round(base * Number(P.aliquotaDas || 0));
@@ -202,12 +231,15 @@ const RegrasBC = (() => {
       mudancas.push({ op: "alterar", id, antes: atual, depois: novo, campos: dif });
     }
     for (const id of apagar) mudancas.push({ op: "apagar", id, antes: docs.get(id), depois: null, campos: ["apagar"] });
-    // orçamentos do mês atual: só o saldo (orçamento menos o consumo ligado), nunca o orçamento cheio
+    // orçamentos do mês atual: só o saldo (orçamento menos o consumo ligado), nunca o orçamento cheio. Orçamento por categoria
+    // (orcamentoCat, do projetado: embalagens, taxa do Pix): desconta também o realizado do mês na categoria (e na conta, se dita)
+    const usoCat = (cat, conta, ym) => { let c = 0; for (const [, x] of docs) if (x && x.status === "realizado" && x.tipo === "saida" && x.categoria === cat && (!conta || x.conta === conta) && !x.orcamentoDe && String(x.data || "").slice(0, 7) === ym) c += cent(x.valor); return c; };
     for (const [id, d] of docs) {
       if (!d || d.status !== "previsto" || d.fixo === true || d.orcamento == null || desejado.has(id)) continue;
       if (String(d.data || "").slice(0, 7) !== mesAtual) continue;
-      const v = reais(restante(id, cent(d.orcamento)));
-      if (!igual(d.valor, v) && consumo.has(id)) mudancas.push({ op: "alterar", id, antes: d, depois: Object.assign({}, d, { valor: v }), campos: ["valor"] });
+      const uc = d.orcamentoCat ? usoCat(d.orcamentoCat, d.orcamentoConta, mesAtual) : 0;
+      const v = reais(Math.max(0, restante(id, cent(d.orcamento)) - uc));
+      if (!igual(d.valor, v) && (consumo.has(id) || uc > 0)) mudancas.push({ op: "alterar", id, antes: d, depois: Object.assign({}, d, { valor: v }), campos: ["valor"] });
     }
     // taxa do mês atual: acompanha o saldo do orçamento do cartão (a taxa do que já liberou vem no relatório do Pagar.me)
     if (S.astx && S.asct) {

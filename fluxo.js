@@ -16,6 +16,7 @@ import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturas
 import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, ranking, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
+import { custoDoClube, mediasDoCafe, sugerirFixas, arquivarPainel } from './fluxo/projetado.js';
 import { ORIGENS, grupoDe, agrupar, assinatura, situacao, lapide, reviver, mesesDoGrupo, regrasSemSerie, parteDaRegra, regrasDeVolta, regrasComValor, aplicarRevisaoAssinaturas, sidDe, mudaValorSerie, excluiSerie, soConferir, chaveSemelhante } from './fluxo/revisao.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -501,8 +502,10 @@ export function criarFluxo(ctx) {
     manual: 'Lançado à mão no app, pelo "+ Lançamento".',
     painel: 'Já estava no painel antigo (Fluxo de Caixa BLOOMING) e veio junto na mudança para o app em 07/12. Não se repete nem muda sozinho: confira, ajuste ou exclua.',
   };
-  const AJUDA_ORC = { cafo: 'Orçamento de compra de café, das regras.', fbor: 'Orçamento de anúncios do mês: o valor é o orçamento menos o que já foi cobrado.',
-    frto: 'Frete estimado sobre o faturamento do mês, das regras.', das1: 'Estimativa do DAS sobre o faturamento do mês anterior.', astx: 'Taxa estimada da Pagar.me sobre as assinaturas no cartão.' };
+  const AJUDA_ORC = { cafo: 'Café das assinaturas ativas: gramas de cada tipo de assinatura × custo do grama (compras de café ÷ café que saiu nos últimos 3 meses).', fbor: 'Orçamento de anúncios do mês: o valor é o orçamento menos o que já foi cobrado.',
+    frto: 'Frete das assinaturas ativas: envios do mês × frete de cada tipo de assinatura (tela Custos).', das1: 'Estimativa do DAS sobre o faturamento do mês anterior.',
+    astx: 'Taxa estimada da Pagar.me sobre as assinaturas no cartão e no boleto.', emba: 'Embalagens das assinaturas ativas: envios do mês × embalagem de cada tipo de assinatura (tela Custos). As compras de embalagem do mês descontam.',
+    aspt: 'Taxa da Safe2Pay sobre as assinaturas pagas por Pix. As taxas do mês lançadas no Sicredi descontam.' };
   const FORMAS_AGR = { asct: ['cartao'], asbl: ['boleto'], asdp: ['deposito'] };
   const quemSou = () => ctx.quem?.() || '';
   const opRev = () => ({ R: cfg('regras'), rel: id => { const c = S.col.contas.get(id); return !!c && c.gestao === 'relatorio' && c.tipo !== 'cartao'; }, cartao: id => S.col.contas.get(id)?.tipo === 'cartao' });
@@ -554,7 +557,7 @@ export function criarFluxo(ctx) {
   }
   function corpoRev(g) {
     const conf = cfg('revisao').conferidos || {}, sit = situacao(g, conf), meses = mesesDoGrupo(g), k = g.key;
-    const ajuda = (g.kind === 'orc' ? AJUDA_ORC[g.regra] || AJUDA_REV.orc : AJUDA_REV[g.kind] || '') + (g.semelhantes ? ' Juntei os meses com a mesma descrição, conta e categoria: as ações valem para todos eles (ou para um só, na linha do mês).' : '');
+    const ajuda = (g.sugerida ? 'Sugerida porque saiu quase todo mês no realizado. Se está certa, toque em Está certo; se não é fixa, Excluir a série. ' : '') + (g.kind === 'orc' ? AJUDA_ORC[g.regra] || AJUDA_REV.orc : AJUDA_REV[g.kind] || '') + (g.semelhantes ? ' Juntei os meses com a mesma descrição, conta e categoria: as ações valem para todos eles (ou para um só, na linha do mês).' : '');
     const serie = excluiSerie(g) && !soConferir(g), armS = S.rv.armado === `sr|${k}`;
     const desde = S.rv.desde[k] && meses.includes(S.rv.desde[k]) ? S.rv.desde[k] : meses[0];
     const blocoSerie = serie ? `<div class="fx-rv-linha"><label>Excluir a série a partir de <select data-rv-desde="${esc(k)}">${meses.map(m => `<option value="${m}"${m === desde ? ' selected' : ''}>${esc(mesCurto(m))}</option>`).join('')}</select></label>
@@ -573,7 +576,7 @@ export function criarFluxo(ctx) {
     const valor = g.min === g.max ? money(g.min) : `${money(g.min)} a ${money(g.max)}`;
     const quando = n === 1 ? dataLonga(g.data) : `${n} ${g.kind === 'par' ? 'parcelas' : 'vezes'}, de ${mesCurto(monthOf(g.data))} a ${mesCurto(monthOf(g.ultima))}`;
     const selo = sit === 'certo' ? ' <span class="ge-selo fx-rv-ok">certo</span>' : sit === 'mudou' ? ' <span class="ge-selo fx-atraso">mudou depois de conferido</span>' : '';
-    const sub = [ORIGENS[g.kind], [...g.contas].map(nomeConta).join(', '), g.tipo === 'transferencia' ? '' : [...g.cats].map(nomeCat).join(', ')].filter(Boolean).join(' · ');
+    const sub = [g.sugerida ? 'Conta fixa sugerida pelo realizado' : ORIGENS[g.kind], [...g.contas].map(nomeConta).join(', '), g.tipo === 'transferencia' ? '' : [...g.cats].map(nomeCat).join(', ')].filter(Boolean).join(' · ');
     return `<li class="fx-rv"><details class="fx-grupo" data-rv-g="${esc(g.key)}"${S.rv.abertos.has(g.key) ? ' open' : ''}><summary>
       <span class="fx-desc">${esc(g.rotulo)}${selo}${atr ? ` <span class="ge-selo fx-atraso">${atr} em atraso</span>` : ''}<small>${esc(quando)}</small><small>${esc(sub)}</small></span>
       <span class="fx-rv-val">${sinal(g, n === 1 ? g.c : g.max)}${n > 1 ? `<small>${g.min === g.max ? 'cada' : `${esc(valor)}`} · total ${esc(money(g.c))}</small>` : ''}</span></summary>
@@ -940,8 +943,8 @@ export function criarFluxo(ctx) {
   // assinaturas da Betalabs (o coletor grava vendas/assinaturas_betalabs_pN e os pedidos em vendas/betalabs_AAAA-MM)
   let blMemo = null;
   function assinaturasBL() {
-    const planosCfg = S.col.config?.get('planos'), revAss = S.col.config?.get('revisao-assinaturas');
-    if (blMemo && blMemo.vendas === S.vendas && blMemo.planos === planosCfg && blMemo.rev === revAss) return blMemo.v;
+    const planosCfg = S.col.config?.get('planos'), revAss = S.col.config?.get('revisao-assinaturas'), C = lerCustosClube();
+    if (blMemo && blMemo.vendas === S.vendas && blMemo.planos === planosCfg && blMemo.rev === revAss && blMemo.C === C && blMemo.ver === S.versao) return blMemo.v;
     const V = S.vendas; let v = null;
     if (V && V.assinaturas_betalabs?.partes) {
       const subs = []; for (let i = 1; i <= V.assinaturas_betalabs.partes; i++) subs.push(...(V[`assinaturas_betalabs_p${i}`]?.assinaturas || []));
@@ -952,8 +955,24 @@ export function criarFluxo(ctx) {
       if (!v.lista.length) v = null;
     }
     // revisão dos previstos: assinatura tirada da previsão ou com outro valor (só no fluxo; a Betalabs não muda)
-    blMemo = { v: aplicarRevisaoAssinaturas(v, revAss || {}), bruto: v, vendas: S.vendas, planos: planosCfg, rev: revAss }; return blMemo.v;
+    // projetado refeito: o custo de cada assinatura (café, embalagem, frete, taxas) vai junto para as regras (fluxo/projetado.js)
+    const M = v ? mediasDoCafe({ docs: S.col.lancamentos, ...fontesVendas(), C: C || {}, hoje: hoje() }) : null;
+    const vr = aplicarRevisaoAssinaturas(v, revAss || {});
+    blMemo = { v: vr ? custoDoClube(vr, { C: C || {}, M, R: cfg('regras') }) : vr, bruto: v, M, vendas: S.vendas, planos: planosCfg, rev: revAss, C, ver: S.versao }; return blMemo.v;
   }
+  // assinaturas, pedidos da Betalabs e vendas do Mercado Livre (o que o coletor gravou), para as médias do café
+  function fontesVendas() {
+    const V = S.vendas || {}, n = V.assinaturas_betalabs?.partes || 0, subs = [];
+    for (let i = 1; i <= n; i++) subs.push(...(V[`assinaturas_betalabs_p${i}`]?.assinaturas || []));
+    const pedidos = Object.keys(V).filter(id => /^betalabs_\d{4}-\d{2}$/.test(id)).flatMap(id => V[id]?.pedidos || []);
+    const ml = Object.keys(V).filter(id => /^mercadopago_\d{4}-\d{2}$/.test(id)).flatMap(id => (V[id]?.pagamentos || []).filter(p => p.canal === 'mercadolivre'));
+    return { subs, pedidos, ml };
+  }
+  // Configuração das assinaturas (gramas de café, gramas do mês quando a box varia, embalagem e frete por envio, custo à mão):
+  // quem define é a tela Custos; o fluxo só lê, por aqui. Formato: { configs: { [nome do plano]: { gramas, porMes, embalagem,
+  // frete, cafeMao } }, produtos: { [nome]: gramas }, sache, custoKgMao, taxaBoleto, taxaPix, embalagem: { dia, conta } }.
+  // Sem nada salvo: gramas pelo nome do plano e as médias dos últimos 3 meses.
+  const lerCustosClube = () => S.col.config?.get('clube') || null;
   let regrasMemo = null;
   function ajustesRegras() {
     const { G } = motor(); if (!G) return null;
@@ -990,6 +1009,27 @@ export function criarFluxo(ctx) {
     catch { return false; }
     finally { S.regrasRodando = false; }
   }
+  // ---------- projetado refeito do zero (uma vez, ao abrir o fluxo) ----------
+  // Adriano, 08/12/2026: "Com a migração o projetado ficou confuso ... estou pensando em refazer do zero com nossas regras e
+  // novas estratégias de cálculo"; "nossa única certeza é o faturamento do clube". Uma vez só: os previstos que vieram do
+  // painel antigo saem da previsão (receitas todas; despesas de hoje em diante) e as despesas que se repetiram no realizado
+  // entram como contas fixas sugeridas, para conferir em Revisar previstos. Fica no registro (Desfazer). A marca
+  // config/projetado fica fora do registro, para o Desfazer não fazer rodar de novo.
+  let refazerV = -1;
+  async function refazerProjetado() {
+    if (refazerV === S.versao || !ctx.pode() || S.regrasRodando || cfg('projetado').refeitoEm || !S.col.contas.size) return false;
+    refazerV = S.versao;
+    const agora = new Date().toISOString(), por = quemSou(), R = cfg('regras');
+    const arq = arquivarPainel(S.col.lancamentos, { hoje: hoje(), agora, por, op: opRev() });
+    const sug = sugerirFixas(S.col.lancamentos, R, hoje());
+    const config = sug.length ? [{ id: 'regras', antes: R, depois: { ...R, fixas: [...(R.fixas || []), ...sug] } }] : [];
+    try {
+      await gravarConfig('projetado', { refeitoEm: agora, por, painel: arq.length, fixas: sug.length });
+      if (arq.length || config.length) await gravarLote(`Projetado refeito do zero: ${arq.length} previstos do painel antigo saíram, ${sug.length} contas fixas sugeridas`, 'revisao', arq, { config });
+      return arq.length + config.length > 0;
+    } catch { return false; }
+  }
+
   // ---------- vendas diretas entram sozinhas ----------
   // Venda direta: entrada realizada na conta onde o dinheiro caiu, uma vez só (chave int|...); o que foi lançado à mão é
   // ligado, não duplicado; previsto lançado à mão nunca recebe baixa sozinho (vai para Pendentes). Fica no registro e pode
@@ -1442,7 +1482,7 @@ export function criarFluxo(ctx) {
     }
     // uma rodada por vez: Pagar.me e Mercado Pago, depois vendas e pedidos, depois os previstos das regras
     if (algumPendente()) conciliarAuto().then(feito => { if (feito && visivel()) render(); });
-    else integracaoAuto().then(feito => feito ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); }));
+    else integracaoAuto().then(feito => feito ? (visivel() && render()) : refazerProjetado().then(r => r ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); })));
     if (!motor().G && !S.soReal && S.horiz > noBanco()) carregarMotor().then(() => { if (visivel()) render(); }).catch(() => {});
     if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
     const corpo = { hoje: htmlHoje, agenda: htmlAgenda, rev: htmlRev, lanc: htmlLanc, mes: htmlMes, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;
