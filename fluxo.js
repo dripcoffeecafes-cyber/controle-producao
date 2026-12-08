@@ -12,7 +12,7 @@ import {
   montarEstado, calcular, resultadoMes, aClassificar, marcarSocios, lerCopia, iso,
   diaNoMes, planoRepeticoes, repeticoesVirtuais,
 } from './fluxo/calculo.js';
-import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturasBetalabs } from './fluxo/integra.js';
+import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturasBetalabs, planoAssinaturasMes } from './fluxo/integra.js';
 import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, ranking, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 
@@ -692,7 +692,16 @@ export function criarFluxo(ctx) {
     // só apaga o que veio de uma fonte que foi lida de verdade (lista vazia pode ser leitura sem internet)
     // só mexe no que veio de venda direta ou da Betalabs lida de verdade; o que veio da Produção antes de 08/12/2026 fica como está
     const fontes = k => (/^vd-/.test(k) && diretas.length > 0) || (/^bl-/.test(k) && pedidosBL.length > 0);
-    return planoIntegracao(desejados, new Map(S.col.lancamentos), { hoje: hoje(), agora: new Date().toISOString(), fontes, taxaSafe2Pay: Number(cfg('regras').importacao?.taxaSafe2Pay) || 0 });
+    const agora = new Date().toISOString(), taxaSafe2Pay = Number(cfg('regras').importacao?.taxaSafe2Pay) || 0;
+    const p = planoIntegracao(desejados, new Map(S.col.lancamentos), { hoje: hoje(), agora, fontes, taxaSafe2Pay });
+    // assinaturas do mês corrente, uma a uma (v79): cobrança refeita fora do lote, negadas que faltam, troca de forma no mês,
+    // Pix de assinatura sem previsto e repasse da Safe2Pay; roda sobre o banco já com o resultado acima
+    const subs = []; for (let i = 1; i <= (V?.assinaturas_betalabs?.partes || 0); i++) subs.push(...(V[`assinaturas_betalabs_p${i}`]?.assinaturas || []));
+    const docs = new Map(S.col.lancamentos); for (const x of p.itens) x.depois ? docs.set(x.id, x.depois) : docs.delete(x.id);
+    const a = planoAssinaturasMes({ subs, pedidos: pedidosBL, docs, hoje: hoje(), agora, taxaSafe2Pay });
+    const porId = new Map(p.itens.map(x => [x.id, x]));
+    for (const x of a.itens) { const y = porId.get(x.id); if (y) y.depois = x.depois; else { p.itens.push(x); porId.set(x.id, x); } }
+    return { itens: p.itens, analisar: [...p.analisar, ...a.analisar] };
   }
   async function integracaoAuto() {
     if (S.intRodando || intV === S.versao || !ctx.pode()) return false;

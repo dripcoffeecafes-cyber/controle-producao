@@ -232,3 +232,136 @@ export function assinaturasBetalabs(subs = [], pedidos = [], tabelaGramas = {}) 
   }
   return { lista, avisos };
 }
+
+// ---------- Assinaturas do mês corrente, assinatura por assinatura (v79) ----------
+// O motor (regras) prevê os meses seguintes; o mês corrente fica como foi gravado e só desconta o que liga a ele. Aqui cada
+// assinatura é olhada no ciclo do mês (o pedido que a Betalabs gera no dia da cobrança), para o mesmo dinheiro nunca contar
+// duas vezes e nada faltar (dono, 08/12/2026: "Isso já serve para todos os casos no futuro?"):
+// 1) Cobrança no cartão refeita fora do lote do dia 5 (a Pagar.me ou a Betalabs tenta de novo e às vezes cria outra transação;
+//    dono: "não é uma venda nova"): o pedido do ciclo leva a transação nova, e a cobrança liga ao orçamento do cartão do mês.
+// 2) Depois do lote, o que falta no cartão é só o das cobranças negadas de assinaturas que seguem ativas (a Pagar.me tenta de
+//    novo); encerrada ou que não chegou a ativar (tentativas de adesão recusadas) sai. Um aviso em Pendentes dá os nomes.
+// 3) Quem paga por Pix e neste mês pagou no cartão (troca de forma no meio do mês): o Pix previsto do mês vai a zero.
+// 4) Pedido do ciclo por Pix sem previsto no mês (ex.: cliente com duas assinaturas, uma no boleto e outra no Pix): cria o
+//    previsto daquela assinatura. Cliente com mais de uma assinatura conta cada uma, porque cada uma tem o seu pedido.
+// 5) Repasse da Safe2Pay (Pix de assinatura, sem nome; dono: "pode ser de qualquer assinatura via pix"): se só um Pix de
+//    assinatura em aberto fecha com ele (o valor dele ou até 4% / R$ 4 abaixo), dá baixa nele pelo bruto, com a taxa à parte.
+//    Com mais de um que sirva, não escolhe: fica a pergunta "Pode ser o mesmo dinheiro" de sempre.
+const semAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean);
+const mesmoNome = (a, b) => { const x = semAc(a), y = semAc(b); return x.length > 0 && y.length > 0 && (x.every(w => y.includes(w)) || y.every(w => x.includes(w)) || (x.length >= 2 && y.includes(x[0]) && y.includes(x[x.length - 1]))); };
+const PIX = t => /pix/i.test(String(t || ''));
+const STATUS_PAGO_BL = /^(paga|pago|enviada|entregue|faturada|processando etiqueta)$/i;
+const pagoBL = p => !NEGADO.test(p.status || '') && !/aguardando/i.test(p.status || '') && (p.pago === true || !!p.pagoEm || STATUS_PAGO_BL.test(String(p.status || '').trim()));
+const reais = c => (c / 100).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const nomeBonito = t => String(t || '').trim().replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\S/g, s => s.toUpperCase());
+export function planoAssinaturasMes({ subs = [], pedidos = [], docs, hoje, agora, taxaSafe2Pay = 0 }) {
+  const itens = [], analisar = [];
+  if (!subs.length || !pedidos.length) return { itens, analisar }; // Betalabs não lida nesta rodada: não mexe em nada
+  const ym = hoje.slice(0, 7), mmaa = `${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
+  const D = new Map(docs); const muda = (id, antes, depois) => { itens.push({ id, antes, depois }); D.set(id, depois); };
+  const sub = new Map(subs.map(s => [String(s.id), s]));
+  const ativa = s => s && ['active', 'processing', 'overdue'].includes(s.status);
+  // pedido do ciclo do mês de cada assinatura (o pago primeiro, se houver mais de um)
+  const ciclo = new Map();
+  for (const p of pedidos) {
+    const sid = p?.assinatura?.id ? String(p.assinatura.id) : ''; if (!sid || String(p.data || '').slice(0, 7) !== ym) continue;
+    const a = ciclo.get(sid); if (!a || (pagoBL(p) && !pagoBL(a)) || (pagoBL(p) === pagoBL(a) && p.data > a.data)) ciclo.set(sid, p);
+  }
+  const quem = (p, s) => nomeBonito(p?.cliente?.nome || s?.cliente?.nome || '');
+  const consumo = id => { let c = 0; for (const [, d] of D) if (d && d.orcamentoDe === id) c += cent(d.valor); return c; };
+  const asct = [...D].find(([id, d]) => d && id.endsWith('-asct') && String(d.data || '').slice(0, 7) === ym && d.orcamento != null);
+  const asctOk = asct && asct[1].fixo !== true && asct[1].status === 'previsto';
+
+  // 1) cobrança do ciclo no cartão fora do lote: liga ao orçamento do cartão do mês
+  const porTx = new Map(); for (const [id, d] of D) for (const k of d?.chaves || []) if (k.startsWith('pg|')) { const t = k.split('|')[1]; if (!porTx.has(t)) porTx.set(t, new Set()); porTx.get(t).add(id); }
+  if (asctOk) for (const [sid, p] of ciclo) {
+    const s = sub.get(sid); if (!CARTAO(`${p.formaTipo || ''} ${p.pagamento || ''}`) || !pagoBL(p) || !p.transacao) continue;
+    if (String(s?.inicio || '').slice(0, 7) === ym) continue; // adesão do mês: não estava no orçamento, fica como adesão
+    const ids = [...(porTx.get(String(p.transacao)) || [])]; if (ids.length !== 1) continue;
+    const id = ids[0], d = D.get(id);
+    if (!d || d.tipo !== 'entrada' || d.conta !== 'pagarme' || d.orcamentoDe || d.ligadoA || (d.chaves || []).length !== 1) continue;
+    muda(id, docs.get(id) || null, { ...d, orcamentoDe: asct[0], categoria: 'assinaturas', contraparte: d.contraparte || quem(p, s), alteradoEm: agora,
+      descricao: `Assinatura no cartão, ${quem(p, s)}, cobrança de ${mmaa} refeita fora do lote`,
+      obs: `${d.obs ? d.obs + ' ' : ''}É a cobrança do ciclo de ${mmaa} da assinatura ${sid} (pedido ${p.id} da Betalabs), refeita depois de negada: não é venda nova e desconta do orçamento do cartão do mês.` });
+  }
+
+  // 2) depois do lote do mês: falta no cartão só o das negadas de assinaturas ainda ativas
+  const loteChegou = asctOk && [...D].some(([, d]) => d && d.orcamentoDe === asct[0] && /lote do dia/i.test(d.descricao || ''));
+  if (loteChegou) {
+    const faltam = [], foraN = [];
+    for (const [sid, p] of ciclo) {
+      if (!CARTAO(`${p.formaTipo || ''} ${p.pagamento || ''}`) || !/negad/i.test(p.status || '')) continue;
+      const s = sub.get(sid);
+      if (ativa(s)) faltam.push({ sid, p, s, c: cent(p.total) }); else foraN.push(quem(p, s));
+    }
+    const resto = faltam.reduce((t, x) => t + x.c, 0), usado = consumo(asct[0]), [aid, a] = asct;
+    const orc = usado + resto, nomes = faltam.map(x => `${quem(x.p, x.s)}, R$ ${reais(x.c)}`);
+    if (cent(a.orcamento) !== orc || cent(a.valor) !== resto) {
+      muda(aid, docs.get(aid) || null, { ...a, orcamento: orc / 100, valor: resto / 100, alteradoEm: agora,
+        obs: `Orçamento do mês = o que já entrou ligado a ele (lote do dia 5, cobranças refeitas e quem pagou por Pix) mais as cobranças negadas de assinaturas ainda ativas, que a Pagar.me tenta de novo${nomes.length ? `: ${nomes.join('; ')}` : ': nenhuma'}. Recalculado sozinho a cada leitura da Betalabs (v79).` });
+    }
+    if (faltam.length || foraN.length) analisar.push(`Assinaturas no cartão de ${mmaa}: ${faltam.length ? `faltam R$ ${reais(resto)} de ${faltam.length === 1 ? 'uma cobrança negada' : faltam.length + ' cobranças negadas'} que a Pagar.me tenta de novo: ${nomes.join('; ')}. Se passar, dá baixa sozinho; se não passar até o fim do mês, esse dinheiro não vem.` : 'nenhuma cobrança negada de assinatura ativa.'}${foraN.length ? ` Ficam fora, porque a assinatura não está ativa: ${[...new Set(foraN)].join(', ')}.` : ''}`);
+  }
+
+  // 3) e 4) Pix das assinaturas no mês: zera quem pagou no cartão; cria o que falta
+  const prevMes = [...D].filter(([, d]) => d && d.tipo === 'entrada' && d.categoria === 'assinaturas' && String(d.data || '').slice(0, 7) === ym);
+  const subDoPrev = (id, d) => {
+    const m = /-b(\d+)$/.exec(id); if (m) return m[1];
+    const cands = [...ciclo].filter(([sid, p]) => mesmoNome(d.contraparte, p?.cliente?.nome || sub.get(sid)?.cliente?.nome));
+    const v = cent(d.orcamento != null ? d.orcamento : d.valor), mesmoV = cands.filter(([, p]) => cent(p.total) === v);
+    return (mesmoV.length === 1 ? mesmoV[0] : cands.length === 1 ? cands[0] : [null])[0];
+  };
+  const cobertos = new Set();
+  for (const [id, d] of prevMes) {
+    if (d.fonte === 'betalabs-assinatura' || (!d.contraparte && !/-b\d+$/.test(id))) continue; // os criados aqui seguem o pedido (abaixo)
+    if (!['sicredi', 'carteira'].includes(d.conta)) continue;
+    const sid = subDoPrev(id, d); if (!sid) continue; cobertos.add(sid);
+    const p = ciclo.get(sid);
+    if (d.status !== 'previsto' || d.fixo === true || d.orcamento == null || consumo(id) > 0 || !(cent(d.valor) > 0)) continue;
+    if (p && CARTAO(`${p.formaTipo || ''} ${p.pagamento || ''}`) && pagoBL(p)) {
+      muda(id, docs.get(id) || null, { ...d, orcamento: 0, valor: 0, alteradoEm: agora,
+        obs: `${d.obs ? d.obs + ' ' : ''}${quem(p, sub.get(sid))} pagou o ciclo de ${mmaa} no cartão (pedido ${p.id} da Betalabs): o dinheiro entra pela Pagar.me, então este Pix não conta (v79).` });
+    }
+  }
+  const desejo = new Set();
+  for (const [sid, p] of ciclo) {
+    const s = sub.get(sid);
+    if (cobertos.has(sid) || !ativa(s) || !PIX(`${p.formaTipo || ''} ${p.pagamento || ''}`) || NEGADO.test(p.status || '')) continue;
+    const v = cent(p.total); if (!(v > 0)) continue;
+    // já existe neste mês um Pix de assinatura dessa pessoa com esse valor (lançado à mão ou pelo extrato): não cria outro
+    if (prevMes.some(([, d]) => d.fonte !== 'betalabs-assinatura' && d.conta === 'sicredi' && mesmoNome(d.contraparte, p?.cliente?.nome) && cent(d.orcamento != null ? d.orcamento : d.valor) === v)) continue;
+    const id = `${ym.replace('-', '')}05-b${sid.replace(/\W/g, '')}`, k = CHAVE(`ass-${sid}-${ym}`); desejo.add(k);
+    if (D.has(id)) continue;
+    muda(id, null, { tipo: 'entrada', categoria: 'assinaturas', conta: 'sicredi', forma: 'pix', data: `${ym}-05`, status: 'previsto', orcamento: v / 100, valor: v / 100,
+      contraparte: quem(p, s), descricao: `${s?.plano?.nome || 'Assinatura'}, ${quem(p, s)} (${mmaa})`, origem: 'integracao', fonte: 'betalabs-assinatura', chaves: [k], criadoEm: agora,
+      obs: `Entrou sozinho pelo pedido ${p.id} da Betalabs, ciclo de ${mmaa} da assinatura ${sid} por Pix (o cliente tem outra assinatura em outra forma, ou o Pix deste mês não estava previsto). Fica previsto até o extrato do Sicredi mostrar o dinheiro (v79).` });
+  }
+  for (const [id, d] of D) { // previsto criado aqui cujo pedido saiu ou foi cancelado: sai, se nada foi ligado a ele
+    if (!d || d.fonte !== 'betalabs-assinatura' || d.status !== 'previsto' || !(d.chaves || []).some(k => k.startsWith(`int|ass-`) && k.endsWith(`-${ym}`))) continue;
+    if (!(d.chaves || []).some(k => desejo.has(k)) && consumo(id) === 0 && !itens.some(x => x.id === id)) muda(id, docs.get(id) || null, null);
+  }
+
+  // 5) repasse da Safe2Pay: dá baixa no único Pix de assinatura em aberto que fecha com ele
+  const abertos = [...D].filter(([, d]) => d && d.tipo === 'entrada' && d.categoria === 'assinaturas' && d.status === 'previsto' && d.conta === 'sicredi' && d.orcamento != null && d.fixo !== true && cent(d.valor) > 0);
+  for (const [cid, c] of [...D]) {
+    if (!c || c.tipo !== 'entrada' || c.status !== 'realizado' || c.conta !== 'sicredi' || c.ligadoA || c.orcamentoDe || c.pedidoBetalabs || c.fixo === true) continue;
+    if ((c.chaves || []).some(k => k.startsWith('int|')) || !/safe2pay/i.test(`${c.contraparte || ''} ${c.descricao || ''} ${c.obs || ''}`)) continue;
+    if (String(c.data || '').slice(0, 7) !== ym) continue; // só repasses do mês corrente (o passado fica como está)
+    const vc = cent(c.valor);
+    const serve = abertos.filter(([pid, d]) => { const v = cent(d.valor), max = Math.max(Math.round(v * 0.04), 400, Math.round(v * (taxaSafe2Pay || 0)) + 1); return v >= vc && v - vc <= max && dias(c.data, d.data) >= -10; });
+    if (serve.length !== 1) continue;
+    const [pid, d] = serve[0], bruto = cent(d.valor), taxa = bruto - vc;
+    muda(cid, docs.get(cid) || null, { ...c, valor: bruto / 100, orcamentoDe: pid, categoria: 'assinaturas', contraparte: d.contraparte || c.contraparte, alteradoEm: agora,
+      descricao: `Assinatura por Pix pela Safe2Pay${d.contraparte ? `, ${d.contraparte}` : ''} (${mmaa})`,
+      obs: `${c.obs ? c.obs + ' ' : ''}Repasse da Safe2Pay que fecha só com o Pix previsto "${d.descricao}": valor bruto R$ ${reais(bruto)}; a taxa da Safe2Pay (R$ ${reais(taxa)}) está em lançamento próprio (v79).` });
+    if (taxa > 0 && !D.has(`${cid}-taxa`)) muda(`${cid}-taxa`, null, { tipo: 'saida', categoria: 'taxas-pagamento', conta: 'sicredi', valor: taxa / 100, data: c.data, status: 'realizado', forma: 'outro',
+      contraparte: 'Safe2Pay', descricao: `Taxa Safe2Pay do Pix da assinatura${d.contraparte ? ` de ${d.contraparte}` : ''}`, origem: 'integracao', fonte: 'betalabs-assinatura', criadoEm: agora,
+      obs: 'Diferença entre o Pix previsto da assinatura e o que a Safe2Pay creditou no Sicredi.' });
+    const resto = Math.max(0, cent(d.orcamento) - consumo(pid));
+    muda(pid, docs.get(pid) || null, { ...D.get(pid), valor: resto / 100, alteradoEm: agora });
+    abertos.splice(abertos.findIndex(([x]) => x === pid), 1);
+  }
+  // um item por lançamento, com o antes original
+  const fim = new Map(); for (const x of itens) { const a = fim.get(x.id); fim.set(x.id, { id: x.id, antes: a ? a.antes : x.antes, depois: x.depois }); }
+  return { itens: [...fim.values()].filter(x => JSON.stringify(x.antes) !== JSON.stringify(x.depois)), analisar };
+}
