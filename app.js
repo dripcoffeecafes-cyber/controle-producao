@@ -11,6 +11,7 @@ import { criarRelatorios } from './relatorios.js';
 import { criarAssinaturas } from './assinaturas.js';
 import { criarVendaDireta } from './vendas-diretas.js';
 import { criarFluxo } from './fluxo.js';
+import { criarDre } from './dre.js';
 import { criarDashProducao } from './producao-dash.js';
 import { criarNavegacao } from './navegacao.js';
 import { ladoAberto, voltarLado, aoMudarLado } from './gestao-ui.js';
@@ -303,9 +304,14 @@ const fluxo = criarFluxo({ store: () => estado.store, pode: podeFinanceiro, toas
   nomesClientes: () => (painel.dados()?.clientes || []).map(c => c.nome).sort((a, b) => a.localeCompare(b, 'pt-BR')),
   abrirPedido: id => abrirPedidoPorId(id),
   // o Painel mostra o caixa: redesenha quando o fluxo muda
-  aoMudar: () => { if (estado.area === 'painel') painel.atualizar(); if (estado.area === 'assinaturas') assinaturas.render(); },
+  aoMudar: () => { if (estado.area === 'painel') painel.atualizar(); if (estado.area === 'assinaturas') assinaturas.render(); if (estado.area === 'dre') dre.render(); },
 });
-const GESTAO = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'direta'];
+// DRE gerencial: resultado mês a mês, lido dos lançamentos do fluxo (cada número abre os lançamentos)
+const dre = criarDre({ pode: podeFinanceiro, dados: () => fluxo.dados(), abrirLancamento: id => fluxo.abrirForm(id),
+  gravarConfig: (id, d) => fluxo.gravarConfig(id, d), quem: () => quem(), toast: (...a) => toast(...a),
+  carregar: () => fluxo.garantirDados(),
+  irFluxo: aba => { fluxo.irAba(aba === 'pendentes' ? 'pend' : aba); irPara('fluxo'); } });
+const GESTAO = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'direta'];
 function mostrarFinanceiro() {
   $$('[data-gestao]').forEach(el => { el.hidden = !podeFinanceiro(); });
   $('#blocoFinanceiro').hidden = !podeFinanceiro();
@@ -320,7 +326,7 @@ const linkCliente = () => new URL('kit/', location.href.split('#')[0]).href;
 
 // ---------------- Áreas do app (cabeçalho): Produção, Orçar kit, Produtos, Custos, Notas (Leads só por Ajustes) ----------------
 // Extração fica no menu lateral do computador; no celular, entra por Ajustes (a barra de baixo comporta 6)
-const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'direta', 'producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao'];
+const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'direta', 'producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao'];
 // Título e frase de cada área (aparecem no computador, acima do conteúdo)
 const TITULOS = {
   producao: ['Produção', 'Os pedidos da equipe, do pedido à entrega.'],
@@ -339,6 +345,7 @@ const TITULOS = {
   assinaturas: ['Assinaturas', 'O Clube num lugar só: ativas, cancelamentos, receita por mês, cobranças e retenção.'],
   relatorios: ['Relatórios', 'Monte o seu relatório: colunas, filtros e agrupamento. Baixe em CSV ou imprima.'],
   fluxo: ['Fluxo de caixa', 'Saldo das contas, o que vai entrar e sair, e o resultado do mês.'],
+  dre: ['DRE', 'Resultado do mês a mês: receita, custos, despesas, lucro e margens.'],
   direta: ['Venda direta', 'Lance uma venda feita fora da loja: Pix, Itaú ou dinheiro.'],
 };
 function renderProdutos() { $('#areaProdutos').innerHTML = kits.html(); }
@@ -380,6 +387,7 @@ function irPara(area, { modo = '' } = {}) {
   $('#areaAssinaturas').hidden = area !== 'assinaturas';
   $('#areaDireta').hidden = area !== 'direta';
   $('#areaFluxo').hidden = area !== 'fluxo';
+  $('#areaDre').hidden = area !== 'dre';
   if (area === 'orcar') kits.renderOrcar();
   if (area === 'produtos') renderProdutos();
   if (area === 'leads') leads.render();
@@ -391,6 +399,7 @@ function irPara(area, { modo = '' } = {}) {
   if (area === 'assinaturas') assinaturas.render();
   if (area === 'direta') vendaDireta.render();
   if (area === 'fluxo') fluxo.render();
+  if (area === 'dre') dre.render();
   if (area === 'extracao') extracao.render(); else extracao.esconder();
   if (mudou) { window.scrollTo({ top: 0 }); if (modo !== 'raiz') animarTela('vai'); }
   else if (modo === 'raiz') window.scrollTo({ top: 0, behavior: 'smooth' }); // tocar de novo no item da barra sobe ao topo
@@ -900,6 +909,7 @@ $('#copiarLinkCliente').addEventListener('click', async () => {
 $('#abrirPaginaCliente').addEventListener('click', () => window.open(linkCliente(), '_blank', 'noopener'));
 $('#abrirLeads').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('leads'); });
 $('#abrirFinanceiro').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('financeiro'); });
+$('#abrirDreLinhas').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('dre'); dre.abrirLinhas(); });
 $('#abrirVendas').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('vendas'); });
 $('#abrirClientes').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('clientes'); });
 

@@ -1214,5 +1214,11 @@ export function criarFluxo(ctx) {
 
   // lançamentos (só leitura) para a aba Assinaturas saber se o Pix de uma assinatura já entrou; null enquanto não carregou
   const lancamentos = () => (carregado() ? S.col.lancamentos : null);
-  return { conectar, render, pendentes: () => pendentes().n, abrirForm, lancarVenda: () => abrirForm(null, { venda: true }), editarVenda, caixa, lancamentos };
+  // para a DRE: as coleções do fluxo (só leitura), gravar a configuração dela e abrir uma aba
+  const dados = () => (carregado() ? { lancamentos: S.col.lancamentos, categorias: S.col.categorias, contas: S.col.contas, config: S.col.config } : null);
+  const gravarConfig = (id, d) => ctx.store().gravarFluxo('config', [{ id, dados: d }]);
+  const irAba = aba => { S.aba = aba; S.armado = null; };
+  // prévia: a cópia de exemplo entra também quando a primeira tela aberta é a DRE
+  const garantirDados = () => { if (carregado() && !S.col.contas.size && window.__PREVIA?.fluxoCopia && !S.copiaAuto && !S.ocupado) { S.copiaAuto = true; copiaPrevia(); } };
+  return { conectar, render, pendentes: () => pendentes().n, abrirForm, lancarVenda: () => abrirForm(null, { venda: true }), editarVenda, caixa, lancamentos, dados, gravarConfig, irAba, garantirDados };
 }
