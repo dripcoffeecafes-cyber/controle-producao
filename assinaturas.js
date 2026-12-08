@@ -1,6 +1,8 @@
 // Assinaturas: a gestão do Clube numa tela só. Situação de cada assinatura, receita recorrente, novas e
-// cancelamentos por mês, churn, retenção por safra, planos, formas de pagamento, próximas cobranças, falhas de
-// cobrança e motivos de cancelamento, com a lista filtrável e a ficha de cada assinatura.
+// cancelamentos por mês, churn, retenção por safra, planos, formas de pagamento, cobrança do mês em aberto e motivos
+// de cancelamento, com a lista filtrável (com o ciclo de cada uma) e a ficha de cada assinatura. Os cards "Próximas
+// cobranças" e "Falhas de cobrança" saíram a pedido do dono (08/12/2026: "não precisa dessas informações"); o card
+// "Em aberto em <mês>" já mostra as negadas e as que aguardam.
 // Tudo leva ao que gerou o número: tocar num número do topo, num status, plano, motivo ou mês de gráfico filtra a
 // lista (no período escolhido no topo), e cada pedido do ciclo na ficha abre a venda dele.
 // Usa os mesmos dados já ligados do painel (painel.dados(): assinaturas e pedidos da Betalabs, vendas do Clube já
@@ -20,6 +22,16 @@ const SITUACOES = [
   { v: 'atraso', t: 'Em atraso' }, { v: 'falha', t: 'Com falha de cobrança (90 dias)' }, { v: 'pediu', t: 'Pediu cancelamento' },
   { v: 'cobra7', t: 'Cobrança nos próximos 7 dias' }, { v: 'pausa', t: 'Já pausou alguma vez' },
 ];
+// Ciclo (pedido do dono, 08/12/2026: "colocar o ciclo, para poder filtrar por ciclo também"): o número do ciclo em que a
+// assinatura está, o mesmo "ciclo atual" da Betalabs (current_cycle). Sem ele, o maior ciclo dos pedidos da assinatura.
+// É diferente de "Ciclos pagos": um ciclo negado conta no número do ciclo e não nos pagos.
+const cicloDe = a => {
+  const c = Number(a.cicloAtual);
+  if (c > 0) return c;
+  const m = Math.max(0, ...(a.pedidos || []).map(p => Number(p.assinatura?.ciclo) || 0));
+  return m || null;
+};
+const cicloTxt = c => (c ? `${c}º` : '');
 // Período do topo: decide de quais meses são as novas, as canceladas e o cancelamento mostrados nos números.
 const PERIODOS = [
   { id: 'mes', nome: 'Este mês', meses: ms => ms.slice(-1) },
@@ -50,8 +62,9 @@ export function criarAssinaturas(ctx) {
     return [
       { campo: 'busca', rotulo: 'Busca', tipo: 'busca', dica: 'Cliente, plano ou nº da assinatura', de: a => [a.cliente?.nome, a.nomePlano, a.id, a.cancelamento?.motivo].join(' ') },
       { campo: 'status', rotulo: 'Status', tipo: 'opcoes', de: a => a.status || '', opcoes: A.ORDEM_STATUS.map(s => ({ v: s, t: A.nomeStatus(s) })) },
-      { campo: 'situacao', rotulo: 'Situação', tipo: 'opcoes', de: situacoes, opcoes: SITUACOES },
+      { campo: 'situacao', rotulo: 'Situação', tipo: 'opcoes', de: situacoes, opcoes: [...SITUACOES.slice(0, 2), { v: 'aberto', t: `Ciclo de ${M.nomeMes(mesDe(hoje()))} em aberto` }, ...SITUACOES.slice(2)] },
       { campo: 'plano', rotulo: 'Plano', tipo: 'opcoes', de: a => a.nomePlano, opcoes: ops('nomePlano') },
+      { campo: 'ciclo', rotulo: 'Ciclo', tipo: 'opcoes', de: a => String(cicloDe(a) || 'sem'), opcoes: opsCiclo(lista) },
       { campo: 'pagamento', rotulo: 'Pagamento', tipo: 'opcoes', de: a => a.pagamentoNome, opcoes: ops('pagamentoNome') },
       { campo: 'canal', rotulo: 'Origem', tipo: 'opcoes', de: a => a.canalNome, opcoes: ops('canalNome') },
       { campo: 'safra', rotulo: 'Começou em', tipo: 'opcoes', semLista: true, de: a => mesDe(a.inicio), opcoes: opsMes('safra') },
@@ -63,6 +76,20 @@ export function criarAssinaturas(ctx) {
       { campo: 'valor', rotulo: 'Valor/mês R$', tipo: 'faixa', de: a => a.valorMes || 0 },
     ];
   };
+  const opsCiclo = lista => {
+    const ns = [...new Set(lista.map(cicloDe))];
+    return [...ns.filter(Boolean).sort((x, y) => x - y).map(c => ({ v: String(c), t: `${c}º ciclo` })), ...(ns.includes(null) ? [{ v: 'sem', t: 'Sem ciclo na Betalabs' }] : [])];
+  };
+  // situação "ciclo do mês em aberto": a mesma lista do card "Em aberto em <mês>" (mês corrente)
+  let abertoMemo = null;
+  const abertoAgora = () => {
+    const B = base(); if (!B) return new Set();
+    const docs = ctx.fluxoDocs ? ctx.fluxoDocs() : null, chave = B.chave;
+    if (abertoMemo?.chave === chave && abertoMemo.docs === docs) return abertoMemo.ids;
+    const ids = new Set(emAberto([mesDe(hoje())]).linhas.map(x => String(x.sid)));
+    abertoMemo = { chave, docs, ids };
+    return ids;
+  };
   const motivoDe = a => (a.fimEm || a.pediuCancelamento ? (String(a.cancelamento?.motivo || '').trim() || 'Sem motivo informado') : '');
   function situacoes(a) {
     const h = hoje(), em7 = new Date(`${h}T12:00:00Z`); em7.setUTCDate(em7.getUTCDate() + 7);
@@ -71,6 +98,7 @@ export function criarAssinaturas(ctx) {
     return [
       a.viva ? 'viva' : '',
       a.status === 'overdue' ? 'atraso' : '',
+      abertoAgora().has(String(a.id)) ? 'aberto' : '',
       a.falhas.some(f => f.data >= d90) ? 'falha' : '',
       a.pediuCancelamento && a.viva ? 'pediu' : '',
       a.proxima && a.proxima.data <= ate7 ? 'cobra7' : '',
@@ -106,7 +134,6 @@ export function criarAssinaturas(ctx) {
   // plano, pagamento e origem contam só as vivas: o toque mostra essas mesmas (o campo e "Situação: viva")
   const cliqueViva = (campo, valor, conteudo) => `<li><button type="button" class="ge-li-filtro${(S.F[campo] || []).includes(valor) ? ' ativo' : ''}" data-filtro-viva="${esc(campo)}" data-valor="${esc(valor)}">${conteudo}</button></li>`;
   const clique = (campo, valor, conteudo) => `<li><button type="button" class="ge-li-filtro${(S.F[campo] || []).includes(valor) ? ' ativo' : ''}" data-filtro="${esc(campo)}" data-valor="${esc(valor)}">${conteudo}</button></li>`;
-  const mini = (linhas, vazio) => (linhas.length ? `<div class="ge-tabela-caixa"><table class="ge-tabela ge-tabela-clique"><tbody>${linhas.join('')}</tbody></table></div>` : `<p class="ge-vazio">${esc(vazio)}</p>`);
 
   function colunasLista() {
     return [
@@ -117,6 +144,7 @@ export function criarAssinaturas(ctx) {
       { id: 'valor', nome: 'Valor/mês', tipo: 'moeda', valor: a => a.valorMes },
       { id: 'inicio', nome: 'Começou', tipo: 'data', valor: a => a.inicio },
       { id: 'meses', nome: 'Meses', tipo: 'numero', valor: a => (a.meses == null ? null : Math.round(a.meses * 10) / 10) },
+      { id: 'ciclo', nome: 'Ciclo', tipo: 'numero', valor: cicloDe, html: a => { const c = cicloDe(a); return c ? `${esc(cicloTxt(c))}${a.ciclos ? `<small class="ge-sub">de ${esc(a.ciclos)}</small>` : ''}` : ''; }, filtro: a => ({ campo: 'ciclo', valor: String(cicloDe(a) || ''), rotulo: `${cicloTxt(cicloDe(a))} ciclo` }) },
       { id: 'pagos', nome: 'Ciclos pagos', tipo: 'numero', valor: a => a.pagos },
       { id: 'recebido', nome: 'Recebido', tipo: 'moeda', valor: a => a.recebido },
       { id: 'proxima', nome: 'Próxima cobrança', tipo: 'data', valor: a => a.proxima?.data || '' },
@@ -181,13 +209,11 @@ export function criarAssinaturas(ctx) {
     const pausaram = lista.filter(a => (a.pausas || []).length).length;
     const COBRADAS = ['active', 'overdue'];
     const plano = A.distribuicao(lista, 'nomePlano'), pag = A.distribuicao(lista, 'pagamentoNome'), orig = A.distribuicao(lista, 'canalNome');
-    const prox = A.proximas(lista, h, 30), fal = A.falhas(lista, h, 90), mot = A.motivos(lista), saf = A.safras(lista, h, 12);
-    const totalProx = prox.reduce((s, p) => s + (p.valor || 0), 0);
+    const mot = A.motivos(lista), saf = A.safras(lista, h, 12);
     const partes = A.ORDEM_STATUS.filter(s => r.porStatus[s]).map(s => ({ id: `st-${s}`, nome: A.nomeStatus(s), valor: r.porStatus[s] }));
     const qtdTxt = n => `${n.toLocaleString('pt-BR')} ${n === 1 ? 'assinatura' : 'assinaturas'}`;
     const ab = emAberto(mesesPer), abAtr = ab.linhas.filter(x => x.atrasada).length, abVem = ab.linhas.filter(x => x.estado === 'a-cobrar').length;
     const abNota = ab.linhas.length ? `${qtdTxt(ab.linhas.length)}${abAtr ? ` · ${abAtr} ${abAtr === 1 ? 'atrasada' : 'atrasadas'}` : ''}${abVem ? ` · ${abVem} ainda ${abVem === 1 ? 'vai ser cobrada' : 'vão ser cobradas'}` : ''}` : (mesesPer.includes(mesDe(h)) ? 'todas as ativas pagaram o mês' : 'nenhum ciclo ficou sem pagar');
-    const linhaSub = (a, extra) => `<tr data-sub="${esc(a.id)}" tabindex="0"><td>${esc(a.cliente?.nome || 'Sem cliente')}<small class="ge-sub">${esc(a.nomePlano)}</small></td>${extra}</tr>`;
     return `
       <div class="ge-filtros" role="toolbar" aria-label="Período dos números">
         <div class="ge-segmento" role="radiogroup" aria-label="Período">
@@ -221,12 +247,6 @@ export function criarAssinaturas(ctx) {
         ${cartao('Por plano', plano.length ? `<ul class="ge-lista-canais ge-lista-clique">${plano.map(x => cliqueViva('plano', x.nome, `<span>${esc(x.nome)}</span><small>${x.qtd} viva${x.qtd === 1 ? '' : 's'}</small><b>${esc(realInteiro(x.valor))}</b>`)).join('')}</ul>` : '<p class="ge-vazio">Sem assinaturas vivas.</p>', { sub: 'Vivas e receita por mês. Toque para ver essas assinaturas.' })}
         ${cartao('Por forma de pagamento', pag.length ? `<ul class="ge-lista-canais ge-lista-clique">${pag.map(x => cliqueViva('pagamento', x.nome, `<span>${esc(x.nome)}</span><small>${x.qtd} viva${x.qtd === 1 ? '' : 's'}</small><b>${esc(realInteiro(x.valor))}</b>`)).join('')}</ul>` : '<p class="ge-vazio">Sem assinaturas vivas.</p>', { sub: 'Vivas e receita por mês. Toque para ver essas assinaturas.' })}
         ${cartao('Por origem', orig.length ? `<ul class="ge-lista-canais ge-lista-clique">${orig.map(x => cliqueViva('canal', x.nome, `<span>${esc(x.nome)}</span><small>${x.qtd} viva${x.qtd === 1 ? '' : 's'}</small><b>${esc(realInteiro(x.valor))}</b>`)).join('')}</ul>` : '<p class="ge-vazio">Sem assinaturas vivas.</p>', { sub: 'Onde a assinatura foi feita (vivas). Toque para ver essas assinaturas.' })}
-      </div>
-      <div class="ge-grade ge-2">
-        ${cartao('Próximas cobranças', mini(prox.slice(0, 12).map(p => linhaSub(p.a, `<td class="num">${esc(U.dataBR(p.data))}${p.estimada ? '<small class="ge-sub">pelo dia do plano</small>' : ''}</td><td class="num">${p.valor != null ? esc(realInteiro(p.valor)) : '–'}</td>`)), 'Nenhuma cobrança nos próximos 30 dias.'),
-          { sub: `Próximos 30 dias: ${prox.length} ${prox.length === 1 ? 'cobrança' : 'cobranças'}, cerca de ${esc(realInteiro(totalProx))}.${prox.length > 12 ? ' As 12 primeiras; o resto está na lista.' : ''}`, acao: prox.length ? '<button type="button" class="ge-link" data-situacao="cobra7">Ver as dos próximos 7 dias →</button>' : '' })}
-        ${cartao('Falhas de cobrança', mini(fal.slice(0, 12).map(f => linhaSub(f.a, `<td>${esc(f.motivo)}</td><td class="num">${esc(U.dataBR(f.data))}</td><td class="num">${f.valor ? esc(realInteiro(f.valor)) : '–'}</td>`)), 'Nenhuma falha de cobrança nos últimos 90 dias.'),
-          { sub: 'Últimos 90 dias: cobrança vencida sem pagamento ou pedido do ciclo negado ou estornado.', acao: fal.length ? '<button type="button" class="ge-link" data-situacao="falha">Ver na lista →</button>' : '' })}
       </div>
       <div class="ge-grade ge-2-1">
         ${cartao('Retenção por safra', saf.length ? tabelaSafras(saf) : '<p class="ge-vazio">Sem assinaturas novas nos últimos 12 meses.</p>', { sub: 'De quem começou em cada mês, quantos % ainda estavam com a assinatura depois de 1, 2, 3, 6 e 12 meses. Toque no mês para ver essas assinaturas.' })}
