@@ -115,14 +115,14 @@ export function graficoSaldo(serie, { largura = 640, altura = 220, reserva = 0, 
 export function criarFluxo(ctx) {
   // ctx: { store, pode, toast, quem, hoje?, empresas?, nomesClientes?, abrirPedido? }
   const area = $('#areaFluxo');
-  const S = { col: {}, pg: undefined, mp: undefined, receb: null, vendas: undefined, diretas: undefined, pedidos: undefined, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', filtroTipo: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, baixaPerg: null, versao: 0, soReal: false, horiz: lerHoriz(), horizFim: lerHorizFim() };
+  const S = { col: {}, pg: undefined, mp: undefined, receb: null, vendas: undefined, diretas: undefined, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', filtroTipo: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, baixaPerg: null, versao: 0, soReal: false, horiz: lerHoriz(), horizFim: lerHorizFim() };
   const hoje = () => (ctx.hoje ? ctx.hoje() : hojeISO());
   const visivel = () => area && !area.hidden;
   let memo = null;
 
   function conectar() {
     S.col = {}; S.pg = undefined; S.mp = undefined; S.receb = null; S.erro = null; S.imp = null; memo = null;
-    S.vendas = undefined; S.diretas = undefined; S.pedidos = undefined;
+    S.vendas = undefined; S.diretas = undefined;
     const s = ctx.store();
     if (!ctx.pode() || !s?.onFluxo) return [];
     let tMudou = 0;
@@ -131,10 +131,9 @@ export function criarFluxo(ctx) {
     if (s.onFluxoPagarme) fins.push(s.onFluxoPagarme(d => { S.pg = d; re(); }, () => { S.pg = null; re(); }));
     if (s.onFluxoMercadoPago) fins.push(s.onFluxoMercadoPago(d => { S.mp = d; re(); }, () => { S.mp = null; re(); }));
     if (s.onFinanceiro) fins.push(s.onFinanceiro(d => { S.receb = d; re(); }, () => {}));
-    // as outras frentes: Betalabs (assinaturas), vendas diretas e pedidos da Produção entram no fluxo sozinhos
+    // as outras frentes: Betalabs (assinaturas) e vendas diretas entram no fluxo sozinhas (a Produção é um controle à parte)
     if (s.onVendas) fins.push(s.onVendas(d => { S.vendas = d; re(); }, () => { S.vendas = null; re(); }));
     if (s.onColecao) fins.push(s.onColecao('vendasDiretas', l => { S.diretas = l; re(); }, () => { S.diretas = null; re(); }));
-    if (s.onPedidos) fins.push(s.onPedidos(l => { S.pedidos = l; re(); }, () => { S.pedidos = null; re(); }));
     return fins;
   }
   const carregado = () => NOMES_COL.every(n => S.col[n] !== undefined);
@@ -677,18 +676,19 @@ export function criarFluxo(ctx) {
     catch { return false; }
     finally { S.regrasRodando = false; }
   }
-  // ---------- vendas diretas e pedidos da Produção entram sozinhos ----------
-  // Venda direta e pedido pago: entrada realizada na conta onde o dinheiro caiu. Pedido ainda não pago: a receber (previsto)
-  // até ser marcado como Pago. Cada um uma vez só (chave int|...); o que foi lançado à mão é ligado, não duplicado; previsto
-  // lançado à mão nunca recebe baixa sozinho (vai para Pendentes). Fica no registro e pode ser desfeito em Importar.
+  // ---------- vendas diretas entram sozinhas ----------
+  // Venda direta: entrada realizada na conta onde o dinheiro caiu, uma vez só (chave int|...); o que foi lançado à mão é
+  // ligado, não duplicado; previsto lançado à mão nunca recebe baixa sozinho (vai para Pendentes). Fica no registro e pode
+  // ser desfeito em Importar.
   let intV = -1;
   function planoVendas() {
-    if (S.diretas === undefined || S.pedidos === undefined || !carregado()) return null;
-    const diretas = S.diretas || [], pedidos = S.pedidos || [];
-    const desejados = desejadosVendas({ diretas: diretasDe(diretas, pedidos), pedidos, hoje: hoje(), ...(cfg('auto').vendasDesde ? { desde: cfg('auto').vendasDesde } : {}) })
+    if (S.diretas === undefined || !carregado()) return null;
+    const diretas = S.diretas || [];
+    const desejados = desejadosVendas({ diretas: diretasDe(diretas), hoje: hoje(), ...(cfg('auto').vendasDesde ? { desde: cfg('auto').vendasDesde } : {}) })
       .filter(x => S.col.contas.has(x.doc.conta)); // conta que não existe no fluxo: fica de fora
     // só apaga o que veio de uma fonte que foi lida de verdade (lista vazia pode ser leitura sem internet)
-    const fontes = k => (/^vd-/.test(k) ? diretas.length > 0 : pedidos.length > 0);
+    // só mexe no que veio de venda direta lida de verdade; o que veio da Produção antes de 08/12/2026 fica como está
+    const fontes = k => /^vd-/.test(k) && diretas.length > 0;
     return planoIntegracao(desejados, new Map(S.col.lancamentos), { hoje: hoje(), agora: new Date().toISOString(), fontes });
   }
   async function integracaoAuto() {
@@ -911,7 +911,7 @@ export function criarFluxo(ctx) {
   // grava a venda e, junto, o lançamento dela no fluxo (mesma regra da integração automática; nada conta duas vezes)
   async function gravarFluxoDaVenda(vd, titulo) {
     if (!carregado() || !S.col.contas.size || !vd.noFluxo) return 0;
-    const des = desejadosVendas({ diretas: diretasDe([vd], []), pedidos: [], hoje: hoje(), desde: '' }).filter(x => S.col.contas.has(x.doc.conta));
+    const des = desejadosVendas({ diretas: diretasDe([vd]), hoje: hoje(), desde: '' }).filter(x => S.col.contas.has(x.doc.conta));
     const p = planoIntegracao(des, new Map(S.col.lancamentos), { hoje: hoje(), agora: new Date().toISOString(), fontes: () => false });
     if (!p.itens.length) return 0;
     await gravarLote(titulo, 'manual', p.itens, { fonte: 'vendas' });

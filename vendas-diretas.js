@@ -1,11 +1,11 @@
 // Venda direta: as vendas feitas fora da loja e do Mercado Livre (Pix, Itaú, dinheiro), mês a mês. Ficam na coleção
-// vendasDiretas da equipe (equipes/{chave}/vendasDiretas). Também mostra os pedidos da Produção marcados como Pago,
-// que entram como venda direta sem lançar de novo. Lançar e editar usam a tela única de lançamento do fluxo de caixa
+// vendasDiretas da equipe (equipes/{chave}/vendasDiretas). A Produção é um controle à parte: seus pedidos não aparecem aqui.
+// Lançar e editar usam a tela única de lançamento do fluxo de caixa
 // (fluxo.js): a venda e a entrada no fluxo são gravadas juntas, contadas uma vez.
 // Valor: quem lança digita. O app nunca sugere nem muda preço. Nada é separado por sócio: só a conta onde o dinheiro caiu.
 // Só aparece para quem vê a Gestão (financeiro: true no perfil).
 
-import { CONTAS, CONTA_LOJA, NOME_CONTA, diretasDe, hojeISO, somarMeses, nomeMes } from './vendas-modelo.js';
+import { CONTAS, NOME_CONTA, diretasDe, hojeISO, somarMeses, nomeMes } from './vendas-modelo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -14,33 +14,19 @@ const real = v => brl.format(Number(v) || 0);
 const dataCurta = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 export const COLECAO = 'vendasDiretas';
 
-// Campo do formulário pelo nome (funciona também com grupos de opções)
-const cp = (form, nome) => form.elements.namedItem(nome);
-
-// Última escolha fica no aparelho, para o próximo lançamento sair com um toque
-const LS = 'cp_venda_direta_ultima';
-const lembrar = () => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch { return {}; } };
-const guardar = o => { try { localStorage.setItem(LS, JSON.stringify({ ...lembrar(), ...o })); } catch {} };
-
-const opcoes = (nome, lista, marcado, extra = '') => lista.map(o => {
-  const [v, r] = typeof o === 'string' ? [o, o] : [o.id, o.nome];
-  return `<label><input type="radio" name="${nome}" value="${esc(v)}"${v === marcado ? ' checked' : ''}${extra}><span>${esc(r)}</span></label>`;
-}).join('');
-
 export function criarVendaDireta(ctx) {
-  // ctx: { store, pode, toast, quem, empresas: () => [...], abrirRecebimento: id => void, lancarVenda: () => void, editarVenda: id => void }
-  const S = { lanc: undefined, pedidos: [], mes: hojeISO().slice(0, 7), erro: null };
+  // ctx: { store, pode, toast, quem, empresas: () => [...], lancarVenda: () => void, editarVenda: id => void }
+  const S = { lanc: undefined, mes: hojeISO().slice(0, 7), erro: null };
   const area = $('#areaDireta');
   const visivel = () => area && !area.hidden;
 
   function conectar() {
-    S.lanc = undefined; S.pedidos = []; S.erro = null;
+    S.lanc = undefined; S.erro = null;
     const s = ctx.store();
     if (!ctx.pode() || !s?.onColecao) return [];
     const re = () => { if (visivel()) render(); };
     return [
       s.onColecao(COLECAO, d => { S.lanc = d; S.erro = null; re(); }, err => { S.erro = err; S.lanc = []; re(); }),
-      s.onPedidos(p => { S.pedidos = p; re(); }),
     ];
   }
 
@@ -57,7 +43,7 @@ export function criarVendaDireta(ctx) {
   // ---------- lista do mês ----------
   function htmlLista() {
     if (S.lanc === undefined) return '<p class="ge-vazio">Carregando as vendas...</p>';
-    const todas = diretasDe(S.lanc, S.pedidos).filter(v => v.mes === S.mes).reverse();
+    const todas = diretasDe(S.lanc).filter(v => v.mes === S.mes).reverse();
     const total = todas.reduce((s, v) => s + v.valor, 0);
     const porConta = CONTAS.map(c => [c.nome, todas.filter(v => v.conta === c.id).reduce((t, v) => t + v.valor, 0)]).filter(x => x[1] > 0);
     const meses = [S.mes === hojeISO().slice(0, 7) ? null : somarMeses(S.mes, 1), S.mes, somarMeses(S.mes, -1)];
@@ -71,11 +57,11 @@ export function criarVendaDireta(ctx) {
       <li><button type="button" class="vd-item" data-vd-abrir="${esc(v.id)}">
         <span class="vd-item-topo"><b>${esc(v.nomeInformado || v.cliente?.nome || 'Sem cliente')}</b><b class="num">${esc(real(v.valor))}</b></span>
         <span class="vd-item-sub">${esc(dataCurta(v.data))} · ${esc(v.itens[0].nome)}</span>
-        <span class="vd-item-sub">${esc(NOME_CONTA[v.conta] || '')}${v.empresa ? ` · ${esc(v.empresa)}` : ''}${v.origem === 'pedido' ? ' · <em>pedido da Produção</em>' : ''}</span>
+        <span class="vd-item-sub">${esc(NOME_CONTA[v.conta] || '')}${v.empresa ? ` · ${esc(v.empresa)}` : ''}</span>
       </button></li>`).join('');
     return `
       <section class="ge-cartao vd-lista">
-        <header><div><h3>Vendas diretas</h3><p>Lançadas aqui e pedidos da Produção marcados como pagos.</p></div>${nav}</header>
+        <header><div><h3>Vendas diretas</h3><p>Vendas feitas fora da loja e do Mercado Livre.</p></div>${nav}</header>
         <div class="vd-totais">
           <div><span>Total</span><strong>${esc(real(total))}</strong></div>
         </div>
@@ -99,7 +85,6 @@ export function criarVendaDireta(ctx) {
     if (e.target.closest('[data-vd="lancar"]')) { ctx.lancarVenda?.(); return; }
     const abrir = e.target.closest('[data-vd-abrir]')?.dataset.vdAbrir;
     if (abrir?.startsWith('vd-')) ctx.editarVenda?.(abrir.slice(3));
-    else if (abrir?.startsWith('pd-')) ctx.abrirRecebimento(abrir.slice(3));
   });
 
   return { conectar, render };
@@ -109,31 +94,4 @@ const NOMES_MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', '
 function nomeMesLongo(mes) {
   const [a, m] = mes.split('-').map(Number);
   return `${NOMES_MES[m - 1]}${a !== new Date().getFullYear() ? ` de ${a}` : ''}`;
-}
-
-// ---------- Pedido pago: onde o dinheiro caiu ----------
-// Abre a janela #dlgRecebimento e devolve { empresa, contaRecebimento } ou null (cancelou).
-export function perguntarRecebimento(pedido, { empresas = [], quem = '' } = {}) {
-  const dlg = $('#dlgRecebimento');
-  const form = $('#formRecebimento');
-  const u = lembrar();
-  const emp = empresas.filter(Boolean);
-  const empresa = pedido.empresa || (emp.includes(u.empresa) ? u.empresa : emp[0] || '');
-  $('#recebResumo').textContent = `${real(pedido.valor)} de ${pedido.cliente || 'cliente sem nome'}`;
-  $('#recebEmpresa').innerHTML = opcoes('empresa', emp, empresa);
-  $('#recebEmpresaCampo').hidden = emp.length < 2;
-  $('#recebConta').innerHTML = opcoes('conta', [...CONTAS, CONTA_LOJA], pedido.contaRecebimento || u.conta || 'sicredi');
-  return new Promise(resolve => {
-    let resposta = null;
-    const fim = () => { dlg.removeEventListener('close', fim); form.removeEventListener('submit', ok); resolve(resposta); };
-    const ok = e => {
-      e.preventDefault();
-      resposta = { empresa: cp(form, 'empresa')?.value || empresa, contaRecebimento: cp(form, 'conta').value };
-      guardar({ empresa: resposta.empresa, conta: resposta.contaRecebimento === 'loja' ? u.conta : resposta.contaRecebimento });
-      dlg.close();
-    };
-    dlg.addEventListener('close', fim);
-    form.addEventListener('submit', ok);
-    dlg.showModal();
-  });
 }

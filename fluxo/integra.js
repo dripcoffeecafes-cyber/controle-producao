@@ -1,11 +1,7 @@
 // Integrações do fluxo de caixa com as outras frentes do sistema (funções puras, sem tela e sem Firebase).
 //
-// 1) Vendas que já existem no sistema viram lançamentos sozinhas, uma vez só:
-//    - venda direta (tela Venda direta) e pedido da Produção marcado como Pago com a conta onde o dinheiro caiu:
-//      lançamento de entrada na conta (realizado no dia do pagamento);
-//    - pedido da Produção ainda não pago: entrada prevista com o que falta receber, no prazo do pedido;
-//      quando o pedido é pago, o previsto sai e entra o realizado; pago pela loja ou pelo Mercado Livre, o previsto
-//      só sai (o dinheiro chega pelo Pagar.me ou pelo Mercado Pago, que já entram sozinhos).
+// 1) Venda direta (tela Venda direta) vira lançamento de entrada na conta onde o dinheiro caiu, uma vez só.
+//    A Produção é um controle à parte (dono, 08/12/2026): pedido pago ou não pago não entra no fluxo.
 //    Cada lançamento leva a chave "int|<origem>", então nunca entra duas vezes. Se o fluxo já tem a mesma entrada
 //    lançada à mão (mesma conta, mesmo valor, até 3 dias), liga a ela em vez de criar outra. Se há um previsto
 //    parecido lançado à mão, não cria nada e avisa em Pendentes (baixa em previsto é decisão do dono).
@@ -23,39 +19,24 @@ const CHAVE = k => `int|${k}`;
 const conciliado = d => !!(d?.extrato?.id) || (d?.chaves || []).some(k => /^ofx\|/.test(k));
 const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-// Desejado: lista de { k (origem), doc } a partir das vendas diretas, dos pedidos e de quem os lançou.
+// Desejado: lista de { k (origem), doc } a partir das vendas diretas e de quem as lançou.
 // desde: vendas recebidas antes desse dia já estão no fluxo pelo histórico (extratos e painel antigo) e ficam de fora,
 // menos as lançadas pela tela única de lançamento (noFluxo: true), que entram em qualquer data.
 export const INTEGRA_DESDE = '2026-12-07';
-export function desejadosVendas({ diretas = [], pedidos = [], hoje, desde = INTEGRA_DESDE }) {
+export function desejadosVendas({ diretas = [], hoje, desde = INTEGRA_DESDE }) {
   const out = [];
   for (const v of diretas) {
     // lançada pela tela única de lançamento (noFluxo): entra no fluxo em qualquer data
     const conta = CONTA_FLUXO[v.conta]; if (!conta || !v.data || !(v.valor > 0) || (v.data < desde && !v.noFluxo)) continue;
-    const pedido = v.origem === 'pedido';
     // quem pagou, como foi digitado na venda (só texto do fluxo; o cadastro de clientes vem só da Betalabs)
     const quem = v.nomeInformado || v.cliente?.nome || '';
     out.push({ k: v.id, doc: {
-      tipo: 'entrada', categoria: pedido ? 'vendas-b2b' : 'vendas-avulsas', conta, valor: Math.round(v.valor * 100) / 100, data: v.data,
+      tipo: 'entrada', categoria: 'vendas-avulsas', conta, valor: Math.round(v.valor * 100) / 100, data: v.data,
       status: v.data <= hoje ? 'realizado' : 'previsto', forma: FORMA_DA_CONTA[v.conta] || 'outro',
       ...(quem ? { contraparte: quem } : {}),
-      descricao: (pedido ? 'Pedido pago' : 'Venda direta') + (quem ? `: ${quem}` : '') + (linha1(v.descricao) && !pedido ? ` (${linha1(v.descricao)})` : ''),
-      origem: 'integracao', fonte: pedido ? 'producao' : 'venda-direta',
-      obs: `Entrou sozinho pela ${pedido ? 'Produção (pedido marcado como Pago)' : 'venda lançada (aparece também em Vendas)'}, recebido em ${NOME_CONTA_VD[v.conta] || v.conta}${v.empresa ? `, ${v.empresa}` : ''}.`,
-    } });
-  }
-  for (const p of pedidos) {
-    if (p.status === 'cancelado' || p.pagamento === 'pago') continue;
-    const falta = Math.max(0, (Number(p.valor) || 0) - (p.pagamento === 'parcial' ? Number(p.valorPago) || 0 : 0));
-    // data: o prazo de entrega do pedido (é quando se espera receber); sem prazo, o dia em que foi cadastrado
-    const data = /^\d{4}-\d{2}-\d{2}$/.test(p.prazo || '') ? p.prazo : String(p.criadoEm || '').slice(0, 10) || hoje;
-    if (!(falta > 0)) continue;
-    out.push({ k: `pr-${p.id}`, doc: {
-      tipo: 'entrada', categoria: 'vendas-b2b', conta: 'sicredi', valor: Math.round(falta * 100) / 100, data, status: 'previsto', forma: 'pix',
-      ...(p.cliente ? { contraparte: String(p.cliente) } : {}),
-      descricao: `A receber: pedido ${p.cliente ? String(p.cliente) : ''}`.trim(),
-      origem: 'integracao', fonte: 'producao',
-      obs: `Entrou sozinho pela Produção: pedido ${p.pagamento === 'parcial' ? 'com pagamento parcial' : 'ainda não pago'}, ${p.prazo ? 'data do prazo de entrega' : 'sem prazo, data do cadastro'}. Quando o pedido for marcado como Pago, este previsto sai e entra o recebimento na conta escolhida.`,
+      descricao: 'Venda direta' + (quem ? `: ${quem}` : '') + (linha1(v.descricao) ? ` (${linha1(v.descricao)})` : ''),
+      origem: 'integracao', fonte: 'venda-direta',
+      obs: `Entrou sozinho pela venda lançada (aparece também em Vendas), recebido em ${NOME_CONTA_VD[v.conta] || v.conta}${v.empresa ? `, ${v.empresa}` : ''}.`,
     } });
   }
   return out;
@@ -89,7 +70,7 @@ export function planoIntegracao(desejados, docs, { hoje, agora, fontes = null })
     // previsto parecido lançado à mão: não cria nada, avisa (dar baixa é do dono)
     const prev = [...docs].filter(([id, d]) => d && !usados.has(id) && !nosso(d) && d.tipo === 'entrada' && d.status === 'previsto' && d.orcamento == null
       && d.conta === doc.conta && cent(d.valor) === cent(doc.valor) && Math.abs(dias(d.data, doc.data)) <= 10);
-    // a receber de pedido que já está previsto à mão (mesmo valor, até 15 dias, qualquer conta): liga a ele, não cria outro
+    // venda com data por vir que já está prevista à mão (mesmo valor, até 15 dias, qualquer conta): liga a ela, não cria outra
     if (doc.status === 'previsto') {
       const mao = [...docs].filter(([id, d]) => d && !usados.has(id) && !nosso(d) && d.tipo === 'entrada' && d.status === 'previsto' && d.orcamento == null
         && cent(d.valor) === cent(doc.valor) && Math.abs(dias(d.data, doc.data)) <= 15 && !(d.chaves || []).some(c => c.startsWith('int|')));
@@ -97,20 +78,20 @@ export function planoIntegracao(desejados, docs, { hoje, agora, fontes = null })
     }
     if (prev.length === 1 && doc.status === 'realizado') {
       usados.add(prev[0][0]);
-      analisar.push(`${doc.descricao} (${dm(doc.data)}, R$ ${String(doc.valor.toFixed(2)).replace('.', ',')}) entrou pela ${doc.fonte === 'producao' ? 'Produção' : 'Venda direta'}. O previsto "${prev[0][1].descricao}" de ${dm(prev[0][1].data)} parece ser a mesma venda: se for, dê baixa nele; o app não lançou de novo.`);
+      analisar.push(`${doc.descricao} (${dm(doc.data)}, R$ ${String(doc.valor.toFixed(2)).replace('.', ',')}) entrou pela Venda direta. O previsto "${prev[0][1].descricao}" de ${dm(prev[0][1].data)} parece ser a mesma venda: se for, dê baixa nele; o app não lançou de novo.`);
       continue;
     }
     const id = `int-${k}`.replace(/[^\w-]/g, '_');
     if (docs.has(id)) continue;
     itens.push({ id, antes: null, depois: { ...doc, chaves: [CHAVE(k)], criadoEm: agora } });
   }
-  // origem que sumiu (venda apagada, pedido pago ou cancelado): o lançamento criado por aqui sai, se ainda não foi conciliado
+  // origem que sumiu (venda apagada): o lançamento criado por aqui sai, se ainda não foi conciliado
   for (const [k, id] of porChave) {
     if (vistos.has(k)) continue;
     if (fontes && !fontes(k)) continue; // fonte que não foi lida nesta rodada: não apaga nada
     const a = docs.get(id);
     if (!nosso(a)) continue;
-    if (conciliado(a) || a.fixo === true) { analisar.push(`${a.descricao} (${dm(a.data)}) saiu da ${a.fonte === 'producao' ? 'Produção' : 'Venda direta'}, mas já está conciliado com o extrato: confira.`); continue; }
+    if (conciliado(a) || a.fixo === true) { analisar.push(`${a.descricao} (${dm(a.data)}) saiu da Venda direta, mas já está conciliado com o extrato: confira.`); continue; }
     itens.push({ id, antes: a, depois: null });
   }
   return { itens, analisar };

@@ -9,7 +9,7 @@ import { criarFinanceiro } from './financeiro.js';
 import { criarPainel } from './painel.js';
 import { criarRelatorios } from './relatorios.js';
 import { criarAssinaturas } from './assinaturas.js';
-import { criarVendaDireta, perguntarRecebimento } from './vendas-diretas.js';
+import { criarVendaDireta } from './vendas-diretas.js';
 import { criarFluxo } from './fluxo.js';
 import { criarDashProducao } from './producao-dash.js';
 
@@ -290,7 +290,6 @@ const relatorios = criarRelatorios({
 const vendaDireta = criarVendaDireta({
   store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a), quem: () => quem(),
   empresas: () => estado.config.empresas,
-  abrirRecebimento: id => trocarRecebimento(id),
   lancarVenda: () => fluxo.lancarVenda(), editarVenda: id => fluxo.editarVenda(id),
   // nomes dos clientes (Clientes) para sugerir ao digitar; o campo continua livre
   nomesClientes: () => (painel.dados()?.clientes || []).map(c => c.nome).sort((a, b) => a.localeCompare(b, 'pt-BR')),
@@ -443,25 +442,12 @@ async function avancar(id) {
   await salvar(novo, finalizado(novo) ? 'Pedido finalizado' : `Movido para ${ETAPAS[novo.status].toLowerCase()}`, antes);
 }
 
-// Pedido pago com valor: quem vê a Gestão diz onde o dinheiro caiu, e o pedido
-// passa a contar como venda direta (sem lançar de novo). Devolve false se a pessoa cancelou.
-async function dadosRecebimento(p) {
-  if (!podeFinanceiro() || !(Number(p.valor) > 0)) return {};
-  const r = await perguntarRecebimento(p, { empresas: estado.config.empresas, quem: quem() });
-  return r || false;
-}
-// Trocar onde caiu o dinheiro num pedido já pago (pela tela Venda direta)
-async function trocarRecebimento(id) {
-  const p = acharPedido(id); if (!p) return;
-  const r = await dadosRecebimento(p); if (!r) return;
-  await salvar({ ...p, ...r }, 'Pagamento atualizado', { ...p });
-}
-
+// A Produção é um controle à parte (dono, 08/12/2026): marcar Pago aqui não pergunta onde o dinheiro caiu e não
+// vira venda nem lançamento no fluxo de caixa.
 async function marcarPago(id) {
   const p = acharPedido(id); if (!p) return;
   const antes = { ...p };
-  const receb = await dadosRecebimento(p); if (receb === false) return;
-  const novo = { ...p, ...receb, pagamento: 'pago', valorPago: Number(p.valor) || 0, pagoEm: hojeISO() };
+  const novo = { ...p, pagamento: 'pago', valorPago: Number(p.valor) || 0, pagoEm: hojeISO() };
   await salvar(novo, finalizado(novo) ? 'Pedido finalizado' : 'Marcado como pago', antes);
 }
 
@@ -480,8 +466,7 @@ async function alternar(id, tipo) {
   } else if (tipo === 'pago') {
     if (p.pagamento === 'pago') { novo.pagamento = 'nao'; novo.valorPago = 0; novo.pagoEm = ''; msg = 'Pagamento desmarcado'; }
     else {
-      const receb = await dadosRecebimento(p); if (receb === false) return;
-      Object.assign(novo, receb, { pagamento: 'pago', valorPago: Number(p.valor) || 0, pagoEm: hojeISO() }); msg = 'Marcado como pago';
+      Object.assign(novo, { pagamento: 'pago', valorPago: Number(p.valor) || 0, pagoEm: hojeISO() }); msg = 'Marcado como pago';
     }
   } else return;
   if (finalizado(novo) && !finalizado(p)) msg = 'Pedido finalizado';
@@ -599,8 +584,6 @@ form.addEventListener('submit', async e => {
   };
   if (pagamento === 'pago' && existente?.pagamento !== 'pago') {
     p.pagoEm = hojeISO();
-    const receb = await dadosRecebimento(p); if (receb === false) return;
-    Object.assign(p, receb);
   }
   dlg.close();
   await salvar(p, existente ? 'Pedido salvo' : 'Pedido cadastrado');

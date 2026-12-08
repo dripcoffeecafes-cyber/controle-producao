@@ -64,6 +64,9 @@ const ImportarBC = (() => {
   const budgetDoMes = (docs, suf, ym) => { for (const [id, d] of docs) if (id.endsWith("-" + suf) && String(d.data || "").slice(0, 7) === ym && d.orcamento != null) return id; return ""; };
   const budgetDaData = (docs, suf, data) => { const id = data.replace(/-/g, "") + "-" + suf; return docs.has(id) ? id : budgetDoMes(docs, suf, data.slice(0, 7)); };
 
+  const SAFE2PAY_ASSINATURA = { categoria: "assinaturas", contraparte: "Safe2Pay (assinatura por Pix)", descricao: "Assinatura por Pix pela Safe2Pay (cliente não identificado)",
+    obs: "Repasse da Safe2Pay de uma assinatura paga por Pix; o extrato não diz de quem." };
+
   // combinações de vendas por Pix que, com a taxa do Safe2Pay descontada, dão o valor creditado
   function combinacoes(cands, alvoC, taxa) {
     const out = [], lista = cands.slice(0, 14);
@@ -120,7 +123,11 @@ const ImportarBC = (() => {
           const pert = prevs.filter((p) => p.tipoAqui === m.tipo && !usados.has(p.id) && Math.abs(diff(p.d.data, m.data)) <= 20 && nomeBate(m.memo, p.d) && Math.abs(p.c - m.c) <= Math.max(500, p.c * 0.2));
           if (pert.length) { it.cands = pert.map((p) => p.id); if (!it.nota) it.nota = "Previsto parecido (nome igual, valor ou data diferente): confira."; }
         }
-        const r = classificar(R, conta, m.tipo, m.memo);
+        let r = classificar(R, conta, m.tipo, m.memo);
+        // Safe2Pay entrando = repasse de assinatura paga por Pix (dono, 08/12/2026: pode ser de qualquer assinante, o extrato
+        // não diz de quem). Entra como assinatura sem cliente e não liga sozinho a nenhum previsto: se um só previsto de
+        // assinatura combinar, a leitura avisa "Pode ser o mesmo dinheiro" e o dono liga em Recebido > "É este".
+        if (!r && m.tipo === "entrada" && /SAFE2PAY/.test(semAc(m.memo))) r = SAFE2PAY_ASSINATURA;
         it.regra = r;
         if (it.cands.length || it.combos) it.acao = it.antigo ? "ignorar" : "revisar";
         else if (r && r.transferencia) it.acao = it.antigo ? "ignorar" : "novo";

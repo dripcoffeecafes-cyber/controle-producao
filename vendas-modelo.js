@@ -29,12 +29,9 @@ export const NOME_CONTA = Object.fromEntries([...CONTAS, CONTA_LOJA].map(c => [c
 const chaveNome = t => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const primeiraLinha = t => { const l = String(t || '').split('\n').map(x => x.trim()).find(Boolean) || ''; return l.length > 70 ? `${l.slice(0, 67)}...` : l; };
 
-// Vendas diretas, de duas origens, sem contar nada duas vezes:
-// 1. lançamentos da tela Venda direta (coleção vendasDiretas);
-// 2. pedidos da Produção marcados como Pago com a conta onde o dinheiro caiu (contaRecebimento).
-//    Pedido pago pela loja ou pelo Mercado Livre (contaRecebimento 'loja') e pedido sem a conta
-//    (pagos antes desta tela existir) ficam de fora.
-export function diretasDe(lancamentos = [], pedidos = []) {
+// Vendas diretas: os lançamentos da tela Venda direta (coleção vendasDiretas).
+// A Produção é um controle à parte (dono, 08/12/2026): pedido pago ou não pago na Produção não vira venda nem entra no fluxo.
+export function diretasDe(lancamentos = []) {
   const lista = [];
   const montar = (id, origem, x) => {
     const valor = n(x.valor);
@@ -55,10 +52,6 @@ export function diretasDe(lancamentos = [], pedidos = []) {
   for (const l of lancamentos) {
     if (!NOME_CONTA[l.conta] || l.conta === 'loja') continue;
     montar(`vd-${l.id}`, 'lancamento', l);
-  }
-  for (const p of pedidos) {
-    if (p.pagamento !== 'pago' || p.status === 'cancelado' || !p.contaRecebimento || p.contaRecebimento === 'loja') continue;
-    montar(`pd-${p.id}`, 'pedido', { ...p, data: p.pagoEm, conta: p.contaRecebimento, empresa: p.empresa });
   }
   return lista.sort((a, b) => a.data.localeCompare(b.data));
 }

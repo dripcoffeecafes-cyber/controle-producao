@@ -648,28 +648,6 @@
     </form>
   </dialog>
 
-  <!-- Pedido pago: onde o dinheiro caiu (vira venda direta, sem lançar de novo) -->
-  <dialog id="dlgRecebimento" class="sheet">
-    <form id="formRecebimento" method="dialog" novalidate>
-      <div class="sheet-topo">
-        <h2>Pedido pago</h2>
-        <button type="button" class="icon-btn" data-fechar aria-label="Fechar">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6.7 5.3a1 1 0 0 0-1.4 1.4L10.6 12l-5.3 5.3a1 1 0 1 0 1.4 1.4l5.3-5.3 5.3 5.3a1 1 0 0 0 1.4-1.4L13.4 12l5.3-5.3a1 1 0 0 0-1.4-1.4L12 10.6 6.7 5.3Z"/></svg>
-        </button>
-      </div>
-      <div class="sheet-corpo">
-        <p id="recebResumo" class="meta"></p>
-        <fieldset id="recebEmpresaCampo"><legend>Empresa</legend><div class="segmentado" id="recebEmpresa"></div></fieldset>
-        <fieldset><legend>Onde o dinheiro caiu</legend><div class="segmentado quebra" id="recebConta"></div></fieldset>
-        <p class="meta">Pago pela loja ou pelo Mercado Livre? Escolha essa opção: a venda já entra sozinha e não é contada duas vezes.</p>
-      </div>
-      <div class="sheet-rodape">
-        <span class="espaco"></span>
-        <button type="button" class="btn" data-fechar>Cancelar</button>
-        <button type="submit" class="btn btn-primary">Confirmar pagamento</button>
-      </div>
-    </form>
-  </dialog>
 
   <!-- Formulário do lead -->
   <dialog id="dlgLead" class="sheet">
