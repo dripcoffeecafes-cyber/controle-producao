@@ -61,10 +61,25 @@ export function grupoDe(id, d, { R = {}, rel = () => false, cartao = () => false
 }
 
 // lancs: lançamentos normalizados (normLanc) já filtrados como previstos; devolve os grupos com totais
+// Previsto avulso (do painel antigo, lançado à mão, de extrato ou fatura) que se repete em vários meses sem marca de série:
+// a mesma receita ou despesa vira um grupo só (mesmo tipo, conta, categoria e descrição sem o mês), para conferir de uma vez
+// (Adriano, 08/12/2026: "Porque você não agrupou, a mesma receita aparece em vários meses com lançamentos separados").
+const AVULSOS = new Set(['painel', 'manual', 'importado', 'fatura']);
+const MESES = /\b(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b(\/\d{2,4})?/g;
+export const semMes = t => limparRotulo(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/\b\d{1,2}\/\d{2,4}\b/g, ' ').replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, ' ').replace(MESES, ' ').replace(/\b20\d{2}\b/g, ' ')
+  .replace(/[^a-z0-9]+/g, ' ').trim();
+export const chaveSemelhante = (kind, l) => `s|${kind}|${l.tipo}|${l.conta}|${l.categoria}|${semMes(l.descricao || l.contraparte)}`;
+
 export function agrupar(lancs, op = {}) {
-  const G = new Map();
+  const G = new Map(), base = new Map(), nSem = new Map();
   for (const l of lancs) {
-    const g0 = grupoDe(l.id, l.raw, op);
+    const g0 = grupoDe(l.id, l.raw, op); base.set(l, g0);
+    if (AVULSOS.has(g0.kind)) { const k = chaveSemelhante(g0.kind, l); nSem.set(k, (nSem.get(k) || 0) + 1); }
+  }
+  for (const l of lancs) {
+    let g0 = base.get(l);
+    if (AVULSOS.has(g0.kind)) { const k = chaveSemelhante(g0.kind, l); if (nSem.get(k) > 1) g0 = { key: k, kind: g0.kind, semelhantes: true }; }
     let g = G.get(g0.key);
     if (!g) G.set(g0.key, (g = { ...g0, tipo: l.tipo, itens: [], c: 0, contas: new Set(), cats: new Set(), valores: new Set(), rotulo: '' }));
     g.itens.push(l); g.c += l.c; g.contas.add(l.conta); if (l.categoria) g.cats.add(l.categoria); g.valores.add(l.c);
@@ -165,8 +180,8 @@ export function aplicarRevisaoAssinaturas(v, rev = {}) {
 }
 
 // série que pode ter o valor mudado de uma vez
-export const mudaValorSerie = g => (g.kind === 'fixa' && g.tipo !== 'transferencia') || g.kind === 'bl' || g.kind === 'rep' || (g.kind === 'orc' && g.regra === 'fbor');
+export const mudaValorSerie = g => !!g.semelhantes || (g.kind === 'fixa' && g.tipo !== 'transferencia') || g.kind === 'bl' || g.kind === 'rep' || (g.kind === 'orc' && g.regra === 'fbor');
 // série que pode ser encerrada de um mês em diante
-export const excluiSerie = g => ['fixa', 'offline', 'bl', 'agregada', 'orc', 'rep', 'par'].includes(g.kind);
+export const excluiSerie = g => !!g.semelhantes || ['fixa', 'offline', 'bl', 'agregada', 'orc', 'rep', 'par'].includes(g.kind);
 // lançamento que só se confere (o valor vem do relatório da Pagar.me ou do Mercado Pago e sai sozinho quando libera)
 export const soConferir = g => g.kind === 'rel';

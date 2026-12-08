@@ -10,13 +10,13 @@
 import {
   addDays, monthOf, addMonths, validDate, cent, dm, mesNome, mesCurto, MES_CURTO, MES_LONGO, money, FORMAS,
   montarEstado, calcular, resultadoMes, aClassificar, marcarSocios, lerCopia, iso,
-  diaNoMes, planoRepeticoes, repeticoesVirtuais,
+  diaNoMes, planoRepeticoes, repeticoesVirtuais, normLanc,
 } from './fluxo/calculo.js';
 import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturasBetalabs, planoAssinaturasMes } from './fluxo/integra.js';
 import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, ranking, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
-import { ORIGENS, grupoDe, agrupar, assinatura, situacao, lapide, reviver, mesesDoGrupo, regrasSemSerie, parteDaRegra, regrasDeVolta, regrasComValor, aplicarRevisaoAssinaturas, sidDe, mudaValorSerie, excluiSerie, soConferir } from './fluxo/revisao.js';
+import { ORIGENS, grupoDe, agrupar, assinatura, situacao, lapide, reviver, mesesDoGrupo, regrasSemSerie, parteDaRegra, regrasDeVolta, regrasComValor, aplicarRevisaoAssinaturas, sidDe, mudaValorSerie, excluiSerie, soConferir, chaveSemelhante } from './fluxo/revisao.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -518,6 +518,13 @@ export function criarFluxo(ctx) {
   // o lançamento gravado de uma série (fora os excluídos), de um mês em diante
   function docsDaSerie(key, desde) {
     const op = opRev(), out = [];
+    if (key.startsWith('s|')) { // mesma receita ou despesa em vários meses, sem marca de série: os lançamentos do grupo
+      for (const [id, d] of S.col.lancamentos) {
+        if (!d || d.status !== 'previsto' || d.excluido || d.pulado || String(d.data || '').slice(0, 7) < desde) continue;
+        const l = normLanc(id, d); if (l && chaveSemelhante(grupoDe(id, d, op).kind, l) === key) out.push([id, d]);
+      }
+      return out;
+    }
     for (const [id, d] of S.col.lancamentos) {
       if (!d || d.status !== 'previsto' || d.excluido || d.pulado || String(d.data || '').slice(0, 7) < desde) continue;
       if (grupoDe(id, d, op).key === key) out.push([id, d]);
@@ -547,7 +554,7 @@ export function criarFluxo(ctx) {
   }
   function corpoRev(g) {
     const conf = cfg('revisao').conferidos || {}, sit = situacao(g, conf), meses = mesesDoGrupo(g), k = g.key;
-    const ajuda = g.kind === 'orc' ? AJUDA_ORC[g.regra] || AJUDA_REV.orc : AJUDA_REV[g.kind] || '';
+    const ajuda = (g.kind === 'orc' ? AJUDA_ORC[g.regra] || AJUDA_REV.orc : AJUDA_REV[g.kind] || '') + (g.semelhantes ? ' Juntei os meses com a mesma descrição, conta e categoria: as ações valem para todos eles (ou para um só, na linha do mês).' : '');
     const serie = excluiSerie(g) && !soConferir(g), armS = S.rv.armado === `sr|${k}`;
     const desde = S.rv.desde[k] && meses.includes(S.rv.desde[k]) ? S.rv.desde[k] : meses[0];
     const blocoSerie = serie ? `<div class="fx-rv-linha"><label>Excluir a série a partir de <select data-rv-desde="${esc(k)}">${meses.map(m => `<option value="${m}"${m === desde ? ' selected' : ''}>${esc(mesCurto(m))}</option>`).join('')}</select></label>
@@ -699,7 +706,7 @@ export function criarFluxo(ctx) {
     const consumo = new Map(); for (const [, d] of S.col.lancamentos) if (d?.orcamentoDe) consumo.set(d.orcamentoDe, (consumo.get(d.orcamentoDe) || 0) + cent(d.valor));
     let manuais = 0;
     for (const [id, d] of docsDaSerie(key, mes)) {
-      if (d.fixo === true || d.manual) { manuais++; continue; }
+      if ((d.fixo === true || d.manual) && !g.semelhantes) { manuais++; continue; }
       const novo = { ...d, alteradoEm: agora };
       if (d.repete) novo.repete = { ...d.repete, valor };
       if (d.orcamento != null) { novo.orcamento = valor; novo.valor = Math.max(0, cent(valor) - (consumo.get(id) || 0)) / 100; } else novo.valor = valor;
