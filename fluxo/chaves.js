@@ -321,7 +321,8 @@ const ChavesBC = (() => {
     const juros = !ass && (r.conta === "pagarme" || r.conta === "mercado-pago");
     if (c < v * 0.95 || c > v * (juros ? 1.25 : 1.05)) return null;
     const dd = diasEntre(String(r.data), String(p.data));
-    if (dd < (ass ? -10 : -45) || dd > (ass ? 31 : 60)) return null;
+    // pedido da Betalabs: o Pix pode cair muitos dias depois (dono, 08/12/2026), então sem limite depois do pedido
+    if (dd < (ass ? -10 : -45) || (!(p.fonte === "betalabs-pedido") && dd > (ass ? 31 : 60))) return null;
     const nome = palavras((p.descricao || "") + " " + (p.contraparte || ""));
     const comum = palavras((r.descricao || "") + " " + (r.contraparte || "") + " " + (r.obs || "")).filter((w) => nome.includes(w)).length;
     return { comum, nota: Math.abs(c - v) / v + Math.abs(dd) / 60 - Math.min(comum, 2) * 0.4 };

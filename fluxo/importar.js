@@ -107,8 +107,10 @@ const ImportarBC = (() => {
         const dup = reais.find((r) => r.tipoAqui === m.tipo && r.c === m.c && Math.abs(diff(r.d.data, m.data)) <= 3 && !usados.has(r.id));
         if (dup) { usados.add(dup.id); it.acao = "ignorar"; it.alvo = dup.id; it.nota = "Já lançado: " + dup.d.descricao + "."; it.dup = true; itens.push(it); continue; }
         if (ate && m.data <= ate) { it.acao = "ignorar"; it.nota = "Data anterior à última conciliação desta conta (" + ate.split("-").reverse().join("/") + ") e sem lançamento igual: confira antes de gravar."; it.antigo = true; }
-        // pedido da Betalabs a receber: o cliente pode pagar bem depois do pedido (até 60 dias)
-        const perto = (p) => Math.abs(diff(p.d.data, m.data)) <= 10 || (p.d.fonte === "betalabs-pedido" && diff(m.data, p.d.data) >= -3 && diff(m.data, p.d.data) <= 60);
+        // pedido da Betalabs a receber: o Pix pode cair muitos dias depois do pedido (dono, 08/12/2026), então vale qualquer data
+        // a partir de 3 dias antes do pedido; com mais de um pedido parecido em aberto, vira pergunta ("É este?")
+        const pedidoBL = (p) => p.d.fonte === "betalabs-pedido" && diff(m.data, p.d.data) >= -3;
+        const perto = (p) => Math.abs(diff(p.d.data, m.data)) <= 10 || pedidoBL(p);
         const mesmo = prevs.filter((p) => p.tipoAqui === m.tipo && p.c === m.c && perto(p) && !usados.has(p.id));
         const comNome = mesmo.filter((p) => nomeBate(m.memo, p.d));
         let exato = mesmo.length === 1 ? mesmo[0] : comNome.length === 1 ? comNome[0] : null;
@@ -124,12 +126,12 @@ const ImportarBC = (() => {
         // repasse da Safe2Pay de um pedido da Betalabs a receber: a taxa real varia (2,81% em 02/12/2026), então aceita
         // de 0 a 4% (ou até R$ 4) abaixo do pedido; só liga sozinho se um único pedido servir
         if (it.acao === "novo" && !it.combos && m.tipo === "entrada" && /SAFE2PAY/.test(semAc(m.memo))) {
-          const um = prevs.filter((p) => p.tipoAqui === "entrada" && p.d.fonte === "betalabs-pedido" && !usados.has(p.id) && p.c > m.c && p.c - m.c <= Math.max(Math.round(p.c * 0.04), 400) && diff(m.data, p.d.data) >= -3 && diff(m.data, p.d.data) <= 30);
+          const um = prevs.filter((p) => p.tipoAqui === "entrada" && p.d.fonte === "betalabs-pedido" && !usados.has(p.id) && p.c > m.c && p.c - m.c <= Math.max(Math.round(p.c * 0.04), 400) && pedidoBL(p));
           if (um.length === 1 && !it.antigo) { it.acao = "repasse"; it.combo = [um[0].id]; usados.add(um[0].id); itens.push(it); continue; }
           if (um.length > 1 && !it.cands.length) { it.cands = um.map((p) => p.id); it.nota = "Repasse da Safe2Pay que pode ser mais de um pedido da Betalabs: confira."; }
         }
         if (!it.cands.length) {
-          const pert = prevs.filter((p) => p.tipoAqui === m.tipo && !usados.has(p.id) && Math.abs(diff(p.d.data, m.data)) <= 20 && nomeBate(m.memo, p.d) && Math.abs(p.c - m.c) <= Math.max(500, p.c * 0.2));
+          const pert = prevs.filter((p) => p.tipoAqui === m.tipo && !usados.has(p.id) && (Math.abs(diff(p.d.data, m.data)) <= 20 || pedidoBL(p)) && nomeBate(m.memo, p.d) && Math.abs(p.c - m.c) <= Math.max(500, p.c * 0.2));
           if (pert.length) { it.cands = pert.map((p) => p.id); if (!it.nota) it.nota = "Previsto parecido (nome igual, valor ou data diferente): confira."; }
         }
         let r = classificar(R, conta, m.tipo, m.memo);

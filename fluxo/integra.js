@@ -103,7 +103,7 @@ export function planoIntegracao(desejados, docs, { hoje, agora, fontes = null, t
     // pedido da Betalabs cujo dinheiro já entrou no Sicredi antes de o app criar o a receber: liga a esse crédito
     if (doc.fonte === 'betalabs-pedido') {
       const livre = ([id, d]) => d && !usados.has(id) && !nosso(d) && d.tipo === 'entrada' && d.status === 'realizado' && d.conta === doc.conta
-        && !d.ligadoA && !d.orcamentoDe && !(d.chaves || []).some(c => c.startsWith('int|')) && dias(d.data, doc.data) >= -3 && dias(d.data, doc.data) <= 30;
+        && !d.ligadoA && !d.orcamentoDe && !(d.chaves || []).some(c => c.startsWith('int|')) && dias(d.data, doc.data) >= -3; // o Pix pode cair muitos dias depois do pedido (dono, 08/12/2026): sem limite depois
       const igualV = [...docs].filter(x => livre(x) && cent(x[1].valor) === cent(doc.valor));
       if (igualV.length === 1) { const [id, d] = igualV[0]; usados.add(id); itens.push({ id, antes: d, depois: { ...d, chaves: [...(d.chaves || []), CHAVE(k)], alteradoEm: agora } }); continue; }
       // repasse da Safe2Pay (Pix pago pela loja): chega com a taxa descontada; um só crédito que fecha com este pedido.
