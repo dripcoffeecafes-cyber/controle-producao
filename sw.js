@@ -24,7 +24,7 @@ const ARQUIVOS = [
   'relatorios.js', 'assinaturas.js', 'assinaturas-modelo.js',
   'graficos.js', 'dash.js', 'producao-dash.js',
   'vendas-modelo.js', 'vendas-diretas.js',
-  'fluxo.js', 'fluxo/calculo.js', 'fluxo/importar.js', 'fluxo/relatorios.js', 'fluxo/chaves.js', 'fluxo/rotina.js', 'fluxo/motor.js', 'fluxo/integra.js', 'fluxo/dre.js', 'fluxo/revisao.js', 'dre.js',
+  'fluxo.js', 'fluxo/calculo.js', 'fluxo/importar.js', 'fluxo/relatorios.js', 'fluxo/chaves.js', 'fluxo/rotina.js', 'fluxo/motor.js', 'fluxo/integra.js', 'fluxo/dre.js', 'fluxo/revisao.js', 'fluxo/projetado.js', 'dre.js',
   'tema.css',
   'acesso.js',
   'regras-kit.js',
