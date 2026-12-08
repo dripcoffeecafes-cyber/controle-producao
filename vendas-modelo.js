@@ -157,9 +157,25 @@ export function vendasDe(docs = {}, diretas = []) {
     // o cliente é o da Betalabs (única fonte do cadastro)
     if (b.cliente?.id) v.cliente = { id: `bl:${b.cliente.id}`, nome: b.cliente.nome || 'Cliente sem nome' };
     if (b.assinatura?.id) v.assinatura = String(b.assinatura.id);
-    if ((b.assinaturas || []).length) v.canal = 'clube';
+    if (doClube(b)) v.canal = 'clube';
     if (b.custo != null) v.custo = n(b.custo);
   };
+  // A API de pedidos da Betalabs traz de cada item só o código, a quantidade e o preço (sem o nome).
+  // Pedido de assinatura (primeira cobrança ou renovação) é do Clube e o item leva o nome do plano.
+  // Outros itens: o nome do mesmo produto visto em outro lugar (pedido da Betalabs ou item do Pagar.me com o mesmo código);
+  // sem nenhum, o código, para não juntar produtos diferentes num "Item da loja" só.
+  const planoDe = new Map(), planoPorId = new Map();
+  for (let k = 1; k <= (n(docs.assinaturas_betalabs?.partes) || 0); k++) for (const a of docs[`assinaturas_betalabs_p${k}`]?.assinaturas || []) {
+    if (a?.plano?.nome) { planoDe.set(String(a.id), a.plano.nome); if (a.plano.id) planoPorId.set(String(a.plano.id), a.plano.nome); }
+  }
+  const nomeProd = new Map();
+  for (const b of betalabs) for (const i of b.itens || []) if (i?.nome) { if (i.produto) nomeProd.set(`c:${i.produto}`, i.nome); if (i.sku) nomeProd.set(`c:${i.sku}`, i.nome); }
+  for (const id of Object.keys(docs)) if (/^pagarme_\d{4}-\d{2}$/.test(id)) for (const p of docs[id]?.pedidos || []) for (const i of p.itens || []) if (i?.codigo && i.nome && !nomeProd.has(`c:${i.codigo}`)) nomeProd.set(`c:${i.codigo}`, i.nome);
+  const doClube = b => Boolean((b.assinaturas || []).length || b.assinatura?.id);
+  const nomeItemBL = (i, b, unico) => i.nome
+    || (doClube(b) && unico ? planoDe.get(String(b.assinatura?.id ?? b.assinaturas?.[0])) || planoPorId.get(String(b.assinatura?.plano)) || 'Assinatura do Clube' : '')
+    || nomeProd.get(`c:${i.produto}`) || nomeProd.get(`c:${i.sku}`)
+    || (doClube(b) ? 'Item do Clube' : i.sku ? `Produto da loja (SKU ${i.sku})` : i.produto ? `Produto da loja (código ${i.produto})` : 'Item da loja');
   for (const b of betalabs) {
     const v = b.transacao ? porTransacao.get(String(b.transacao)) : null;
     if (v && !usados.has(v)) juntar(v, b); else sobra.push(b);
@@ -173,11 +189,11 @@ export function vendasDe(docs = {}, diretas = []) {
     if (!betalabsPago(b) || total <= 0) continue;
     const d = diretas.find(x => !x.betalabs && mesmaVendaDireta(x, b));
     if (d) { d.betalabs = String(b.id); if (b.cliente?.id) d.cliente = { id: `bl:${b.cliente.id}`, nome: b.cliente.nome || 'Cliente sem nome' }; continue; }
-    let itens = (b.itens || []).map(i => ({ nome: i.nome || 'Item da loja', qtd: n(i.qtd) || 1, valor: (n(i.qtd) || 1) * n(i.preco) }));
+    let itens = (b.itens || []).map((i, _, todos) => ({ nome: nomeItemBL(i, b, todos.length === 1), qtd: n(i.qtd) || 1, valor: (n(i.qtd) || 1) * n(i.preco) }));
     if (!itens.length) itens = [{ nome: 'Pedido da loja', qtd: 1, valor: total }];
     lista.push({
       id: `bl-${b.id}`, data: b.data, mes: b.data.slice(0, 7),
-      canal: (b.assinaturas || []).length || itens.some(i => ehClube(i.nome)) ? 'clube' : 'loja',
+      canal: doClube(b) || itens.some(i => ehClube(i.nome)) ? 'clube' : 'loja',
       valor: total, liquido: null, forma: FORMA_BL[b.formaTipo] || null, itens,
       cliente: b.cliente?.id ? { id: `bl:${b.cliente.id}`, nome: b.cliente.nome || 'Cliente sem nome' } : null,
       ...(b.custo != null ? { custo: n(b.custo) } : {}), betalabs: String(b.id), ...(b.assinatura?.id ? { assinatura: String(b.assinatura.id) } : {}),

@@ -8,7 +8,7 @@
 // O que não bate vai para Pendentes. Pagamento a sócio sempre pergunta antes de classificar. Nada é separado por sócio.
 
 import {
-  addDays, monthOf, addMonths, validDate, cent, dm, mesNome, mesCurto, MES_CURTO, money, FORMAS,
+  addDays, monthOf, addMonths, validDate, cent, dm, mesNome, mesCurto, MES_CURTO, MES_LONGO, money, FORMAS,
   montarEstado, calcular, resultadoMes, aClassificar, marcarSocios, lerCopia, iso,
   diaNoMes, planoRepeticoes, repeticoesVirtuais,
 } from './fluxo/calculo.js';
@@ -29,6 +29,10 @@ const guardarVenda = o => { try { localStorage.setItem(LS_VENDA, JSON.stringify(
 // até onde mostrar o planejado (escolha na tela, guardada no aparelho): sem limite de 24 meses
 const HORIZ = [[6, '6 meses'], [12, '1 ano'], [24, '2 anos'], [36, '3 anos'], [60, '5 anos'], [120, '10 anos']];
 const lerHoriz = () => { try { const n = Number(localStorage.getItem('fx-horizonte')); return HORIZ.some(([m]) => m === n) ? n : 12; } catch { return 12; } };
+// "Personalizado": a pessoa escolhe o mês e o ano em que termina (guardado como AAAA-MM), até 10 anos à frente como a maior opção
+const HORIZ_MAX = 120;
+const lerHorizFim = () => { try { const v = localStorage.getItem('fx-horizonte-fim') || ''; return /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : ''; } catch { return ''; } };
+const mesesEntre = (de, ate) => (Number(ate.slice(0, 4)) - Number(de.slice(0, 4))) * 12 + Number(ate.slice(5, 7)) - Number(de.slice(5, 7));
 const ABAS = [['hoje', 'Visão geral'], ['agenda', 'A pagar e receber'], ['lanc', 'Lançamentos'], ['mes', 'Mês'], ['importar', 'Importar'], ['pend', 'Pendentes']];
 
 // ---------- motor de importação do painel (scripts clássicos, carregados uma vez) ----------
@@ -111,7 +115,7 @@ export function graficoSaldo(serie, { largura = 640, altura = 220, reserva = 0, 
 export function criarFluxo(ctx) {
   // ctx: { store, pode, toast, quem, hoje?, empresas?, nomesClientes?, abrirPedido? }
   const area = $('#areaFluxo');
-  const S = { col: {}, pg: undefined, mp: undefined, receb: null, vendas: undefined, diretas: undefined, pedidos: undefined, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', filtroTipo: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, versao: 0, soReal: false, horiz: lerHoriz() };
+  const S = { col: {}, pg: undefined, mp: undefined, receb: null, vendas: undefined, diretas: undefined, pedidos: undefined, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', filtroTipo: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, versao: 0, soReal: false, horiz: lerHoriz(), horizFim: lerHorizFim() };
   const hoje = () => (ctx.hoje ? ctx.hoje() : hojeISO());
   const visivel = () => area && !area.hidden;
   let memo = null;
@@ -143,6 +147,23 @@ export function criarFluxo(ctx) {
   // é calculado aqui, na hora de mostrar, e nunca gravado.
   const noBanco = () => Math.max(1, Math.min(36, Number(cfg('regras').mesesAFrente) || 24));
   const fimHoriz = () => addDays(addMonths(monthOf(hoje()), S.horiz + 1) + '-01', -1);
+  // no Personalizado, os meses contam de hoje até o mês escolhido (refeito a cada abertura, porque o mês atual muda)
+  const ajustarHoriz = () => { if (S.horizFim) S.horiz = Math.max(0, Math.min(HORIZ_MAX, mesesEntre(monthOf(hoje()), S.horizFim))); };
+  const guardarHoriz = () => { try {
+    if (S.horizFim) localStorage.setItem('fx-horizonte-fim', S.horizFim);
+    else { localStorage.removeItem('fx-horizonte-fim'); localStorage.setItem('fx-horizonte', String(S.horiz)); }
+  } catch { /* sem guardar */ } };
+  function htmlHoriz() {
+    const pers = !!S.horizFim, ini = monthOf(hoje()), ult = addMonths(ini, HORIZ_MAX), fim = addMonths(ini, S.horiz), ano = fim.slice(0, 4);
+    const sel = `<select data-fx-horiz aria-label="Até quando mostrar o planejado">${HORIZ.map(([m, t]) => `<option value="${m}"${!pers && m === S.horiz ? ' selected' : ''}>${t}</option>`).join('')}<option value="p"${pers ? ' selected' : ''}>Personalizado</option></select>`;
+    if (!pers) return `<label class="fx-horiz">Planejado até ${sel}</label>`;
+    const anos = []; for (let a = Number(ini.slice(0, 4)); a <= Number(ult.slice(0, 4)); a++) anos.push(String(a));
+    const meses = MES_LONGO.map((nome, i) => { const mm = String(i + 1).padStart(2, '0'), ym = `${ano}-${mm}`, fora = ym < ini || ym > ult;
+      return `<option value="${mm}"${ym === fim ? ' selected' : ''}${fora ? ' disabled' : ''}>${nome}</option>`; }).join('');
+    return `<label class="fx-horiz">Planejado até ${sel}</label><span class="fx-horiz fx-horiz-pers">
+      <select data-fx-horiz-mes aria-label="Mês em que termina o planejado">${meses}</select>
+      <select data-fx-horiz-ano aria-label="Ano em que termina o planejado">${anos.map(a => `<option value="${a}"${a === ano ? ' selected' : ''}>${a}</option>`).join('')}</select></span>`;
+  }
   const dataLonga = t => `${dm(t)}/${t.slice(0, 4)}`;
   function virtuais() {
     const docs = S.col.lancamentos, h = hoje(), fim = fimHoriz(), limite = addMonths(monthOf(h), noBanco());
@@ -295,7 +316,7 @@ export function criarFluxo(ctx) {
     </div><button type="button" class="btn btn-primary ge-acao-venda" data-fx="novo">+ Lançamento</button></div>
     <div class="ge-filtros fx-visao"><button type="button" class="btn fx-so-real" data-fx-real aria-pressed="${S.soReal}">Só realizado</button>
       ${S.soReal ? '<span class="fx-visao-nota">Mostrando só o que já entrou e saiu. Toque de novo para ver tudo.</span>'
-        : `<label class="fx-horiz">Planejado até <select data-fx-horiz aria-label="Até quando mostrar o planejado">${HORIZ.map(([m, t]) => `<option value="${m}"${m === S.horiz ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`}</div>`;
+        : htmlHoriz()}</div>`;
   }
 
   // ---------- Visão geral (tela inicial) ----------
@@ -1025,6 +1046,7 @@ export function criarFluxo(ctx) {
   // ---------- render ----------
   function render() {
     if (!area) return;
+    ajustarHoriz();
     if (!ctx.pode()) { area.innerHTML = '<div class="ge-pagina"><div class="ge-vazio-grande"><h2>Sem acesso</h2><p>Esta área aparece só para os sócios.</p></div></div>'; return; }
     if (S.erro) {
       const msg = S.erro?.code === 'permission-denied' ? 'Sem permissão para ler o fluxo de caixa. As regras de acesso do fluxo ainda não foram publicadas no Firebase, ou a sua conta não tem o Financeiro ligado.' : 'Não foi possível carregar o fluxo de caixa agora. Verifique a internet.';
@@ -1080,7 +1102,20 @@ export function criarFluxo(ctx) {
       li.insertAdjacentHTML('beforeend', `<ul class="fx-sub">${g.itens.concat(g.pag || []).map(l => `<li><button type="button" class="fx-item-corpo" data-fx-abrir2="${esc(l.id)}"><span class="fx-data">${dm(l.raw.dataCompra || l.data)}</span><span class="fx-desc">${esc(l.descricao || '')}</span>${sinal(l)}</button></li>`).join('')}</ul>`);
       $$('[data-fx-abrir2]', li).forEach(x => x.addEventListener('click', () => abrirForm(x.dataset.fxAbrir2))); }));
     $('[data-fx-real]', area)?.addEventListener('click', () => { S.soReal = !S.soReal; if (S.soReal && S.aba === 'agenda') S.aba = 'hoje'; render(); });
-    $('[data-fx-horiz]', area)?.addEventListener('change', e => { S.horiz = Number(e.target.value) || 12; try { localStorage.setItem('fx-horizonte', String(S.horiz)); } catch { /* sem guardar */ } render(); });
+    $('[data-fx-horiz]', area)?.addEventListener('change', e => {
+      // Personalizado começa no mês em que o planejado já terminava; depois a pessoa troca o mês e o ano ao lado
+      if (e.target.value === 'p') S.horizFim = addMonths(monthOf(hoje()), S.horiz);
+      else { S.horiz = Number(e.target.value) || 12; S.horizFim = ''; }
+      guardarHoriz(); render();
+    });
+    const mudarFimHoriz = () => {
+      const ini = monthOf(hoje()), ult = addMonths(ini, HORIZ_MAX);
+      let ym = `${$('[data-fx-horiz-ano]', area).value}-${$('[data-fx-horiz-mes]', area).value}`;
+      if (ym < ini) ym = ini; if (ym > ult) ym = ult;
+      S.horizFim = ym; guardarHoriz(); render();
+    };
+    $('[data-fx-horiz-mes]', area)?.addEventListener('change', mudarFimHoriz);
+    $('[data-fx-horiz-ano]', area)?.addEventListener('change', mudarFimHoriz);
     $$('[data-fx-mes]', area).forEach(b => b.addEventListener('click', () => { S.mes = b.dataset.fxMes; render(); }));
     $$('[data-fx-mesl]', area).forEach(b => b.addEventListener('click', () => { S.mesLanc = b.dataset.fxMesl; render(); }));
     $('[data-fx-conta]', area)?.addEventListener('change', e => { S.filtroConta = e.target.value; render(); });
