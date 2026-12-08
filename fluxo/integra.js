@@ -172,7 +172,7 @@ export function planoIntegracao(desejados, docs, { hoje, agora, fontes = null, t
     if (vistos.has(k) || /\|taxa$/.test(k)) continue;
     if (fontes && !fontes(k)) continue; // fonte que não foi lida nesta rodada: não apaga nada
     const a = docs.get(id);
-    if (!nosso(a)) continue;
+    if (!nosso(a) || a.excluido) continue; // excluído da previsão pelo dono: fica como está, sem aviso
     if (conciliado(a) || a.fixo === true) { analisar.push(`${a.descricao} (${dm(a.data)}) saiu da Venda direta, mas já está conciliado com o extrato: confira.`); continue; }
     itens.push({ id, antes: a, depois: null });
   }

@@ -16,6 +16,7 @@ import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturas
 import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, ranking, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
+import { ORIGENS, grupoDe, agrupar, assinatura, situacao, lapide, reviver, mesesDoGrupo, regrasSemSerie, parteDaRegra, regrasDeVolta, regrasComValor, aplicarRevisaoAssinaturas, sidDe, mudaValorSerie, excluiSerie, soConferir } from './fluxo/revisao.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -34,7 +35,7 @@ const lerHoriz = () => { try { const n = Number(localStorage.getItem('fx-horizon
 const HORIZ_MAX = 120;
 const lerHorizFim = () => { try { const v = localStorage.getItem('fx-horizonte-fim') || ''; return /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : ''; } catch { return ''; } };
 const mesesEntre = (de, ate) => (Number(ate.slice(0, 4)) - Number(de.slice(0, 4))) * 12 + Number(ate.slice(5, 7)) - Number(de.slice(5, 7));
-const ABAS = [['hoje', 'Visão geral'], ['agenda', 'A pagar e receber'], ['lanc', 'Lançamentos'], ['mes', 'Mês'], ['importar', 'Importar'], ['pend', 'Pendentes']];
+const ABAS = [['hoje', 'Visão geral'], ['agenda', 'A pagar e receber'], ['rev', 'Revisar previstos'], ['lanc', 'Lançamentos'], ['mes', 'Mês'], ['importar', 'Importar'], ['pend', 'Pendentes']];
 
 // ---------- motor de importação do painel (scripts clássicos, carregados uma vez) ----------
 export const VERSAO_MOTOR = '';
@@ -116,7 +117,8 @@ export function graficoSaldo(serie, { largura = 640, altura = 220, reserva = 0, 
 export function criarFluxo(ctx) {
   // ctx: { store, pode, toast, quem, hoje?, empresas?, nomesClientes?, abrirPedido? }
   const area = $('#areaFluxo');
-  const S = { col: {}, pg: undefined, mp: undefined, receb: null, vendas: undefined, diretas: undefined, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', filtroTipo: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, baixaPerg: null, versao: 0, soReal: false, horiz: lerHoriz(), horizFim: lerHorizFim() };
+  const S = { col: {}, pg: undefined, mp: undefined, receb: null, vendas: undefined, diretas: undefined, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', filtroTipo: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, baixaPerg: null, versao: 0, soReal: false, horiz: lerHoriz(), horizFim: lerHorizFim(),
+    rv: { tipo: 'entrada', per: 12, sit: 'conferir', origem: '', conta: '', busca: '', armado: '', abertos: new Set(), desde: {} } };
   const hoje = () => (ctx.hoje ? ctx.hoje() : hojeISO());
   const visivel = () => area && !area.hidden;
   let memo = null;
@@ -197,7 +199,13 @@ export function criarFluxo(ctx) {
     const s = ctx.store(), agora = new Date().toISOString(), rid = ridNovo();
     const enxuto = itens.map(x => ({ id: x.id, antes: x.antes || null, depois: x.depois || null }));
     await s.gravarFluxo('registro', [{ id: rid, dados: { em: agora, titulo, tipo, n: itens.length, itens: enxuto, por: ctx.quem?.() || '', ...extra } }]);
-    await s.gravarFluxo('lancamentos', itens.map(x => ({ id: x.id, dados: x.depois || null })));
+    // configuração junto (revisão dos previstos: regras e revisão), antes dos lançamentos, para as regras não refazerem
+    // o que acabou de sair; fica no registro com o antes e o depois, e o Desfazer devolve
+    const S0 = S.regrasRodando; S.regrasRodando = true;
+    try {
+      if ((extra.config || []).length) await s.gravarFluxo('config', extra.config.map(c => ({ id: c.id, dados: c.depois || null })));
+      if (itens.length) await s.gravarFluxo('lancamentos', itens.map(x => ({ id: x.id, dados: x.depois || null })));
+    } finally { S.regrasRodando = S0; }
     return rid;
   }
   function idNovo(data, usados = new Set()) {
@@ -310,7 +318,7 @@ export function criarFluxo(ctx) {
   }
 
   function abas() {
-    const n = pendentes().n, lista = S.soReal ? ABAS.filter(([id]) => id !== 'agenda') : ABAS;
+    const n = pendentes().n, lista = S.soReal ? ABAS.filter(([id]) => id !== 'agenda' && id !== 'rev') : ABAS;
     return `<div class="ge-filtros fx-abas" role="toolbar" aria-label="Telas do fluxo de caixa"><div class="ge-segmento" role="radiogroup" aria-label="Tela">
       ${lista.map(([id, nome]) => `<button type="button" role="radio" aria-checked="${S.aba === id}" data-fx-aba="${id}">${esc(nome)}${id === 'pend' && n ? ` <b class="fx-badge">${n}</b>` : ''}</button>`).join('')}
     </div><button type="button" class="btn btn-primary ge-acao-venda" data-fx="novo">+ Lançamento</button></div>
@@ -467,6 +475,283 @@ export function criarFluxo(ctx) {
         { sub: `Entradas ${esc(money(ent))} · saídas ${esc(money(sai))} (transferências não contam).` })}`;
   }
 
+  // ---------- Revisar previstos ----------
+  // Os previstos agrupados por série (regras, assinaturas, repetições, parcelas) ou um a um, para o dono conferir, ajustar
+  // ou excluir (Adriano, 08/12/2026: "me traz em uma lista dinâmica para que eu a avalie se esta certo, se precisar excluir
+  // ou ajustar"). Excluir vira lápide (valor 0, fixo): não volta com as regras, o coletor nem a integração, e fica em
+  // Excluídos com Voltar. "Está certo" fica em config/revisao; série encerrada em config/revisao-series; assinatura da
+  // Betalabs tirada da previsão ou com outro valor em config/revisao-assinaturas (a Betalabs nunca é alterada).
+  const PER_REV = [[0, 'Este mês e os atrasados'], [3, 'Até 3 meses'], [6, 'Até 6 meses'], [12, 'Até 12 meses'], [-1, 'Até o fim do planejado']];
+  const SIT_REV = [['conferir', 'A conferir'], ['certo', 'Conferidos'], ['todos', 'Todos'], ['excl', 'Excluídos']];
+  const TIPO_REV = [['entrada', 'Receitas'], ['saida', 'Despesas'], ['transferencia', 'Transferências']];
+  const AJUDA_REV = {
+    fixa: 'Conta fixa das regras. Excluir a série encerra a regra; mudar o valor vale deste mês em diante.',
+    offline: 'Assinatura paga por fora, das regras. O valor vem do plano ou da Betalabs.',
+    bl: 'Assinatura da Betalabs paga por Pix ou outra forma: um previsto por mês com o valor da última cobrança. Mudar aqui vale só para a previsão do fluxo; a Betalabs não é alterada.',
+    agregada: 'Soma das assinaturas ativas na Betalabs nesta forma de pagamento, recalculada sozinha. Para tirar uma assinatura da conta, use "Quem compõe".',
+    orc: 'Calculado pelas regras: é estimativa e o valor muda sozinho.',
+    assmes: 'Cobrança deste mês de uma assinatura da Betalabs. Sai sozinha quando o dinheiro entra.',
+    pedido: 'Pedido da Betalabs ainda não recebido. Sai sozinho quando o dinheiro entra.',
+    venda: 'Venda direta com data futura.',
+    rep: 'Repete sozinho. Mudar o valor vale deste mês em diante.',
+    par: 'Parcelas lançadas de uma vez.',
+    rel: 'Vem do relatório e sai sozinho quando libera. Aqui só se confere.',
+    fatura: 'Compra no cartão que veio da fatura.',
+    importado: 'Veio de extrato ou fatura.',
+    manual: 'Lançado à mão.',
+  };
+  const AJUDA_ORC = { cafo: 'Orçamento de compra de café, das regras.', fbor: 'Orçamento de anúncios do mês: o valor é o orçamento menos o que já foi cobrado.',
+    frto: 'Frete estimado sobre o faturamento do mês, das regras.', das1: 'Estimativa do DAS sobre o faturamento do mês anterior.', astx: 'Taxa estimada da Pagar.me sobre as assinaturas no cartão.' };
+  const FORMAS_AGR = { asct: ['cartao'], asbl: ['boleto'], asdp: ['deposito'] };
+  const quemSou = () => ctx.quem?.() || '';
+  const opRev = () => ({ R: cfg('regras'), rel: id => { const c = S.col.contas.get(id); return !!c && c.gestao === 'relatorio' && c.tipo !== 'cartao'; }, cartao: id => S.col.contas.get(id)?.tipo === 'cartao' });
+  function gruposRev() {
+    const { E } = modelo(), ym = monthOf(hoje()), rv = S.rv;
+    const fimP = rv.per < 0 ? fimHoriz() : addDays(addMonths(ym, rv.per + 1) + '-01', -1), fim = fimP < fimHoriz() ? fimP : fimHoriz();
+    const todos = agrupar(E.lancs.filter(l => l.status === 'previsto' && l.data <= fim), opRev());
+    for (const g of todos) if (g.kind === 'rel') g.rotulo = `${nomeConta(g.itens[0].conta)}: a liberar em ${mesNome(monthOf(g.data))}`;
+    return { todos, fim, cortado: fimP > fimHoriz() };
+  }
+  const grupoRev = key => gruposRev().todos.find(g => g.key === key) || null;
+  function armarRv(k) { S.rv.armado = k; render(); setTimeout(() => { if (S.rv.armado === k) { S.rv.armado = ''; render(); } }, 7000); }
+  // o lançamento gravado de uma série (fora os excluídos), de um mês em diante
+  function docsDaSerie(key, desde) {
+    const op = opRev(), out = [];
+    for (const [id, d] of S.col.lancamentos) {
+      if (!d || d.status !== 'previsto' || d.excluido || d.pulado || String(d.data || '').slice(0, 7) < desde) continue;
+      if (grupoDe(id, d, op).key === key) out.push([id, d]);
+    }
+    return out;
+  }
+  // assinaturas da Betalabs sem as mudanças da revisão (para "Quem compõe")
+  const blBruto = () => { assinaturasBL(); return blMemo?.bruto || null; };
+  function linhaRev(l, g) {
+    const ex = S.rv.armado === `ex|${l.id}`, atr = l.data < hoje();
+    const botoes = soConferir(g) ? '' : `<span class="fx-rv-acoes"><button type="button" class="btn fx-mini" data-rv-aj="${esc(l.id)}">Ajustar</button><button type="button" class="btn fx-mini${ex ? ' btn-perigo' : ''}" data-rv-ex="${esc(l.id)}">${ex ? 'Confirmar: excluir' : 'Excluir'}</button></span>`;
+    return `<li class="fx-item"><div class="fx-item-corpo"><span class="fx-data">${dm(l.data)}${l.data.slice(0, 4) !== hoje().slice(0, 4) ? `<small>${l.data.slice(0, 4)}</small>` : ''}</span><span class="fx-desc">${esc(l.descricao || l.contraparte || 'Sem descrição')}${atr ? ' <span class="ge-selo fx-atraso">em atraso</span>' : ''}${l.raw.virtual ? ' <span class="ge-selo">calculado</span>' : ''}${l.raw.fixo ? ' <span class="ge-selo">ajustado à mão</span>' : ''}<small>${esc(l.tipo === 'transferencia' ? `${nomeConta(l.conta)} → ${nomeConta(l.contaDestino)}` : `${nomeConta(l.conta)} · ${nomeCat(l.categoria)}`)}</small></span>${sinal(l)}</div>${botoes}</li>`;
+  }
+  function compRev(g) {
+    const v = blBruto(); if (!v) return '';
+    const rev = cfg('revisao-assinaturas'), formas = FORMAS_AGR[g.regra], prox = addMonths(monthOf(hoje()), 1);
+    const lista = v.lista.filter(a => (formas ? formas.includes(a.forma) : !['cartao', 'boleto', 'deposito'].includes(a.forma)));
+    if (!lista.length) return '';
+    const linhas = lista.sort((a, b) => String(a.cliente || '').localeCompare(String(b.cliente || ''), 'pt-BR')).map(a => {
+      const o = rev[sidDe(a.id)] || {}, fora = !!o.ate && o.ate < prox, vC = o.valor > 0 ? cent(o.valor) : a.valorC;
+      return `<li class="fx-item"><div class="fx-item-corpo"><span class="fx-desc">${esc(a.cliente || 'Sem nome')}${fora ? ' <span class="ge-selo">fora da previsão</span>' : ''}<small>${esc(a.plano || '')} · assinatura ${esc(String(a.id))}${a.ate ? ` · termina em ${esc(mesCurto(a.ate))}` : ''}</small></span><span class="fx-v">${esc(money(vC))}</span></div>
+        <span class="fx-rv-acoes"><button type="button" class="btn fx-mini" data-rv-ass="${esc(sidDe(a.id))}" data-rv-ass-volta="${fora ? '1' : ''}">${fora ? 'Voltar à previsão' : 'Tirar da previsão'}</button></span></li>`;
+    }).join('');
+    const total = lista.reduce((t, a) => { const o = rev[sidDe(a.id)] || {}; return t + (o.ate && o.ate < prox ? 0 : o.valor > 0 ? cent(o.valor) : a.valorC); }, 0);
+    return `<details class="fx-grupo fx-rv-comp"><summary><span>Quem compõe (${lista.length} ${lista.length === 1 ? 'assinatura' : 'assinaturas'}, ${esc(money(total))} por mês)</span></summary>
+      <p class="ge-nota">Tirar da previsão vale do mês que vem em diante e não mexe na Betalabs.</p><ul class="fx-lista">${linhas}</ul></details>`;
+  }
+  function corpoRev(g) {
+    const conf = cfg('revisao').conferidos || {}, sit = situacao(g, conf), meses = mesesDoGrupo(g), k = g.key;
+    const ajuda = g.kind === 'orc' ? AJUDA_ORC[g.regra] || AJUDA_REV.orc : AJUDA_REV[g.kind] || '';
+    const serie = excluiSerie(g) && !soConferir(g), armS = S.rv.armado === `sr|${k}`;
+    const desde = S.rv.desde[k] && meses.includes(S.rv.desde[k]) ? S.rv.desde[k] : meses[0];
+    const blocoSerie = serie ? `<div class="fx-rv-linha"><label>Excluir a série a partir de <select data-rv-desde="${esc(k)}">${meses.map(m => `<option value="${m}"${m === desde ? ' selected' : ''}>${esc(mesCurto(m))}</option>`).join('')}</select></label>
+      <button type="button" class="btn fx-mini${armS ? ' btn-perigo' : ''}" data-rv-serie="${esc(k)}">${armS ? 'Confirmar: excluir a série' : 'Excluir a série'}</button></div>` : '';
+    const valorAtual = g.itens.find(l => monthOf(l.data) >= monthOf(hoje()))?.raw;
+    const vRef = valorAtual ? (valorAtual.orcamento != null ? valorAtual.orcamento : valorAtual.valor) : g.itens[0].raw.valor;
+    const blocoValor = mudaValorSerie(g) ? `<div class="fx-rv-linha"><label>Valor de cada mês (R$) <input data-rv-novo="${esc(k)}" inputmode="decimal" autocomplete="off" value="${esc(String(vRef ?? '').replace('.', ','))}"></label>
+      <button type="button" class="btn fx-mini" data-rv-valor="${esc(k)}">Mudar deste mês em diante</button></div>` : '';
+    return `<div class="fx-rv-corpo">${ajuda ? `<p class="ge-nota">${esc(ajuda)}</p>` : ''}
+      <div class="fx-rv-linha"><button type="button" class="btn ${sit === 'certo' ? '' : 'btn-primary'} fx-mini" data-rv-ok="${esc(k)}">${sit === 'certo' ? 'Desmarcar "Está certo"' : 'Está certo'}</button></div>
+      ${blocoValor}${blocoSerie}${g.kind === 'agregada' ? compRev(g) : ''}
+      <ul class="fx-lista">${g.itens.map(l => linhaRev(l, g)).join('')}</ul></div>`;
+  }
+  function linhaGrupoRev(g, conf) {
+    const sit = situacao(g, conf), n = g.itens.length, atr = g.itens.filter(l => l.data < hoje()).length;
+    const valor = g.min === g.max ? money(g.min) : `${money(g.min)} a ${money(g.max)}`;
+    const quando = n === 1 ? dataLonga(g.data) : `${n} ${g.kind === 'par' ? 'parcelas' : 'vezes'}, de ${mesCurto(monthOf(g.data))} a ${mesCurto(monthOf(g.ultima))}`;
+    const selo = sit === 'certo' ? ' <span class="ge-selo fx-rv-ok">certo</span>' : sit === 'mudou' ? ' <span class="ge-selo fx-atraso">mudou depois de conferido</span>' : '';
+    const sub = [ORIGENS[g.kind], [...g.contas].map(nomeConta).join(', '), g.tipo === 'transferencia' ? '' : [...g.cats].map(nomeCat).join(', ')].filter(Boolean).join(' · ');
+    return `<li class="fx-rv"><details class="fx-grupo" data-rv-g="${esc(g.key)}"${S.rv.abertos.has(g.key) ? ' open' : ''}><summary>
+      <span class="fx-desc">${esc(g.rotulo)}${selo}${atr ? ` <span class="ge-selo fx-atraso">${atr} em atraso</span>` : ''}<small>${esc(quando)}</small><small>${esc(sub)}</small></span>
+      <span class="fx-rv-val">${sinal(g, n === 1 ? g.c : g.max)}${n > 1 ? `<small>${g.min === g.max ? 'cada' : `${esc(valor)}`} · total ${esc(money(g.c))}</small>` : ''}</span></summary>
+      ${S.rv.abertos.has(g.key) ? corpoRev(g) : ''}</details></li>`;
+  }
+  function htmlExcluidos() {
+    const tipo = S.rv.tipo, series = Object.entries(cfg('revisao-series').excluidas || {}).filter(([, x]) => x.tipo === tipo);
+    const um = [...S.col.lancamentos].filter(([, d]) => d?.excluido && !d.excluido.serie && d.tipo === tipo).sort((a, b) => (a[1].data < b[1].data ? -1 : 1));
+    const nSerie = {}; for (const [, d] of S.col.lancamentos) if (d?.excluido?.serie) nSerie[d.excluido.serie] = (nSerie[d.excluido.serie] || 0) + 1;
+    const ls = series.map(([k, x]) => `<li class="fx-item"><div class="fx-item-corpo"><span class="fx-desc">${esc(x.rotulo || k)} <span class="ge-selo">série</span><small>Fora da previsão desde ${esc(mesNome(x.desde))}${nSerie[k] ? ` · ${nSerie[k]} ${nSerie[k] === 1 ? 'mês gravado' : 'meses gravados'} guardados` : ''} · ${esc(quando(x.em))}</small></span></div>
+      <span class="fx-rv-acoes"><button type="button" class="btn fx-mini" data-rv-volta-serie="${esc(k)}">Voltar a série</button></span></li>`).join('');
+    const lu = um.map(([id, d]) => `<li class="fx-item"><div class="fx-item-corpo"><span class="fx-data">${dm(d.data)}<small>${d.data.slice(0, 4)}</small></span><span class="fx-desc">${esc(d.descricao || d.contraparte || 'Sem descrição')}<small>${esc(nomeConta(d.conta))} · era ${esc(money(cent(d.excluido.valor || 0)))} · ${esc(quando(d.excluido.em))}</small></span></div>
+      <span class="fx-rv-acoes"><button type="button" class="btn fx-mini" data-rv-volta="${esc(id)}">Voltar</button></span></li>`).join('');
+    return cartao('Excluídos da previsão', ls || lu ? `<ul class="fx-lista">${ls}${lu}</ul>` : '<p class="ge-vazio">Nada excluído aqui.</p>',
+      { sub: 'O que saiu da previsão pela revisão. Voltar põe de novo, como estava.' });
+  }
+  function htmlRev() {
+    if (!S.rv.abertos) S.rv.abertos = new Set();
+    const rv = S.rv, { todos, fim, cortado } = gruposRev(), conf = cfg('revisao').conferidos || {};
+    const doTipo = todos.filter(g => g.tipo === rv.tipo);
+    const q = rv.busca.trim().toLowerCase();
+    const filtrados = doTipo.filter(g => (!rv.origem || g.kind === rv.origem) && (!rv.conta || g.contas.has(rv.conta))
+      && (!q || [g.rotulo, ...g.itens.slice(0, 3).flatMap(l => [l.descricao, l.contraparte]), ...[...g.cats].map(nomeCat)].join(' ').toLowerCase().includes(q)));
+    const st = g => situacao(g, conf);
+    const lista = rv.sit === 'todos' ? filtrados : rv.sit === 'certo' ? filtrados.filter(g => st(g) === 'certo') : filtrados.filter(g => st(g) !== 'certo');
+    lista.sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : a.rotulo.localeCompare(b.rotulo, 'pt-BR')));
+    const nConf = doTipo.filter(g => st(g) !== 'certo'), vConf = nConf.reduce((t, g) => t + g.c, 0), certos = doTipo.length - nConf.length;
+    const atr = doTipo.flatMap(g => g.itens).filter(l => l.data < hoje()), vAtr = atr.reduce((t, l) => t + l.c, 0), total = doTipo.reduce((t, g) => t + g.c, 0);
+    const origens = [...new Set(doTipo.map(g => g.kind))];
+    const contasR = [...new Set(doTipo.flatMap(g => [...g.contas]))].sort((a, b) => nomeConta(a).localeCompare(nomeConta(b), 'pt-BR'));
+    const u = ultimoRegistro();
+    const nome = TIPO_REV.find(t => t[0] === rv.tipo)[1].toLowerCase();
+    return `
+      <div class="ge-filtros"><div class="ge-segmento" role="radiogroup" aria-label="O que revisar">${TIPO_REV.map(([id, n]) => `<button type="button" role="radio" aria-checked="${rv.tipo === id}" data-rv-tipo="${id}">${esc(n)}</button>`).join('')}</div>
+        <select data-rv-per aria-label="Até quando">${PER_REV.map(([m, t]) => `<option value="${m}"${rv.per === m ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
+        <select data-rv-sit aria-label="Situação">${SIT_REV.map(([id, t]) => `<option value="${id}"${rv.sit === id ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+      ${rv.sit === 'excl' ? htmlExcluidos() : `
+      <div class="ge-filtros"><select data-rv-origem aria-label="Origem"><option value="">Todas as origens</option>${origens.map(o => `<option value="${o}"${rv.origem === o ? ' selected' : ''}>${esc(ORIGENS[o])}</option>`).join('')}</select>
+        <select data-rv-conta aria-label="Conta"><option value="">Todas as contas</option>${contasR.map(c => `<option value="${esc(c)}"${rv.conta === c ? ' selected' : ''}>${esc(nomeConta(c))}</option>`).join('')}</select>
+        <input type="search" class="fx-busca" data-rv-busca placeholder="Buscar" value="${esc(rv.busca)}" aria-label="Buscar previsto"></div>
+      <div class="ge-grade fx-rv-tiles">${tile(`${TIPO_REV.find(t => t[0] === rv.tipo)[1]} previstas`, esc(money(total)), `<small>até ${esc(dataLonga(fim))}</small>`)}${tile('A conferir', `${nConf.length}`, `<small>${esc(money(vConf))}</small>`)}${tile('Conferidos', `${certos}`, `<small>de ${doTipo.length}</small>`)}${tile('Em atraso', `${atr.length}`, `<small>${esc(money(vAtr))}</small>`)}</div>
+      ${cartao(`${lista.length} ${lista.length === 1 ? 'grupo' : 'grupos'} de ${nome} previstas`, lista.length ? `<ul class="fx-lista fx-rv-lista">${lista.map(g => linhaGrupoRev(g, conf)).join('')}</ul>`
+        : `<p class="ge-vazio">${rv.sit === 'conferir' && doTipo.length ? 'Tudo conferido com esse filtro.' : 'Nada previsto com esse filtro.'}</p>`,
+        { sub: `Toque num grupo para ver os meses. "Está certo" marca como conferido; se o valor, a conta ou a categoria mudarem depois, volta a pedir conferência. Excluir tira da previsão e não volta com as regras nem com o coletor (fica em Excluídos, com Voltar). Nada muda na Betalabs, na Pagar.me nem no Mercado Pago.${cortado ? ` O planejado vai até ${dataLonga(fimHoriz())}: para ver mais, mude em "Planejado até".` : ''}` })}`}
+      ${u ? `<div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx="desfazer">${S.armado === 'desfazer' ? 'Confirmar: desfazer' : `Desfazer: ${esc(u.r.titulo.slice(0, 60))}`}</button></div>` : ''}`;
+  }
+
+  async function rvConferir(key) {
+    const g = grupoRev(key); if (!g) return;
+    const R = cfg('revisao'), conf = { ...(R.conferidos || {}) };
+    if (situacao(g, conf) === 'certo') delete conf[key]; else conf[key] = { em: new Date().toISOString(), por: quemSou(), sig: assinatura(g), rotulo: g.rotulo };
+    try { await gravarConfig('revisao', { ...R, conferidos: conf }); } catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+  async function rvExcluirUm(id) {
+    const k = `ex|${id}`; if (S.rv.armado !== k) { armarRv(k); return; }
+    S.rv.armado = '';
+    const antes = S.col.lancamentos.get(id) || null, d = antes || modelo().V.get(id); if (!d) return;
+    const depois = lapide(d, { agora: new Date().toISOString(), por: quemSou() });
+    if (!antes) depois.excluido.calculado = true; // calculado além da janela: a lápide guarda o lugar
+    try { await gravarLote(`Excluído da previsão: ${d.descricao || id}`, 'revisao', [{ id, antes, depois }]); ctx.toast?.('Saiu da previsão. Fica em Excluídos, com Voltar.'); }
+    catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+  async function rvVoltarUm(id) {
+    const antes = S.col.lancamentos.get(id); if (!antes?.excluido) return;
+    // lápide de um calculado (sem documento antes da exclusão): voltar = apagar a lápide, e a regra põe de novo
+    const depois = antes.excluido.calculado ? null : reviver(antes, { agora: new Date().toISOString() });
+    try { await gravarLote(`Voltou à previsão: ${antes.descricao || id}`, 'revisao', [{ id, antes, depois }]); ctx.toast?.('Voltou à previsão'); }
+    catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+  async function rvExcluirSerie(key, desde) {
+    const k = `sr|${key}`; if (S.rv.armado !== k) { armarRv(k); return; }
+    S.rv.armado = '';
+    const g = grupoRev(key); if (!g || !desde) return;
+    const agora = new Date().toISOString(), por = quemSou(), ate = addMonths(desde, -1), config = [];
+    const itens = docsDaSerie(key, desde).map(([id, d]) => ({ id, antes: d, depois: lapide(d, { agora, por, serie: key }) }));
+    const rec = { desde, em: agora, por, rotulo: g.rotulo, kind: g.kind, tipo: g.tipo, ...(g.regra ? { regra: g.regra } : {}) };
+    if (g.regra && g.kind !== 'bl') {
+      const R = cfg('regras'), N = regrasSemSerie(R, g.regra, desde);
+      rec.parte = parteDaRegra(R, g.regra);
+      if (N) config.push({ id: 'regras', antes: R, depois: N });
+    } else if (g.kind === 'bl') {
+      const A = cfg('revisao-assinaturas'), sid = g.regra.slice(1), o = A[sid] || {};
+      rec.ateAntes = o.ate ?? null; rec.sid = sid;
+      config.push({ id: 'revisao-assinaturas', antes: A, depois: { ...A, [sid]: { ...o, ate, em: agora, por } } });
+    } else if (g.kind === 'rep') {
+      const B = S.col.lancamentos.get(g.base);
+      if (B?.repete) {
+        rec.ateAntes = B.repete.ate ?? null; rec.base = g.base;
+        const i = itens.findIndex(x => x.id === g.base), atual = i >= 0 ? itens[i].depois : B;
+        const nb = { ...atual, repete: { ...B.repete, ate }, alteradoEm: agora };
+        if (i >= 0) itens[i].depois = nb; else itens.push({ id: g.base, antes: B, depois: nb });
+      }
+    }
+    if (!itens.length && !config.length) { ctx.toast?.('Nada a excluir a partir desse mês'); return; }
+    const S2 = cfg('revisao-series');
+    config.push({ id: 'revisao-series', antes: S2, depois: { ...S2, excluidas: { ...(S2.excluidas || {}), [key]: rec } } });
+    try { await gravarLote(`Série fora da previsão desde ${mesCurto(desde)}: ${g.rotulo}`, 'revisao', itens, { config }); ctx.toast?.('A série saiu da previsão. Fica em Excluídos, com Voltar.'); }
+    catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+  async function rvVoltarSerie(key) {
+    const S2 = cfg('revisao-series'), rec = (S2.excluidas || {})[key]; if (!rec) return;
+    const agora = new Date().toISOString(), config = [], itens = [];
+    for (const [id, d] of S.col.lancamentos) if (d?.excluido?.serie === key) itens.push({ id, antes: d, depois: reviver(d, { agora }) });
+    if (rec.parte && rec.regra) { const R = cfg('regras'); config.push({ id: 'regras', antes: R, depois: regrasDeVolta(R, rec.regra, rec.parte) }); }
+    if (rec.kind === 'bl' && rec.sid) {
+      const A = cfg('revisao-assinaturas'), o = { ...(A[rec.sid] || {}) };
+      if (rec.ateAntes == null) delete o.ate; else o.ate = rec.ateAntes;
+      const N = { ...A }; if (Object.keys(o).filter(x => !['em', 'por'].includes(x)).length) N[rec.sid] = o; else delete N[rec.sid];
+      config.push({ id: 'revisao-assinaturas', antes: A, depois: N });
+    }
+    if (rec.kind === 'rep' && rec.base) {
+      const i = itens.findIndex(x => x.id === rec.base), B = i >= 0 ? itens[i].depois : S.col.lancamentos.get(rec.base);
+      if (B?.repete) {
+        const r = { ...B.repete }; if (rec.ateAntes == null) delete r.ate; else r.ate = rec.ateAntes;
+        const nb = { ...B, repete: r, alteradoEm: agora };
+        if (i >= 0) itens[i].depois = nb; else itens.push({ id: rec.base, antes: B, depois: nb });
+      }
+    }
+    const ex = { ...(S2.excluidas || {}) }; delete ex[key];
+    config.push({ id: 'revisao-series', antes: S2, depois: { ...S2, excluidas: ex } });
+    try { await gravarLote(`Série de volta à previsão: ${rec.rotulo || key}`, 'revisao', itens, { config }); ctx.toast?.('A série voltou à previsão'); }
+    catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+  async function rvValor(key, txt) {
+    const g = grupoRev(key), valor = lerValor(txt); if (!g) return;
+    if (!(valor > 0)) { ctx.toast?.('Escreva o valor novo'); return; }
+    const agora = new Date().toISOString(), por = quemSou(), mes = monthOf(hoje()), config = [], itens = [];
+    if (g.kind === 'fixa' || g.kind === 'orc') { const R = cfg('regras'), N = regrasComValor(R, g.regra, valor); if (N) config.push({ id: 'regras', antes: R, depois: N }); }
+    if (g.kind === 'bl') { const A = cfg('revisao-assinaturas'), sid = g.regra.slice(1); config.push({ id: 'revisao-assinaturas', antes: A, depois: { ...A, [sid]: { ...(A[sid] || {}), valor, em: agora, por } } }); }
+    const consumo = new Map(); for (const [, d] of S.col.lancamentos) if (d?.orcamentoDe) consumo.set(d.orcamentoDe, (consumo.get(d.orcamentoDe) || 0) + cent(d.valor));
+    let manuais = 0;
+    for (const [id, d] of docsDaSerie(key, mes)) {
+      if (d.fixo === true || d.manual) { manuais++; continue; }
+      const novo = { ...d, alteradoEm: agora };
+      if (d.repete) novo.repete = { ...d.repete, valor };
+      if (d.orcamento != null) { novo.orcamento = valor; novo.valor = Math.max(0, cent(valor) - (consumo.get(id) || 0)) / 100; } else novo.valor = valor;
+      itens.push({ id, antes: d, depois: novo });
+    }
+    if (g.kind === 'rep' && !itens.some(x => x.id === g.base)) {
+      const B = S.col.lancamentos.get(g.base);
+      if (B?.repete) itens.push({ id: g.base, antes: B, depois: { ...B, repete: { ...B.repete, valor }, alteradoEm: agora } });
+    }
+    if (!itens.length && !config.length) { ctx.toast?.('Nada a mudar'); return; }
+    try {
+      await gravarLote(`Valor previsto de ${g.rotulo}: ${money(cent(valor))} deste mês em diante`, 'revisao', itens, config.length ? { config } : {});
+      ctx.toast?.(`Valor mudado${manuais ? `; ${manuais} ${manuais === 1 ? 'mês ajustado' : 'meses ajustados'} à mão ficaram como estavam` : ''}`);
+    } catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+  async function rvAssinatura(sid, voltar) {
+    const A = cfg('revisao-assinaturas'), o = { ...(A[sid] || {}) }, agora = new Date().toISOString();
+    if (voltar) delete o.ate; else o.ate = monthOf(hoje());
+    o.em = agora; o.por = quemSou();
+    const N = { ...A }; if (Object.keys(o).filter(x => !['em', 'por'].includes(x)).length) N[sid] = o; else delete N[sid];
+    const a = (blBruto()?.lista || []).find(x => sidDe(x.id) === sid);
+    try { await gravarLote(`${voltar ? 'Voltou à previsão' : 'Fora da previsão'}: assinatura de ${a?.cliente || sid}`, 'revisao', [], { config: [{ id: 'revisao-assinaturas', antes: A, depois: N }] }); ctx.toast?.(voltar ? 'Voltou à previsão' : 'Sai da previsão do mês que vem em diante'); }
+    catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+  function ligarRev() {
+    if (S.aba !== 'rev') return;
+    $$('[data-rv-tipo]', area).forEach(b => b.addEventListener('click', () => { S.rv.tipo = b.dataset.rvTipo; S.rv.origem = ''; S.rv.conta = ''; S.rv.armado = ''; render(); }));
+    $('[data-rv-per]', area)?.addEventListener('change', e => { S.rv.per = Number(e.target.value); render(); });
+    $('[data-rv-sit]', area)?.addEventListener('change', e => { S.rv.sit = e.target.value; render(); });
+    $('[data-rv-origem]', area)?.addEventListener('change', e => { S.rv.origem = e.target.value; render(); });
+    $('[data-rv-conta]', area)?.addEventListener('change', e => { S.rv.conta = e.target.value; render(); });
+    const busca = $('[data-rv-busca]', area);
+    busca?.addEventListener('input', e => { S.rv.busca = e.target.value; clearTimeout(S.tBusca); S.tBusca = setTimeout(() => { render(); const b = $('[data-rv-busca]', area); if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } }, 250); });
+    $$('[data-rv-g]', area).forEach(d => d.addEventListener('toggle', () => {
+      const k = d.dataset.rvG;
+      if (d.open) { if (!S.rv.abertos.has(k)) { S.rv.abertos.add(k); const g = grupoRev(k); if (g) { d.insertAdjacentHTML('beforeend', corpoRev(g)); ligarCorpoRev(d); } } }
+      else { S.rv.abertos.delete(k); d.querySelector('.fx-rv-corpo')?.remove(); }
+    }));
+    $$('[data-rv-g]', area).forEach(ligarCorpoRev);
+    $$('[data-rv-volta]', area).forEach(b => b.addEventListener('click', () => { b.disabled = true; rvVoltarUm(b.dataset.rvVolta); }));
+    $$('[data-rv-volta-serie]', area).forEach(b => b.addEventListener('click', () => { b.disabled = true; rvVoltarSerie(b.dataset.rvVoltaSerie); }));
+  }
+  function ligarCorpoRev(d) {
+    const corpo = d.querySelector('.fx-rv-corpo'); if (!corpo || corpo.dataset.ligado) return; corpo.dataset.ligado = '1';
+    $$('[data-rv-ok]', corpo).forEach(b => b.addEventListener('click', () => { b.disabled = true; rvConferir(b.dataset.rvOk); }));
+    $$('[data-rv-aj]', corpo).forEach(b => b.addEventListener('click', () => abrirForm(b.dataset.rvAj)));
+    $$('[data-rv-ex]', corpo).forEach(b => b.addEventListener('click', () => rvExcluirUm(b.dataset.rvEx)));
+    $$('[data-rv-desde]', corpo).forEach(s => s.addEventListener('change', () => { S.rv.desde[s.dataset.rvDesde] = s.value; }));
+    $$('[data-rv-serie]', corpo).forEach(b => b.addEventListener('click', () => { const k = b.dataset.rvSerie, s = $(`[data-rv-desde="${CSS.escape(k)}"]`, corpo); rvExcluirSerie(k, s?.value || ''); }));
+    $$('[data-rv-valor]', corpo).forEach(b => b.addEventListener('click', () => { const k = b.dataset.rvValor, i = $(`[data-rv-novo="${CSS.escape(k)}"]`, corpo); b.disabled = true; rvValor(k, i?.value || ''); }));
+    $$('[data-rv-ass]', corpo).forEach(b => b.addEventListener('click', () => { b.disabled = true; rvAssinatura(b.dataset.rvAss, !!b.dataset.rvAssVolta); }));
+  }
+
   // Resultado do mês = Resultado líquido da DRE, só realizado (um número só no sistema; Adriano, 08/12/2026: "porque o saldo
   // final ou o lucro não é igual da dre e do fluxo de caixa"). Linhas e mapa das categorias: os da DRE (Ajustes > Linhas da DRE).
   function dreMes(E, ym) {
@@ -531,7 +816,7 @@ export function criarFluxo(ctx) {
   }
   function ultimoRegistro() {
     let u = null;
-    for (const [id, r] of S.col.registro || []) if (!r.desfeito && (r.itens || []).length && (!u || r.em > u.r.em)) u = { id, r };
+    for (const [id, r] of S.col.registro || []) if (!r.desfeito && ((r.itens || []).length || (r.config || []).length) && (!u || r.em > u.r.em)) u = { id, r };
     return u;
   }
 
@@ -590,6 +875,8 @@ export function criarFluxo(ctx) {
       render();
     } catch (e) { if (err) err.textContent = erroGravar(e); }
   }
+  // texto de um documento com as chaves em ordem (o banco pode devolver os campos em outra ordem)
+  const canon = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(c => [c, x[c]])) : x));
   async function desfazer() {
     const u = ultimoRegistro(); if (!u) return;
     if (S.armado !== 'desfazer') { S.armado = 'desfazer'; render(); setTimeout(() => { if (S.armado === 'desfazer') { S.armado = null; render(); } }, 8000); return; }
@@ -601,10 +888,17 @@ export function criarFluxo(ctx) {
       if (x.depois ? !mesmo(cur, x.depois) : !!cur) { pulados++; continue; }
       ops.push({ id: x.id, dados: x.antes || null });
     }
+    // configuração (revisão dos previstos): volta só se ninguém mexeu nela depois
+    const cfgOps = [];
+    for (const c of (u.r.config || []).slice().reverse()) {
+      if (canon(S.col.config.get(c.id) || null) !== canon(c.depois || null)) { pulados++; continue; }
+      cfgOps.push({ id: c.id, dados: c.antes || null });
+    }
     try {
-      await ctx.store().gravarFluxo('lancamentos', ops);
+      if (cfgOps.length) await ctx.store().gravarFluxo('config', cfgOps);
+      if (ops.length) await ctx.store().gravarFluxo('lancamentos', ops);
       if (u.r.tipo === 'importacao' && u.r.conta && 'extratoAteAntes' in u.r) { const c = S.col.contas.get(u.r.conta); if (c) await ctx.store().gravarFluxo('contas', [{ id: u.r.conta, dados: { ...c, extratoAte: u.r.extratoAteAntes || null } }]); }
-      await ctx.store().gravarFluxo('registro', [{ id: u.id, dados: { ...u.r, desfeito: true, desfeitoEm: new Date().toISOString(), desfeitos: ops.length, pulados } }]);
+      await ctx.store().gravarFluxo('registro', [{ id: u.id, dados: { ...u.r, desfeito: true, desfeitoEm: new Date().toISOString(), desfeitos: ops.length + cfgOps.length, pulados } }]);
       ctx.toast?.(pulados ? `Desfeito, menos ${pulados} alterado${pulados > 1 ? 's' : ''} depois` : 'Desfeito');
     } catch (e) { ctx.toast?.(erroGravar(e)); }
   }
@@ -638,8 +932,8 @@ export function criarFluxo(ctx) {
   // assinaturas da Betalabs (o coletor grava vendas/assinaturas_betalabs_pN e os pedidos em vendas/betalabs_AAAA-MM)
   let blMemo = null;
   function assinaturasBL() {
-    const planosCfg = S.col.config?.get('planos');
-    if (blMemo && blMemo.vendas === S.vendas && blMemo.planos === planosCfg) return blMemo.v;
+    const planosCfg = S.col.config?.get('planos'), revAss = S.col.config?.get('revisao-assinaturas');
+    if (blMemo && blMemo.vendas === S.vendas && blMemo.planos === planosCfg && blMemo.rev === revAss) return blMemo.v;
     const V = S.vendas; let v = null;
     if (V && V.assinaturas_betalabs?.partes) {
       const subs = []; for (let i = 1; i <= V.assinaturas_betalabs.partes; i++) subs.push(...(V[`assinaturas_betalabs_p${i}`]?.assinaturas || []));
@@ -649,7 +943,8 @@ export function criarFluxo(ctx) {
       if (fora.length) v.avisos.unshift(`${fora.length} ${fora.length === 1 ? 'assinatura pausada ou em atraso fica' : 'assinaturas pausadas ou em atraso ficam'} fora da receita prevista; volta${fora.length === 1 ? '' : 'm'} sozinha${fora.length === 1 ? '' : 's'} quando a Betalabs disser que está${fora.length === 1 ? '' : 'ão'} ativa${fora.length === 1 ? '' : 's'}.`);
       if (!v.lista.length) v = null;
     }
-    blMemo = { v, vendas: S.vendas, planos: planosCfg }; return v;
+    // revisão dos previstos: assinatura tirada da previsão ou com outro valor (só no fluxo; a Betalabs não muda)
+    blMemo = { v: aplicarRevisaoAssinaturas(v, revAss || {}), bruto: v, vendas: S.vendas, planos: planosCfg, rev: revAss }; return blMemo.v;
   }
   let regrasMemo = null;
   function ajustesRegras() {
@@ -887,6 +1182,8 @@ export function criarFluxo(ctx) {
   const chaveInt = d => (d?.chaves || []).find(k => k.startsWith('int|'))?.slice(4) || '';
   const vendaDoc = vid => (S.diretas || []).find(x => x.id === vid) || null;
   const lancDaVenda = vid => { for (const [id, d] of S.col.lancamentos || []) if ((d?.chaves || []).includes(`int|vd-${vid}`)) return [id, d]; return null; };
+  // previsto que nasceu sozinho: das regras (gravado ou calculado) ou da integração (vendas e pedidos)
+  const autoPrev = d => !!d && d.status === 'previsto' && !d.repeteDe && (d.origem === 'regras' || d.origem === 'integracao' || d.virtual === 'regras');
   function abrirForm(id = null, op = {}) {
     montarDialogo();
     let d = id ? docDe(id) : null;
@@ -898,7 +1195,7 @@ export function criarFluxo(ctx) {
     editando = d ? id : null; apagarArmado = false;
     const f = $('#formFluxo', dlg); f.reset(); $('#fxErro', dlg).textContent = '';
     $('#fxTitulo', dlg).textContent = vendaEd ? 'Editar venda' : op.venda ? 'Lançar venda' : d ? 'Editar lançamento' : 'Novo lançamento';
-    const bA = $('[data-fx-apagar]', dlg); bA.hidden = (!d && !vendaEd) || virt === 'regras'; bA.textContent = d?.repeteDe ? 'Tirar este mês' : 'Apagar';
+    const bA = $('[data-fx-apagar]', dlg); bA.hidden = !d && !vendaEd; bA.textContent = d?.repeteDe ? 'Tirar este mês' : autoPrev(d) ? 'Excluir da previsão' : 'Apagar';
     // de onde veio: pedido da Produção (muda no pedido) ou venda
     const pid = /^(pd|pr)-/.test(k) ? k.slice(3) : '';
     origemAberta = pid && ctx.abrirPedido ? { abrir: () => ctx.abrirPedido(pid) } : null;
@@ -911,8 +1208,8 @@ export function criarFluxo(ctx) {
     $('#fxRepete', dlg).hidden = vez || !!d?.parcelas || virt === 'regras' || (!!d && d.status === 'realizado' && !d.repete);
     $('option[value="parcelas"]', campo('repete')).hidden = !!d; $('option[value="parcelas"]', campo('repete')).disabled = !!d;
     campo('repete').value = d?.repete?.freq || ''; campo('ate').value = d?.repete?.ate || ''; campo('nparc').value = '';
-    nota.hidden = !(vez || virt === 'regras' || d?.repete);
-    nota.textContent = vez ? 'Este mês faz parte de uma repetição: a mudança vale só para ele.' : virt === 'regras' ? 'Previsto calculado pelas regras (assinaturas, contas fixas e orçamentos), além dos meses gravados.'
+    nota.hidden = !(vez || virt === 'regras' || d?.repete || autoPrev(d));
+    nota.textContent = vez ? 'Este mês faz parte de uma repetição: a mudança vale só para ele.' : autoPrev(d) ? 'Previsto que entrou sozinho (regras, assinaturas ou pedidos). Salvo aqui, fica como você deixou e as próximas leituras não mudam mais. Excluir tira da previsão sem voltar (Fluxo > Revisar previstos > Excluídos tem o Voltar).'
       : d?.repete ? 'Mudar valor, conta ou categoria aqui vale para as próximas vezes também. Para parar, escolha "Não repete" ou um mês em "Até".' : '';
     const contas = carregado() && S.col.contas.size ? modelo().M.contas : [], opc = contas.map(c => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('');
     campo('conta').innerHTML = opc; campo('contaDestino').innerHTML = opc;
@@ -1036,6 +1333,8 @@ export function criarFluxo(ctx) {
     if (antes?.perguntaSocio && depois.categoria && !/^a-classificar/.test(depois.categoria)) delete depois.perguntaSocio;
     delete depois.virtual;
     if (virt && !antes) { delete depois.alteradoEm; depois.criadoEm = agora; }
+    // previsto que nasceu sozinho (regras ou integração): ajustado à mão fica como está (fixo), senão a próxima leitura desfaz
+    if (status === 'previsto' && !depois.repeteDe && (depois.origem === 'regras' || depois.origem === 'integracao')) depois.fixo = true;
     // repetição: a vez editada à mão fica como está; o lançamento-base guarda a regra (as próximas vezes seguem sozinhas)
     if (depois.repeteDe) depois.manual = true;
     else if (rep === 'mensal' || rep === 'anual') {
@@ -1064,11 +1363,16 @@ export function criarFluxo(ctx) {
     dlg.close(); ctx.toast?.(antes || virt ? 'Lançamento salvo' : depois.repete ? `Lançamento de ${money(cent(valor))} gravado: repete ${depois.repete.freq === 'anual' ? 'todo ano' : 'todo mês'}` : `Lançamento de ${money(cent(valor))} gravado`);
   }
   async function apagarForm() {
-    if (!editando) return;
-    const b = $('[data-fx-apagar]', dlg);
-    if (!apagarArmado) { apagarArmado = true; b.textContent = 'Confirmar: apagar'; setTimeout(() => { apagarArmado = false; b.textContent = 'Apagar'; }, 6000); return; }
+    if (!apagarArmado) { const t = b.textContent; apagarArmado = true; b.textContent = `Confirmar: ${t.toLowerCase()}`; setTimeout(() => { apagarArmado = false; b.textContent = t; }, 6000); return; }
     const antes = S.col.lancamentos.get(editando) || null, d = antes || modelo().V.get(editando);
-    if (!d || d.virtual === 'regras') return;
+    if (!d) return;
+    // previsto que nasceu sozinho: vira lápide (valor 0, fixo), senão as regras ou a integração o põem de novo
+    if (autoPrev(d)) {
+      const depois = lapide(d, { agora: new Date().toISOString(), por: ctx.quem?.() || '' }); if (!antes) depois.excluido.calculado = true;
+      try { await gravarLote(`Excluído da previsão: ${d.descricao || editando}`, 'revisao', [{ id: editando, antes, depois }]); }
+      catch (e) { $('#fxErro', dlg).textContent = erroGravar(e); return; }
+      dlg.close(); ctx.toast?.('Saiu da previsão e não volta sozinho (Revisar previstos > Excluídos tem o Voltar)'); return;
+    }
     // uma vez de uma repetição: fica marcada como pulada (senão voltaria sozinha)
     const depois = d.repeteDe ? { pulado: true, repeteDe: d.repeteDe, data: d.data, descricao: d.descricao || '', alteradoEm: new Date().toISOString() } : null;
     try { await gravarLote(`${depois ? 'Mês tirado' : 'Apagado'}: ${d.descricao || editando}`, 'manual', [{ id: editando, antes, depois }]); }
@@ -1133,7 +1437,7 @@ export function criarFluxo(ctx) {
     else integracaoAuto().then(feito => feito ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); }));
     if (!motor().G && !S.soReal && S.horiz > noBanco()) carregarMotor().then(() => { if (visivel()) render(); }).catch(() => {});
     if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
-    const corpo = { hoje: htmlHoje, agenda: htmlAgenda, lanc: htmlLanc, mes: htmlMes, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;
+    const corpo = { hoje: htmlHoje, agenda: htmlAgenda, rev: htmlRev, lanc: htmlLanc, mes: htmlMes, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;
     const y = window.scrollY;
     area.innerHTML = `<div class="ge-pagina">${abas()}${corpo()}</div>`;
     ligar();
@@ -1174,7 +1478,7 @@ export function criarFluxo(ctx) {
     $$('[data-fx-grupo]', area).forEach(b => b.addEventListener('click', () => { const li = b.closest('li'); const g = grupoPorId(b.dataset.fxGrupo); if (!g || li.querySelector('.fx-sub')) { li.querySelector('.fx-sub')?.remove(); return; }
       li.insertAdjacentHTML('beforeend', `<ul class="fx-sub">${g.itens.concat(g.pag || []).map(l => `<li><button type="button" class="fx-item-corpo" data-fx-abrir2="${esc(l.id)}"><span class="fx-data">${dm(l.raw.dataCompra || l.data)}</span><span class="fx-desc">${esc(l.descricao || '')}</span>${sinal(l)}</button></li>`).join('')}</ul>`);
       $$('[data-fx-abrir2]', li).forEach(x => x.addEventListener('click', () => abrirForm(x.dataset.fxAbrir2))); }));
-    $('[data-fx-real]', area)?.addEventListener('click', () => { S.soReal = !S.soReal; if (S.soReal && S.aba === 'agenda') S.aba = 'hoje'; render(); });
+    $('[data-fx-real]', area)?.addEventListener('click', () => { S.soReal = !S.soReal; if (S.soReal && (S.aba === 'agenda' || S.aba === 'rev')) S.aba = 'hoje'; render(); });
     $('[data-fx-horiz]', area)?.addEventListener('change', e => {
       // Personalizado começa no mês em que o planejado já terminava; depois a pessoa troca o mês e o ano ao lado
       if (e.target.value === 'p') S.horizFim = addMonths(monthOf(hoje()), S.horiz);
@@ -1217,6 +1521,7 @@ export function criarFluxo(ctx) {
         $('.fx-classificar', li).hidden = false; $$('[data-fx-socio]', li).forEach(x => x.setAttribute('aria-pressed', String(x === b))); sel.focus();
       }));
     });
+    ligarRev();
     $$('[data-fx-conferido]', area).forEach(b => b.addEventListener('click', async () => {
       const id = b.dataset.fxConferido, r = S.col.registro.get(id); if (!r) return;
       try { await ctx.store().gravarFluxo('registro', [{ id, dados: { ...r, conferido: true, conferidoEm: new Date().toISOString(), conferidoPor: ctx.quem?.() || '' } }]); } catch (e) { ctx.toast?.(erroGravar(e)); }

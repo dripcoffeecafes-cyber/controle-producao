@@ -1,0 +1,167 @@
+// Revisar previstos (Fluxo > Revisar previstos): os lançamentos previstos, agrupados por série, para o dono conferir,
+// ajustar ou excluir (Adriano, 08/12/2026: "revisar todos os lançamentos projetados ... em uma lista dinâmica para que
+// eu a avalie se esta certo, se precisar excluir ou ajustar. Vamos começar pela receita, depois com as despesas").
+// Funções puras (sem tela e sem banco), para o app e para os testes no node.
+//
+// Exclusão que não volta: o previsto que nasce sozinho (regras, coletor, integração) não é apagado, vira "lápide"
+// (valor 0, fixo: true, excluido: {...}), porque apagado ele voltaria na próxima leitura. Valor 0 não conta em tela
+// nenhuma (normLanc); fixo: true faz as regras e a integração não mexerem mais nele. "Voltar" desfaz a lápide.
+import { cent, addMonths, monthOf } from './calculo.js';
+
+export const ORIGENS = {
+  fixa: 'Conta fixa das regras',
+  offline: 'Assinatura paga por fora (regras)',
+  bl: 'Assinatura da Betalabs, Pix ou outra forma',
+  agregada: 'Assinaturas somadas por forma',
+  orc: 'Orçamento ou estimativa das regras',
+  assmes: 'Assinatura do mês (Betalabs)',
+  pedido: 'Pedido da Betalabs a receber',
+  venda: 'Venda direta',
+  rep: 'Repetição (todo mês ou todo ano)',
+  par: 'Parcelas',
+  rel: 'A liberar na Pagar.me ou no Mercado Pago',
+  fatura: 'Compra no cartão',
+  importado: 'Veio de extrato ou fatura',
+  manual: 'Lançado à mão',
+};
+const AGREGADAS = new Set(['asct', 'aspx', 'asbl', 'asdp']);
+const ORCAMENTOS = new Set(['cafo', 'fbor', 'frto', 'das1', 'astx']);
+const NOME_REGRA = { asct: 'Assinaturas no cartão', aspx: 'Assinaturas por Pix', asbl: 'Assinaturas por boleto', asdp: 'Assinaturas por depósito',
+  cafo: 'Compra de café', fbor: 'Anúncios Facebook e Instagram', frto: 'Frete Frenet', das1: 'DAS Simples Nacional', astx: 'Taxa da Pagar.me nas assinaturas' };
+
+// tira o mês e a parcela do fim da descrição, para a série ter um nome só
+export const limparRotulo = t => String(t || '').replace(/\s*\((\d{2}\/\d{4}|[a-zç]+\/\d{2,4})\)\s*$/i, '').replace(/,?\s*competência \d{2}\/\d{4}\s*$/i, '')
+  .replace(/,?\s*parcela \d+ de \d+\s*$/i, '').replace(/,?\s*orçamento do mês\s*$/i, '').trim();
+
+const importado = d => !!d?.extrato?.id || (d?.chaves || []).some(k => /^(ofx|csv|fat|pg|mp)\|/.test(k)) || d?.origem === 'extrato';
+
+// grupo (série) e origem de um lançamento previsto. R = config/regras; rel(conta) = conta com gestão pelo relatório; cartao(conta)
+export function grupoDe(id, d, { R = {}, rel = () => false, cartao = () => false } = {}) {
+  const fixas = new Set((R.fixas || []).map(f => f.sufixo)), offline = new Set((R.offline || []).map(o => o.sufixo));
+  if (d.origem === 'regras' && d.regra) {
+    const r = d.regra;
+    const kind = fixas.has(r) ? 'fixa' : offline.has(r) ? 'offline' : d.serieBL || /^b\w+$/.test(r) && !AGREGADAS.has(r) && !ORCAMENTOS.has(r) ? 'bl' : AGREGADAS.has(r) ? 'agregada' : 'orc';
+    return { key: `r|${r}`, kind, regra: r };
+  }
+  if (d.repeteDe) return { key: `rep|${d.repeteDe}`, kind: 'rep', base: d.repeteDe };
+  if (d.repete) return { key: `rep|${id}`, kind: 'rep', base: id };
+  if (d.parcelas?.de) return { key: `par|${d.parcelas.de}`, kind: 'par' };
+  if (d.origem === 'integracao') {
+    const kind = d.fonte === 'betalabs-pedido' ? 'pedido' : d.fonte === 'betalabs-assinatura' ? 'assmes' : 'venda';
+    return { key: `u|${id}`, kind };
+  }
+  if (rel(d.conta) && importado(d)) return { key: `rel|${d.conta}|${String(d.data || '').slice(0, 7)}`, kind: 'rel' };
+  if (cartao(d.conta) && d.tipo !== 'transferencia') return { key: `u|${id}`, kind: importado(d) ? 'fatura' : 'manual' };
+  return { key: `u|${id}`, kind: importado(d) ? 'importado' : 'manual' };
+}
+
+// lancs: lançamentos normalizados (normLanc) já filtrados como previstos; devolve os grupos com totais
+export function agrupar(lancs, op = {}) {
+  const G = new Map();
+  for (const l of lancs) {
+    const g0 = grupoDe(l.id, l.raw, op);
+    let g = G.get(g0.key);
+    if (!g) G.set(g0.key, (g = { ...g0, tipo: l.tipo, itens: [], c: 0, contas: new Set(), cats: new Set(), valores: new Set(), rotulo: '' }));
+    g.itens.push(l); g.c += l.c; g.contas.add(l.conta); if (l.categoria) g.cats.add(l.categoria); g.valores.add(l.c);
+  }
+  for (const g of G.values()) {
+    g.itens.sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : a.id < b.id ? -1 : 1));
+    const p = g.itens[0];
+    g.data = p.data; g.ultima = g.itens[g.itens.length - 1].data;
+    g.rotulo = g.kind === 'agregada' || g.kind === 'orc' ? NOME_REGRA[g.regra] || limparRotulo(p.descricao) || g.regra
+      : g.kind === 'rel' ? `${p.raw.contaNome || ''}`.trim() || 'A liberar'
+        : limparRotulo(p.descricao) || p.contraparte || 'Sem descrição';
+    g.min = Math.min(...g.valores); g.max = Math.max(...g.valores);
+  }
+  return [...G.values()];
+}
+
+// "impressão digital" do que foi conferido: se mudar depois, o grupo volta a pedir conferência
+export function assinatura(g) {
+  const base = [g.tipo, [...g.contas].sort().join(','), [...g.cats].sort().join(',')];
+  if (g.key.startsWith('u|')) { const l = g.itens[0]; return [...base, l.c, l.data].join('|'); }
+  if (g.kind === 'orc' || g.kind === 'agregada' || g.kind === 'rel') return base.join('|'); // estimativas: o valor muda todo mês
+  return [...base, [...g.valores].sort((a, b) => a - b).join(',')].join('|');
+}
+export function situacao(g, conferidos = {}) {
+  const c = conferidos[g.key];
+  if (!c) return 'conferir';
+  return c.sig === assinatura(g) ? 'certo' : 'mudou';
+}
+
+// lápide: o previsto sai de todas as contas e não volta com as regras, o coletor nem a integração
+export function lapide(d, { agora, por = '', serie = '' } = {}) {
+  const ex = { em: agora, por, valor: d.valor ?? null, fixo: d.fixo ?? null, pulado: d.pulado ?? null, ...(serie ? { serie } : {}) };
+  const out = { ...d, excluido: ex, valor: 0, fixo: true, alteradoEm: agora };
+  if (d.repete) delete out.fixo; // lançamento-base de uma repetição: só o mês dele sai; as próximas vezes seguem a regra
+  if (d.repeteDe) out.pulado = true; // uma vez de repetição: pulada, senão a repetição a refaz
+  delete out.virtual;
+  return out;
+}
+export function reviver(d, { agora } = {}) {
+  if (!d?.excluido) return d;
+  const { excluido: ex, ...out } = d;
+  out.valor = ex.valor; if (ex.fixo == null) delete out.fixo; else out.fixo = ex.fixo;
+  if (ex.pulado == null) delete out.pulado; else out.pulado = ex.pulado;
+  out.alteradoEm = agora;
+  return out;
+}
+
+// meses (AAAA-MM) de um grupo, para "a partir de"
+export const mesesDoGrupo = g => [...new Set(g.itens.map(l => monthOf(l.data)))].sort();
+
+// config/regras com a série encerrada no mês antes de "desde" (contas fixas, off-line e séries); null se não há o que mudar
+export function regrasSemSerie(R, regra, desde) {
+  const ate = addMonths(desde, -1), N = JSON.parse(JSON.stringify(R || {}));
+  let mudou = false;
+  const fechar = o => { if (!o) return; if (!o.ate || o.ate > ate) { o.ate = ate; mudou = true; } };
+  for (const f of N.fixas || []) if (f.sufixo === regra) fechar(f);
+  for (const o of N.offline || []) if (o.sufixo === regra) fechar(o);
+  if (N.series && N.series[regra]) fechar(N.series[regra]);
+  return mudou ? N : null;
+}
+// a parte das regras que uma série usa (para guardar e devolver ao "Voltar a série")
+export function parteDaRegra(R, regra) {
+  return {
+    fixas: (R?.fixas || []).map((f, i) => [i, f]).filter(([, f]) => f.sufixo === regra).map(([i, f]) => ({ i, ate: f.ate ?? null })),
+    offline: (R?.offline || []).map((o, i) => [i, o]).filter(([, o]) => o.sufixo === regra).map(([i, o]) => ({ i, ate: o.ate ?? null })),
+    serie: R?.series?.[regra] ? { ate: R.series[regra].ate ?? null } : null,
+  };
+}
+export function regrasDeVolta(R, regra, parte) {
+  const N = JSON.parse(JSON.stringify(R || {}));
+  const por = (o, ate) => { if (!o) return; if (ate == null) delete o.ate; else o.ate = ate; };
+  for (const { i, ate } of parte?.fixas || []) if (N.fixas?.[i]?.sufixo === regra) por(N.fixas[i], ate);
+  for (const { i, ate } of parte?.offline || []) if (N.offline?.[i]?.sufixo === regra) por(N.offline[i], ate);
+  if (parte?.serie && N.series?.[regra]) por(N.series[regra], parte.serie.ate);
+  return N;
+}
+// conta fixa com valor novo (vale do mês que vem em diante nas regras; o mês de hoje é mudado no próprio lançamento)
+export function regrasComValor(R, regra, valor) {
+  const N = JSON.parse(JSON.stringify(R || {})); let mudou = false;
+  for (const f of N.fixas || []) if (f.sufixo === regra && Number(f.valor) !== valor) { f.valor = valor; mudou = true; }
+  if (regra === 'fbor' && N.parametros && Number(N.parametros.orcamentoAnuncios) !== valor) { N.parametros.orcamentoAnuncios = valor; mudou = true; }
+  return mudou ? N : null;
+}
+
+// chave de uma assinatura da Betalabs na revisão (a mesma do sufixo b<id> das regras)
+export const sidDe = id => String(id ?? '').replace(/\W/g, '');
+// assinaturas da Betalabs com o que o dono mudou na revisão (fim da previsão e valor), sem tocar na Betalabs
+export function aplicarRevisaoAssinaturas(v, rev = {}) {
+  if (!v || !rev || !Object.keys(rev).length) return v;
+  const lista = v.lista.map(a => {
+    const o = rev[sidDe(a.id)]; if (!o) return a;
+    const b = { ...a };
+    if (o.valor != null && Number(o.valor) > 0) b.valorC = cent(o.valor);
+    if (o.ate && (!b.ate || o.ate < b.ate)) b.ate = o.ate;
+    return b;
+  });
+  return { ...v, lista };
+}
+
+// série que pode ter o valor mudado de uma vez
+export const mudaValorSerie = g => (g.kind === 'fixa' && g.tipo !== 'transferencia') || g.kind === 'bl' || g.kind === 'rep' || (g.kind === 'orc' && g.regra === 'fbor');
+// série que pode ser encerrada de um mês em diante
+export const excluiSerie = g => ['fixa', 'offline', 'bl', 'agregada', 'orc', 'rep', 'par'].includes(g.kind);
+// lançamento que só se confere (o valor vem do relatório da Pagar.me ou do Mercado Pago e sai sozinho quando libera)
+export const soConferir = g => g.kind === 'rel';

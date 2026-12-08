@@ -849,3 +849,24 @@ button.ge-hero.ge-clicavel { width: 100%; text-align: left; font: inherit; curso
 .dre-ed select { width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; min-height: 38px; padding: 4px 8px; font: inherit; font-size: 13.5px; color: var(--ink); }
 @media (max-width: 520px) { .dre-ed label { grid-template-columns: 1fr; gap: 4px; } }
 .dre-ed-botoes { display: flex; gap: 10px; margin-top: 18px; position: sticky; bottom: 0; background: var(--surface); padding: 10px 0; }
+/* Fluxo > Revisar previstos */
+.fx-rv-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 900px) { .fx-rv-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.fx-rv-tiles .ge-tile small { display: block; font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+.fx-rv-lista > li { border-top: 1px solid var(--line-suave); }
+.fx-rv-lista > li:first-child { border-top: 0; }
+.fx-rv .fx-grupo { border-top: 0; }
+.fx-rv .fx-grupo > summary { align-items: flex-start; }
+.fx-rv .fx-grupo > summary .fx-desc { flex: 1; }
+.fx-rv-val { flex: none; text-align: right; }
+.fx-rv-val small { display: block; font-size: 12px; color: var(--ink-2); font-weight: 400; margin-top: 2px; white-space: nowrap; }
+.fx-rv-ok { background: color-mix(in srgb, var(--sobe) 14%, transparent); color: var(--sobe); }
+.fx-rv-corpo { margin: 0 0 10px 12px; padding: 4px 12px 8px; border-left: 2px solid var(--line-suave); }
+.fx-rv-corpo .ge-nota { margin: 4px 0 8px; }
+.fx-rv-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13.5px; }
+.fx-rv-linha label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fx-rv-linha input { width: 110px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
+.fx-rv-linha select { min-height: 32px; }
+.fx-rv-acoes { display: flex; gap: 6px; flex: none; margin-left: auto; }
+.fx-rv-comp { margin: 0 0 8px; }
+.fx-data small { display: block; font-size: 11px; }

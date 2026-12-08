@@ -275,7 +275,7 @@ export function pareceSocio(d) {
 export function aClassificar(docs) {
   const out = [];
   for (const [id, d] of docs) {
-    if (!d || d.tipo === 'transferencia') continue;
+    if (!d || d.tipo === 'transferencia' || d.excluido || d.pulado) continue; // excluído da previsão: não pede categoria
     if (/^a-classificar/.test(d.categoria || '') || (d.perguntaSocio === true)) out.push({ id, d, socio: d.perguntaSocio === true });
   }
   return out.sort((a, b) => (a.d.data < b.d.data ? 1 : -1));
