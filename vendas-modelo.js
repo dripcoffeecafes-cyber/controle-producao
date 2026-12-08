@@ -180,6 +180,10 @@ export function vendasDe(docs = {}, diretas = []) {
     const v = b.transacao ? porTransacao.get(String(b.transacao)) : null;
     if (v && !usados.has(v)) juntar(v, b); else sobra.push(b);
   }
+  // Pedidos pagos primeiro: um pagamento do Pagar.me que não casou pelo ID (ex.: cartão cobrado de novo com outra
+  // transação) fica com o pedido pago de mesmo valor, e não com um pedido negado ou aguardando de mesmo valor.
+  // Sem isso o pedido pago sobrava e entrava de novo como venda só da Betalabs (a mesma venda contada duas vezes).
+  sobra.sort((a, b) => Number(betalabsPago(b)) - Number(betalabsPago(a)));
   for (const b of sobra) {
     const total = n(b.total);
     const v = total > 0 ? doPagarme
