@@ -23,7 +23,9 @@ const ImportarBC = (() => {
       movs.push({ id: tag(b, "FITID") || tag(b, "REFNUM"), data: data(tag(b, "DTPOSTED")), tipo: c > 0 ? "entrada" : "saida", c: Math.abs(c), memo: tag(b, "MEMO").replace(/\s+/g, " ") });
     }
     const bal = /<LEDGERBAL>[\s\S]*?<BALAMT>([^<\r\n]+)/i.exec(txt);
-    return { formato: "ofx", banco: tag(txt, "BANKID"), conta: tag(txt, "ACCTID"), movs, saldo: bal ? Math.round(parseFloat(bal[1]) * 100) : null };
+    // data do saldo (DTASOF do LEDGERBAL): extrato de mês passado compara com o fluxo nessa data, não hoje
+    const asof = /<LEDGERBAL>[\s\S]*?<DTASOF>(\d{8})/i.exec(txt);
+    return { formato: "ofx", banco: tag(txt, "BANKID"), conta: tag(txt, "ACCTID"), movs, saldo: bal ? Math.round(parseFloat(bal[1]) * 100) : null, saldoData: asof ? data(asof[1]) : "" };
   }
 
   function lerFaturaSicredi(txt) {

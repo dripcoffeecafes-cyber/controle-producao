@@ -48,7 +48,7 @@ const RotinaBC = (() => {
     const { docs, contas, R, hoje, agora, nome } = ctx, legado = ctx.legado || null, esc = ctx.esc || {}, precos = (ctx.planos && ctx.planos.precos) || {};
     const originais = new Map(docs), escrever = [], perguntas = [], analisar = [];
     const aplica = (w) => { for (const x of w) { escrever.push(x); docs.set(x.id, x.depois); } };
-    const saldoPainel = (conta) => { const c = contas.get(conta) || {}; let s = cent(c.saldoInicial || 0); for (const [, d] of docs) { if (d.status !== "realizado" || d.data > hoje || d.data < (c.dataSaldo || "1900-01-01")) continue; const v = cent(d.valor); if (d.conta === conta) s += d.tipo === "entrada" ? v : -v; if (d.tipo === "transferencia" && d.contaDestino === conta) s += v; } return s; };
+    const saldoPainel = (conta, ate) => { const c = contas.get(conta) || {}, lim = ate && ate < hoje ? ate : hoje; let s = cent(c.saldoInicial || 0); for (const [, d] of docs) { if (d.status !== "realizado" || d.data > lim || d.data < (c.dataSaldo || "1900-01-01")) continue; const v = cent(d.valor); if (d.conta === conta) s += d.tipo === "entrada" ? v : -v; if (d.tipo === "transferencia" && d.contaDestino === conta) s += v; } return s; };
     const poeChave = (id, ks) => { const a = docs.get(id); if (!a) return; const faltam = ks.filter((k) => !(a.chaves || []).includes(k)); if (faltam.length) aplica([{ id, antes: originais.get(id) || null, depois: Object.assign({}, a, { chaves: (a.chaves || []).concat(faltam) }) }]); };
     const f = CH.filtrar(arq, docs, legado), novo = f.resto, fmt = arq.formato;
     const imp = { arquivo: nome, formato: fmt, rotulo: NOMES[fmt] || fmt, conta: arq.conta || null, lidas: f.lidas, jaExistiam: f.jaExistiam, novas: f.novas.length, semEfeito: f.fora.length };
@@ -84,7 +84,7 @@ const RotinaBC = (() => {
         aplica(w);
         if (fmt === "ofx") {
           for (const it of prop.itens) if (it.dup && it.alvo && chaveDaLinha.has(it.mov)) poeChave(it.alvo, [chaveDaLinha.get(it.mov)]);
-          extratoAte = arq.movs.reduce((a, m) => (m.data > a ? m.data : a), ""); const s = saldoPainel(prop.conta); imp.conta = prop.conta; imp.saldoArquivo = arq.saldo; imp.saldoPainel = s;
+          extratoAte = arq.movs.reduce((a, m) => (m.data > a ? m.data : a), ""); const s = saldoPainel(prop.conta, arq.saldoData); imp.conta = prop.conta; imp.saldoArquivo = arq.saldo; imp.saldoPainel = s;
         } else {
           imp.sumiram = some.map((s) => [s.id, s.d.dataCompra || "", s.d.valor, s.d.descricao].join(" | "));
           for (const s of some) analisar.push((NOMES[fmt]) + ": a compra " + s.id + " (" + s.d.descricao + ", " + brl(cent(s.d.valor)) + ") não aparece mais no arquivo.");
