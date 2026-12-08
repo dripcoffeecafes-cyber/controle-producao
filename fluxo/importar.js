@@ -107,7 +107,9 @@ const ImportarBC = (() => {
         const dup = reais.find((r) => r.tipoAqui === m.tipo && r.c === m.c && Math.abs(diff(r.d.data, m.data)) <= 3 && !usados.has(r.id));
         if (dup) { usados.add(dup.id); it.acao = "ignorar"; it.alvo = dup.id; it.nota = "Já lançado: " + dup.d.descricao + "."; it.dup = true; itens.push(it); continue; }
         if (ate && m.data <= ate) { it.acao = "ignorar"; it.nota = "Data anterior à última conciliação desta conta (" + ate.split("-").reverse().join("/") + ") e sem lançamento igual: confira antes de gravar."; it.antigo = true; }
-        const mesmo = prevs.filter((p) => p.tipoAqui === m.tipo && p.c === m.c && Math.abs(diff(p.d.data, m.data)) <= 10 && !usados.has(p.id));
+        // pedido da Betalabs a receber: o cliente pode pagar bem depois do pedido (até 60 dias)
+        const perto = (p) => Math.abs(diff(p.d.data, m.data)) <= 10 || (p.d.fonte === "betalabs-pedido" && diff(m.data, p.d.data) >= -3 && diff(m.data, p.d.data) <= 60);
+        const mesmo = prevs.filter((p) => p.tipoAqui === m.tipo && p.c === m.c && perto(p) && !usados.has(p.id));
         const comNome = mesmo.filter((p) => nomeBate(m.memo, p.d));
         let exato = mesmo.length === 1 ? mesmo[0] : comNome.length === 1 ? comNome[0] : null;
         if (exato && !it.antigo) { usados.add(exato.id); it.acao = "conciliar"; it.alvo = exato.id; itens.push(it); continue; }
@@ -119,14 +121,22 @@ const ImportarBC = (() => {
           if (cs.length === 1 && !it.antigo) { it.acao = "repasse"; it.combo = cs[0].map((p) => p.id); cs[0].forEach((p) => usados.add(p.id)); itens.push(it); continue; }
           if (cs.length > 1) { it.combos = cs.map((c) => c.map((p) => p.id)); it.nota = "Repasse do Safe2Pay com mais de uma combinação de vendas possível."; }
         }
+        // repasse da Safe2Pay de um pedido da Betalabs a receber: a taxa real varia (2,81% em 02/12/2026), então aceita
+        // de 0 a 4% (ou até R$ 4) abaixo do pedido; só liga sozinho se um único pedido servir
+        if (it.acao === "novo" && !it.combos && m.tipo === "entrada" && /SAFE2PAY/.test(semAc(m.memo))) {
+          const um = prevs.filter((p) => p.tipoAqui === "entrada" && p.d.fonte === "betalabs-pedido" && !usados.has(p.id) && p.c > m.c && p.c - m.c <= Math.max(Math.round(p.c * 0.04), 400) && diff(m.data, p.d.data) >= -3 && diff(m.data, p.d.data) <= 30);
+          if (um.length === 1 && !it.antigo) { it.acao = "repasse"; it.combo = [um[0].id]; usados.add(um[0].id); itens.push(it); continue; }
+          if (um.length > 1 && !it.cands.length) { it.cands = um.map((p) => p.id); it.nota = "Repasse da Safe2Pay que pode ser mais de um pedido da Betalabs: confira."; }
+        }
         if (!it.cands.length) {
           const pert = prevs.filter((p) => p.tipoAqui === m.tipo && !usados.has(p.id) && Math.abs(diff(p.d.data, m.data)) <= 20 && nomeBate(m.memo, p.d) && Math.abs(p.c - m.c) <= Math.max(500, p.c * 0.2));
           if (pert.length) { it.cands = pert.map((p) => p.id); if (!it.nota) it.nota = "Previsto parecido (nome igual, valor ou data diferente): confira."; }
         }
         let r = classificar(R, conta, m.tipo, m.memo);
-        // Safe2Pay entrando = repasse de assinatura paga por Pix (dono, 08/12/2026: pode ser de qualquer assinante, o extrato
-        // não diz de quem). Entra como assinatura sem cliente e não liga sozinho a nenhum previsto: se um só previsto de
-        // assinatura combinar, a leitura avisa "Pode ser o mesmo dinheiro" e o dono liga em Recebido > "É este".
+        // Safe2Pay entrando = Pix pago pela Betalabs (dono, 08/12/2026: pode ser de qualquer assinante; também pedido avulso,
+        // ligado acima quando um só pedido a receber serve). Sem pedido que feche, entra como assinatura sem cliente e não liga
+        // sozinho a nenhum previsto: se um só previsto combinar, a leitura avisa "Pode ser o mesmo dinheiro" e o dono liga
+        // em Recebido > "É este".
         if (!r && m.tipo === "entrada" && /SAFE2PAY/.test(semAc(m.memo))) r = SAFE2PAY_ASSINATURA;
         it.regra = r;
         if (it.cands.length || it.combos) it.acao = it.antigo ? "ignorar" : "revisar";
@@ -191,8 +201,13 @@ const ImportarBC = (() => {
         continue;
       }
       if (it.acao === "conciliar-com" && it.escolhido) { // revisão confirmada pelo dono
-        const a = docs.get(it.escolhido), d = Object.assign({}, a, { status: "realizado", data: m.data, valor: m.c / 100, alteradoEm: agora, extrato: Object.assign({}, marca, { id: m.id || "" }), obs: ((a.obs ? a.obs + " " : "") + "Conciliado com o extrato em " + dm(m.data) + (cent(a.valor) !== m.c ? " (valor previsto " + String(a.valor).replace(".", ",") + ")" : "") + ".").trim() });
+        const a = docs.get(it.escolhido);
+        // pedido da Betalabs que chegou menor (taxa da Safe2Pay ou do banco): a venda fica pelo bruto e a diferença vira taxa
+        // (só diferença pequena, até 4% ou R$ 4: mais que isso não é taxa, e a entrada fica com o valor creditado)
+        const difPed = cent(a.valor) - m.c, taxaPed = a.fonte === "betalabs-pedido" && a.tipo === "entrada" && m.tipo === "entrada" && difPed > 0 && difPed <= Math.max(Math.round(cent(a.valor) * 0.04), 400) ? difPed : 0;
+        const d = Object.assign({}, a, { status: "realizado", data: m.data, valor: taxaPed ? a.valor : m.c / 100, alteradoEm: agora, extrato: Object.assign({}, marca, { id: m.id || "" }), obs: ((a.obs ? a.obs + " " : "") + "Conciliado com o extrato em " + dm(m.data) + (taxaPed ? " (creditados " + (m.c / 100).toFixed(2).replace(".", ",") + "; a diferença é taxa)" : cent(a.valor) !== m.c ? " (valor previsto " + String(a.valor).replace(".", ",") + ")" : "") + ".").trim() });
         out.push({ id: it.escolhido, antes: a, depois: d });
+        if (taxaPed) out.push({ id: novoId(m.data, "i"), antes: null, depois: { tipo: "saida", data: m.data, valor: taxaPed / 100, descricao: "Taxa do recebimento do " + (a.pedidoBetalabs ? "pedido " + a.pedidoBetalabs + " da Betalabs" : a.descricao || "pedido"), categoria: "taxas-pagamento", conta: prop.conta, status: "realizado", forma: "outro", contraparte: /SAFE2PAY/.test(semAc(m.memo)) ? "Safe2Pay" : "Sicredi", obs: "Diferença entre o valor do pedido e o valor creditado (" + m.memo + ").", origem: "extrato", criadoEm: agora, extrato: Object.assign({}, marca, { id: (m.id || "") + "-taxa" }) } });
         continue;
       }
       // novo lançamento

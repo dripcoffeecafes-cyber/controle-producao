@@ -305,7 +305,8 @@ const ChavesBC = (() => {
   // ligado a nenhum previsto (ligadoA, orcamentoDe) e não gerado pelas regras; valor de 5% a menos (taxa, desconto) até 5% a
   // mais, ou 25% a mais em venda na Pagar.me e no Mercado Pago (juros do parcelado); mesma categoria (vendas com vendas);
   // os dois da Pagar.me ou do Mercado Pago não (esses casam pela transação). Assinatura só com assinatura da mesma conta e
-  // perto do mês dela (10 dias antes a 31 depois); venda de 45 dias antes a 60 depois. Devolve a nota (menor = mais parecido).
+  // perto do mês dela (10 dias antes a 31 depois); venda de 45 dias antes a 60 depois. Pedido da Betalabs a receber também
+  // casa com o repasse da Safe2Pay sem cliente (que entra como assinatura). Devolve a nota (menor = mais parecido).
   const SEM_NOME = new Set(["drip", "drips", "coffee", "coffe", "cafe", "cafes", "personalizado", "personalizados", "venda", "vendas", "pedido", "receber", "recebido", "assinatura", "assinaturas", "clube", "cartao", "pagar", "pagarme", "extrato", "unidades", "kraft", "classico", "premium", "branco", "pacote", "pacotes", "presente", "sicredi", "carteira", "recebimento", "credito", "cobranca", "liberar", "parcela", "parcelas", "orcamento"]);
   const palavras = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z]+/).filter((w) => w.length >= 4 && !SEM_NOME.has(w));
   const diasEntre = (a, b) => Math.round((Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / 864e5);
@@ -314,7 +315,9 @@ const ChavesBC = (() => {
     if (!p || !r || p.tipo !== r.tipo || r.status !== "realizado" || r.ligadoA || r.orcamentoDe || r.origem === "regras" || r.pulado === true) return null;
     const v = cent(p.valor), c = cent(r.valor); if (!(v > 0 && c > 0) || !p.data || !r.data) return null;
     const ass = p.categoria === "assinaturas", grupo = (c) => (/^vendas/.test(c || "") ? "vendas" : c || "");
-    if (grupo(p.categoria) !== grupo(r.categoria) || (ass && r.conta !== p.conta) || (gateway(p) && gateway(r))) return null;
+    // repasse da Safe2Pay sem cliente (entra como assinatura) pode ser um pedido da Betalabs pago por Pix (dono, 08/12/2026)
+    const s2p = p.fonte === "betalabs-pedido" && r.conta === p.conta && /safe2pay/i.test((r.contraparte || "") + " " + (r.descricao || ""));
+    if ((!s2p && grupo(p.categoria) !== grupo(r.categoria)) || (ass && r.conta !== p.conta) || (gateway(p) && gateway(r))) return null;
     const juros = !ass && (r.conta === "pagarme" || r.conta === "mercado-pago");
     if (c < v * 0.95 || c > v * (juros ? 1.25 : 1.05)) return null;
     const dd = diasEntre(String(r.data), String(p.data));

@@ -12,7 +12,7 @@ import {
   montarEstado, calcular, resultadoMes, aClassificar, marcarSocios, lerCopia, iso,
   diaNoMes, planoRepeticoes, repeticoesVirtuais,
 } from './fluxo/calculo.js';
-import { desejadosVendas, planoIntegracao, assinaturasBetalabs } from './fluxo/integra.js';
+import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturasBetalabs } from './fluxo/integra.js';
 import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, ranking, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 
@@ -131,7 +131,7 @@ export function criarFluxo(ctx) {
     if (s.onFluxoPagarme) fins.push(s.onFluxoPagarme(d => { S.pg = d; re(); }, () => { S.pg = null; re(); }));
     if (s.onFluxoMercadoPago) fins.push(s.onFluxoMercadoPago(d => { S.mp = d; re(); }, () => { S.mp = null; re(); }));
     if (s.onFinanceiro) fins.push(s.onFinanceiro(d => { S.receb = d; re(); }, () => {}));
-    // as outras frentes: Betalabs (assinaturas) e vendas diretas entram no fluxo sozinhas (a Produção é um controle à parte)
+    // as outras frentes: Betalabs (assinaturas e pedidos) e vendas diretas entram no fluxo sozinhas (a Produção é um controle à parte)
     if (s.onVendas) fins.push(s.onVendas(d => { S.vendas = d; re(); }, () => { S.vendas = null; re(); }));
     if (s.onColecao) fins.push(s.onColecao('vendasDiretas', l => { S.diretas = l; re(); }, () => { S.diretas = null; re(); }));
     return fins;
@@ -684,12 +684,15 @@ export function criarFluxo(ctx) {
   function planoVendas() {
     if (S.diretas === undefined || !carregado()) return null;
     const diretas = S.diretas || [];
+    // pedidos da Betalabs (fora as assinaturas): a receber no Sicredi; cartão e boleto já vêm pelo recebível da Pagar.me
+    const V = S.vendas, pedidosBL = V ? Object.keys(V).filter(id => /^betalabs_\d{4}-\d{2}$/.test(id)).flatMap(id => V[id]?.pedidos || []) : [];
     const desejados = desejadosVendas({ diretas: diretasDe(diretas), hoje: hoje(), ...(cfg('auto').vendasDesde ? { desde: cfg('auto').vendasDesde } : {}) })
+      .concat(desejadosPedidosBetalabs({ pedidos: pedidosBL, ...(cfg('auto').pedidosBetalabsDesde ? { desde: cfg('auto').pedidosBetalabsDesde } : {}) }))
       .filter(x => S.col.contas.has(x.doc.conta)); // conta que não existe no fluxo: fica de fora
     // só apaga o que veio de uma fonte que foi lida de verdade (lista vazia pode ser leitura sem internet)
-    // só mexe no que veio de venda direta lida de verdade; o que veio da Produção antes de 08/12/2026 fica como está
-    const fontes = k => /^vd-/.test(k) && diretas.length > 0;
-    return planoIntegracao(desejados, new Map(S.col.lancamentos), { hoje: hoje(), agora: new Date().toISOString(), fontes });
+    // só mexe no que veio de venda direta ou da Betalabs lida de verdade; o que veio da Produção antes de 08/12/2026 fica como está
+    const fontes = k => (/^vd-/.test(k) && diretas.length > 0) || (/^bl-/.test(k) && pedidosBL.length > 0);
+    return planoIntegracao(desejados, new Map(S.col.lancamentos), { hoje: hoje(), agora: new Date().toISOString(), fontes, taxaSafe2Pay: Number(cfg('regras').importacao?.taxaSafe2Pay) || 0 });
   }
   async function integracaoAuto() {
     if (S.intRodando || intV === S.versao || !ctx.pode()) return false;
@@ -745,9 +748,21 @@ export function criarFluxo(ctx) {
     if (d.orcamento == null) prev.orcamento = d.valor;
     delete prev.virtual;
     const real = { ...r, ligadoA: id, alteradoEm: agora, obs: `${r.obs || ''} É o ${quem.toLowerCase()} do previsto "${d.descricao || id}" de ${dm(d.data)} (${money(cent(d.valor))}).`.trim() };
+    const itens = [{ id, antes: guardado, depois: prev }, { id: rid, antes: r, depois: real }];
+    // pedido da Betalabs que chegou menor (taxa da Safe2Pay ou do banco): a entrada fica pelo bruto do pedido e a diferença vira taxa
+    // (só diferença pequena, até 4% ou R$ 4: mais que isso não é taxa e fica como está)
+    const dif = cent(d.valor) - cent(r.valor), taxa = d.fonte === 'betalabs-pedido' && d.tipo === 'entrada' && r.tipo === 'entrada' && dif > 0 && dif <= Math.max(Math.round(cent(d.valor) * 0.04), 400) ? dif : 0;
+    const tid = `${rid}-taxa`;
+    if (taxa > 0 && !S.col.lancamentos.has(tid)) {
+      Object.assign(real, { valor: d.valor, categoria: d.categoria || r.categoria, ...(d.contraparte ? { contraparte: d.contraparte } : {}), descricao: d.descricao || r.descricao,
+        obs: `${real.obs} Valor bruto do pedido; creditados ${money(cent(r.valor))}, a diferença está em "Taxa".` });
+      itens.push({ id: tid, antes: null, depois: { tipo: 'saida', categoria: 'taxas-pagamento', conta: r.conta, valor: taxa / 100, data: r.data, status: 'realizado', forma: 'outro',
+        contraparte: /safe2pay/i.test(`${r.contraparte || ''} ${r.descricao || ''} ${r.obs || ''}`) ? 'Safe2Pay' : 'Sicredi', descricao: `Taxa do recebimento: ${d.descricao || id}`,
+        origem: 'app', obs: `Diferença entre o pedido (${money(cent(d.valor))}) e o creditado (${money(cent(r.valor))}).`, criadoEm: agora } });
+    }
     try {
-      const reg = await gravarLote(`Ligado: ${d.descricao || id} = ${r.descricao || rid}`, 'baixa', [{ id, antes: guardado, depois: prev }, { id: rid, antes: r, depois: real }]);
-      ctx.toast?.('Ligado, sem contar duas vezes', { texto: 'Desfazer', fn: async () => { await desfazerUm(reg, rid, r); await desfazerUm(reg, id, guardado); } });
+      const reg = await gravarLote(`Ligado: ${d.descricao || id} = ${r.descricao || rid}`, 'baixa', itens);
+      ctx.toast?.('Ligado, sem contar duas vezes', { texto: 'Desfazer', fn: async () => { if (itens[2]) await desfazerUm(reg, tid, null); await desfazerUm(reg, rid, r); await desfazerUm(reg, id, guardado); } });
     } catch (e) { ctx.toast?.(erroGravar(e)); }
   }
   function htmlPergBaixa(l) {

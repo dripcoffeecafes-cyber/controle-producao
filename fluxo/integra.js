@@ -7,6 +7,9 @@
 //    parecido lançado à mão, não cria nada e avisa em Pendentes (baixa em previsto é decisão do dono).
 //    Lançamento já conciliado com o extrato do banco não muda mais.
 // 2) Assinaturas do Clube direto da Betalabs (assinatura por assinatura): ver assinaturasBetalabs().
+// 3) Pedidos da Betalabs que não são de assinatura (venda avulsa do site, drip personalizado, kit, pedido com nota emitida
+//    pela Betalabs): ver desejadosPedidosBetalabs(). Dono, 08/12/2026: "tudo que a gente fizer na Beta Labs ali conta";
+//    o dinheiro cai na Pagar.me se for cartão ou no Sicredi se for Pix, um pouco menor por causa da taxa.
 
 export const CONTA_FLUXO = { sicredi: 'sicredi', itau: 'carteira', dinheiro: 'carteira', outra: 'carteira' };
 const FORMA_DA_CONTA = { sicredi: 'pix', itau: 'transferencia', dinheiro: 'dinheiro', outra: 'outro' };
@@ -42,9 +45,44 @@ export function desejadosVendas({ diretas = [], hoje, desde = INTEGRA_DESDE }) {
   return out;
 }
 
+// ---------- Pedidos da Betalabs (fora as assinaturas) ----------
+// Cada pedido vira um a receber pelo valor bruto, na conta onde o dinheiro cai, uma vez só (chave int|bl-<pedido>).
+// Cartão e boleto passam pela Pagar.me: o recebível da Pagar.me já é o a receber desse pedido (entra sozinho pelo coletor,
+// bruto e taxa em lançamentos próprios), então aqui não cria nada para eles. Pix e os demais (pagamento na entrega,
+// depósito, pedido manual) caem no Sicredi: vira previsto no Sicredi e só passa a realizado quando o extrato mostra o
+// dinheiro (conciliação na importação, ou Recebido > "É este"). Pedido de assinatura fica com as assinaturas (motor).
+// O "pago" da Betalabs não decide nada: em pedido manual a loja quase nunca marca pago, e quem confirma é o extrato.
+// Pedido negado ou cancelado não entra; se sair da Betalabs ou for cancelado depois, o previsto criado aqui sai.
+export const BL_PEDIDOS_DESDE = '2026-12-01'; // os anteriores já estão no fluxo pelos extratos e pelo painel antigo
+const NEGADO = /negad|cancel|reembols|estorn|devolv/i;
+const PELA_PAGARME = t => /credit|cr[eé]dito|card|cart|slip|boleto/i.test(String(t || ''));
+export function desejadosPedidosBetalabs({ pedidos = [], desde = BL_PEDIDOS_DESDE }) {
+  const out = [], vistos = new Set();
+  for (const p of pedidos) {
+    if (!p?.id || vistos.has(String(p.id))) continue; vistos.add(String(p.id));
+    if (p.assinatura || (p.assinaturas || []).length) continue;           // assinatura: fica com o motor
+    if (!p.data || p.data < desde || NEGADO.test(p.status || '')) continue;
+    if (PELA_PAGARME(p.formaTipo || p.pagamento)) continue;              // cartão e boleto: o recebível da Pagar.me já é o a receber
+    const valor = Math.round(Number(p.total || 0) * 100) / 100; if (!(valor > 0)) continue;
+    const quem = p.cliente?.nome ? String(p.cliente.nome).trim() : '';
+    const itens = (p.itens || []).map(i => `${i.qtd || 1}x ${i.nome || 'item ' + (i.produto || '')}`.trim()).join(', ');
+    const manual = !p.canal; // pedido lançado à mão na Betalabs (nota, kit, B2B); com canal = loja do site
+    out.push({ k: `bl-${p.id}`, doc: {
+      tipo: 'entrada', categoria: manual ? 'vendas-b2b' : 'vendas-avulsas', conta: 'sicredi', valor,
+      data: p.pagoEm && p.pagoEm >= p.data ? p.pagoEm : p.data, status: 'previsto', forma: 'pix',
+      ...(quem ? { contraparte: quem } : {}),
+      descricao: `Pedido ${p.id} da Betalabs` + (quem ? `: ${quem}` : ''),
+      origem: 'integracao', fonte: 'betalabs-pedido', pedidoBetalabs: String(p.id),
+      obs: `Entrou sozinho pelo pedido ${p.id} da Betalabs (${dm(p.data)}, ${p.formaTipo || p.pagamento || 'sem forma'}, ${manual ? 'lançado à mão' : 'loja do site'})`
+        + (itens ? `: ${linha1(itens)}` : '') + '. Fica previsto até o extrato do Sicredi mostrar o dinheiro; a taxa sai em lançamento próprio.',
+    } });
+  }
+  return out;
+}
+
 // Compara o desejado com o banco e devolve { itens: [{id, antes, depois}], analisar: [texto] }.
 // Só cria, altera ou apaga lançamentos que esta integração criou (chave int|...); nos lançados à mão, só acrescenta a chave.
-export function planoIntegracao(desejados, docs, { hoje, agora, fontes = null }) {
+export function planoIntegracao(desejados, docs, { hoje, agora, fontes = null, taxaSafe2Pay = 0 }) {
   const porChave = new Map();
   for (const [id, d] of docs) for (const k of d?.chaves || []) if (k.startsWith('int|')) porChave.set(k.slice(4), id);
   const itens = [], analisar = [], usados = new Set(), vistos = new Set();
@@ -55,11 +93,39 @@ export function planoIntegracao(desejados, docs, { hoje, agora, fontes = null })
     if (id0) {
       const a = docs.get(id0);
       if (!a || !nosso(a) || conciliado(a) || a.fixo === true) continue; // lançado à mão ou já conciliado: não mexe
+      if (doc.fonte === 'betalabs-pedido' && a.status === 'realizado') continue; // recebido (baixa do dono): não volta a previsto
       const novo = { ...a, ...doc, chaves: a.chaves, criadoEm: a.criadoEm };
       const campos = ['tipo', 'categoria', 'conta', 'valor', 'data', 'status', 'contraparte', 'descricao'];
       if (campos.every(c => igual(a[c], novo[c]))) continue;
       itens.push({ id: id0, antes: a, depois: { ...novo, alteradoEm: agora } });
       continue;
+    }
+    // pedido da Betalabs cujo dinheiro já entrou no Sicredi antes de o app criar o a receber: liga a esse crédito
+    if (doc.fonte === 'betalabs-pedido') {
+      const livre = ([id, d]) => d && !usados.has(id) && !nosso(d) && d.tipo === 'entrada' && d.status === 'realizado' && d.conta === doc.conta
+        && !d.ligadoA && !d.orcamentoDe && !(d.chaves || []).some(c => c.startsWith('int|')) && dias(d.data, doc.data) >= -3 && dias(d.data, doc.data) <= 30;
+      const igualV = [...docs].filter(x => livre(x) && cent(x[1].valor) === cent(doc.valor));
+      if (igualV.length === 1) { const [id, d] = igualV[0]; usados.add(id); itens.push({ id, antes: d, depois: { ...d, chaves: [...(d.chaves || []), CHAVE(k)], alteradoEm: agora } }); continue; }
+      // repasse da Safe2Pay (Pix pago pela loja): chega com a taxa descontada; um só crédito que fecha com este pedido.
+      // A taxa real varia (08/12/2026: R$ 3,88 em R$ 138, 2,81%, e config/regras.importacao.taxaSafe2Pay diz 1,58%), então
+      // aceita de 0 a 4% (ou até R$ 4 em pedido pequeno) abaixo do valor do pedido, desde que só um crédito sirva.
+      {
+        const v = cent(doc.valor), maxTaxa = Math.max(Math.round(v * 0.04), 400, Math.round(v * (taxaSafe2Pay || 0)) + 1);
+        const s2p = [...docs].filter(x => livre(x) && /safe2pay/i.test(`${x[1].contraparte || ''} ${x[1].descricao || ''} ${x[1].obs || ''}`) && cent(x[1].valor) < v && v - cent(x[1].valor) <= maxTaxa);
+        if (s2p.length === 1) {
+          const [id, d] = s2p[0], taxa = cent(doc.valor) - cent(d.valor); usados.add(id);
+          itens.push({ id, antes: d, depois: { ...d, categoria: doc.categoria, contraparte: doc.contraparte || d.contraparte, descricao: doc.descricao, valor: doc.valor,
+            chaves: [...(d.chaves || []), CHAVE(k)], pedidoBetalabs: doc.pedidoBetalabs, alteradoEm: agora,
+            obs: `${d.obs ? d.obs + ' ' : ''}É o pedido ${doc.pedidoBetalabs} da Betalabs: valor bruto R$ ${(doc.valor).toFixed(2).replace('.', ',')}; a taxa da Safe2Pay (R$ ${(taxa / 100).toFixed(2).replace('.', ',')}) está em lançamento próprio.` } });
+          if (taxa > 0) {
+            const tid = `${id}-taxa`;
+            if (!docs.has(tid)) itens.push({ id: tid, antes: null, depois: { tipo: 'saida', categoria: 'taxas-pagamento', conta: d.conta, valor: taxa / 100, data: d.data, status: 'realizado', forma: 'outro',
+              contraparte: 'Safe2Pay', descricao: `Taxa Safe2Pay do pedido ${doc.pedidoBetalabs} da Betalabs`, origem: 'integracao', fonte: 'betalabs-pedido', chaves: [CHAVE(k + '|taxa')],
+              obs: 'Diferença entre o valor do pedido na Betalabs e o que a Safe2Pay creditou no Sicredi.', criadoEm: agora } });
+          }
+          continue;
+        }
+      }
     }
     // mesma entrada já lançada à mão (realizado: mesma conta e valor, até 3 dias): liga a ela
     if (doc.status === 'realizado') {
@@ -87,7 +153,7 @@ export function planoIntegracao(desejados, docs, { hoje, agora, fontes = null })
   }
   // origem que sumiu (venda apagada): o lançamento criado por aqui sai, se ainda não foi conciliado
   for (const [k, id] of porChave) {
-    if (vistos.has(k)) continue;
+    if (vistos.has(k) || /\|taxa$/.test(k)) continue;
     if (fontes && !fontes(k)) continue; // fonte que não foi lida nesta rodada: não apaga nada
     const a = docs.get(id);
     if (!nosso(a)) continue;
