@@ -22,7 +22,8 @@ export const ORIGENS = {
   rel: 'A liberar na Pagar.me ou no Mercado Pago',
   fatura: 'Compra no cartão',
   importado: 'Veio de extrato ou fatura',
-  manual: 'Lançado à mão',
+  manual: 'Lançado à mão no app',
+  painel: 'Veio do painel antigo',
 };
 const AGREGADAS = new Set(['asct', 'aspx', 'asbl', 'asdp']);
 const ORCAMENTOS = new Set(['cafo', 'fbor', 'frto', 'das1', 'astx']);
@@ -33,7 +34,11 @@ const NOME_REGRA = { asct: 'Assinaturas no cartão', aspx: 'Assinaturas por Pix'
 export const limparRotulo = t => String(t || '').replace(/\s*\((\d{2}\/\d{4}|[a-zç]+\/\d{2,4})\)\s*$/i, '').replace(/,?\s*competência \d{2}\/\d{4}\s*$/i, '')
   .replace(/,?\s*parcela \d+ de \d+\s*$/i, '').replace(/,?\s*orçamento do mês\s*$/i, '').trim();
 
-const importado = d => !!d?.extrato?.id || (d?.chaves || []).some(k => /^(ofx|csv|fat|pg|mp)\|/.test(k)) || d?.origem === 'extrato';
+// chave de linha de arquivo ou de leitura automática: extrato OFX, faturas (Sicredi cs|, Itaú it|), Pagar.me (pg|, pgm|) e
+// Mercado Pago (mp|, mpl|, mpv|)
+const importado = d => !!d?.extrato?.id || (d?.chaves || []).some(k => /^(ofx|csv|cs|it|fat|pg|pgm|mp|mpl|mpv)\|/.test(k)) || d?.origem === 'extrato';
+// lançado no app pelo "+ Lançamento" (origem app); sem origem nenhuma = previsto que veio do painel antigo na mudança de 07/12/2026
+const aMao = d => d?.origem === 'app' || !!d?.criadoPor ? 'manual' : 'painel';
 
 // grupo (série) e origem de um lançamento previsto. R = config/regras; rel(conta) = conta com gestão pelo relatório; cartao(conta)
 export function grupoDe(id, d, { R = {}, rel = () => false, cartao = () => false } = {}) {
@@ -51,8 +56,8 @@ export function grupoDe(id, d, { R = {}, rel = () => false, cartao = () => false
     return { key: `u|${id}`, kind };
   }
   if (rel(d.conta) && importado(d)) return { key: `rel|${d.conta}|${String(d.data || '').slice(0, 7)}`, kind: 'rel' };
-  if (cartao(d.conta) && d.tipo !== 'transferencia') return { key: `u|${id}`, kind: importado(d) ? 'fatura' : 'manual' };
-  return { key: `u|${id}`, kind: importado(d) ? 'importado' : 'manual' };
+  if (cartao(d.conta) && d.tipo !== 'transferencia') return { key: `u|${id}`, kind: importado(d) ? 'fatura' : aMao(d) };
+  return { key: `u|${id}`, kind: importado(d) ? 'importado' : aMao(d) };
 }
 
 // lancs: lançamentos normalizados (normLanc) já filtrados como previstos; devolve os grupos com totais

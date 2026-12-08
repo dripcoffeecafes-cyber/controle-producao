@@ -498,7 +498,8 @@ export function criarFluxo(ctx) {
     rel: 'Vem do relatório e sai sozinho quando libera. Aqui só se confere.',
     fatura: 'Compra no cartão que veio da fatura.',
     importado: 'Veio de extrato ou fatura.',
-    manual: 'Lançado à mão.',
+    manual: 'Lançado à mão no app, pelo "+ Lançamento".',
+    painel: 'Já estava no painel antigo (Fluxo de Caixa BLOOMING) e veio junto na mudança para o app em 07/12. Não se repete nem muda sozinho: confira, ajuste ou exclua.',
   };
   const AJUDA_ORC = { cafo: 'Orçamento de compra de café, das regras.', fbor: 'Orçamento de anúncios do mês: o valor é o orçamento menos o que já foi cobrado.',
     frto: 'Frete estimado sobre o faturamento do mês, das regras.', das1: 'Estimativa do DAS sobre o faturamento do mês anterior.', astx: 'Taxa estimada da Pagar.me sobre as assinaturas no cartão.' };
