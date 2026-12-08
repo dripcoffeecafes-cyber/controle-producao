@@ -92,7 +92,9 @@ const ImportarBC = (() => {
         if (mexe) prevs.push({ id, d, c: cent(d.valor), tipoAqui: d.tipo === "transferencia" ? (d.conta === conta ? "saida" : "entrada") : d.tipo });
       }
       // "já lançado" só vale para lançamento que ainda não está ligado a outra linha do banco (senão dois Pix de mesmo valor na mesma semana se confundem)
-      const jaLigado = (d) => (d.extrato && /^\d{8,}/.test(String(d.extrato.id || ""))) || (d.chaves || []).some((k) => k.startsWith("ofx|"));
+      // (o saque do Mercado Pago gravado pelo relatório de liberações tem no extrato.id o número do Mercado Pago, não uma linha do banco)
+      const doMP = (d) => (d.chaves || []).includes("mpl|" + String(d.extrato.id).replace(/-[a-z]+$/, ""));
+      const jaLigado = (d) => (d.extrato && /^\d{8,}/.test(String(d.extrato.id || "")) && !doMP(d)) || (d.chaves || []).some((k) => k.startsWith("ofx|"));
       const reais = []; for (const [id, d] of docs) if (d.status === "realizado" && !jaLigado(d) && (d.conta === conta || d.contaDestino === conta)) reais.push({ id, d, c: cent(d.valor), tipoAqui: d.tipo === "transferencia" ? (d.conta === conta ? "saida" : "entrada") : d.tipo });
       for (const m of arq.movs) {
         const it = { mov: m, conta, acao: "novo", alvo: null, cands: [], nota: "" };
@@ -133,6 +135,9 @@ const ImportarBC = (() => {
         const it = { mov: Object.assign({ data: arq.venc }, m), conta, acao: "novo", alvo: null, cands: [], nota: "" };
         const ja = prevs.find((p) => !usados.has(p.id) && p.d.data === arq.venc && p.c === m.c && (!p.d.dataCompra || p.d.dataCompra === m.dataCompra));
         if (ja) { usados.add(ja.id); it.acao = "ignorar"; it.alvo = ja.id; it.nota = "Já lançado: " + ja.d.descricao + "."; it.dup = true; itens.push(it); continue; }
+        // parcela que o fluxo estimou com o valor da primeira: a fatura traz o valor certo (às vezes centavos diferente)
+        const est = m.parcela && prevs.find((p) => !usados.has(p.id) && p.d.data === arq.venc && p.d.dataCompra === m.dataCompra && p.d.tipo === m.tipo && Math.abs(p.c - m.c) <= 100 && /Parcela estimada/.test(p.d.obs || "") && new RegExp("parcela " + m.parcela[0] + " de " + m.parcela[1] + "\\b").test(p.d.descricao || ""));
+        if (est) { usados.add(est.id); it.acao = "ajustar"; it.alvo = est.id; it.nota = "Parcela estimada; a fatura traz o valor certo."; itens.push(it); continue; }
         const quase = prevs.filter((p) => !usados.has(p.id) && p.d.data === arq.venc && p.c === m.c);
         if (quase.length) { it.cands = quase.map((p) => p.id); it.acao = "revisar"; it.nota = "Mesmo valor nesta fatura, com outra data de compra: confira."; }
         it.regra = classificar(R, conta, m.tipo, m.memo);
@@ -171,6 +176,11 @@ const ImportarBC = (() => {
         if (taxa > 0) { const id = novoId(m.data, "i"); out.push({ id, antes: null, depois: { tipo: "saida", data: m.data, valor: taxa / 100, descricao: "Taxa Safe2Pay do repasse de vendas Pix de " + dm(m.data), categoria: "taxas-pagamento", conta: prop.conta, status: "realizado", forma: "outro", contraparte: "Safe2Pay", obs: "Safe2Pay: repasse de vendas Pix. Diferença entre o bruto das vendas e o valor creditado.", origem: "extrato", criadoEm: agora, extrato: Object.assign({}, marca, { id: (m.id || "") + "-taxa" }) } }); }
         continue;
       }
+      if (it.acao === "ajustar" && it.alvo) { // parcela estimada: fica com o valor da fatura
+        const a = docs.get(it.alvo);
+        out.push({ id: it.alvo, antes: a, depois: Object.assign({}, a, { valor: m.c / 100, alteradoEm: agora, obs: ((a.obs || "").replace(/ ?Parcela estimada com o valor da primeira; ajustar quando a fatura mostrar o valor certo\./, "") + " Valor da fatura (" + arquivo + ").").trim() }) });
+        continue;
+      }
       if (it.acao === "conciliar-com" && it.escolhido) { // revisão confirmada pelo dono
         const a = docs.get(it.escolhido), d = Object.assign({}, a, { status: "realizado", data: m.data, valor: m.c / 100, alteradoEm: agora, extrato: Object.assign({}, marca, { id: m.id || "" }), obs: ((a.obs ? a.obs + " " : "") + "Conciliado com o extrato em " + dm(m.data) + (cent(a.valor) !== m.c ? " (valor previsto " + String(a.valor).replace(".", ",") + ")" : "") + ".").trim() });
         out.push({ id: it.escolhido, antes: a, depois: d });
@@ -197,7 +207,7 @@ const ImportarBC = (() => {
       if (fat && m.parcela && m.parcela[0] < m.parcela[1]) {
         for (let k = m.parcela[0] + 1; k <= m.parcela[1]; k++) {
           const dk = addM(fat, k - m.parcela[0]);
-          const dup = [...docs.values()].some((x) => x.conta === prop.conta && x.data === dk && cent(x.valor) === m.c && x.dataCompra === m.dataCompra);
+          const dup = [...docs.values()].some((x) => x.conta === prop.conta && x.data === dk && x.dataCompra === m.dataCompra && (cent(x.valor) === m.c || Math.abs(cent(x.valor) - m.c) <= 100 && new RegExp("parcela " + k + " de " + m.parcela[1] + "\\b").test(x.descricao || "")));
           if (dup) continue;
           out.push({ id: novoId(dk, "c"), antes: null, depois: Object.assign({}, base, { data: dk, descricao: (r.descricao || m.memo.slice(0, 60)) + ", parcela " + k + " de " + m.parcela[1], obs: base.obs + " Parcela estimada com o valor da primeira; ajustar quando a fatura mostrar o valor certo.", orcamentoDe: undefined }) });
         }

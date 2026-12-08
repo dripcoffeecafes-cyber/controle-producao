@@ -542,7 +542,7 @@ export function criarFluxo(ctx) {
         lidos.push({ nome: f.name, arq, falha });
       }
       const ordem = x => { const i = x.arq ? R.ORDEM.indexOf(x.arq.formato) : 99; return i < 0 ? 98 : i; };
-      lidos.sort((a, b) => ordem(a) - ordem(b));
+      lidos.sort((a, b) => ordem(a) - ordem(b) || String(a.arq?.venc || '').localeCompare(String(b.arq?.venc || ''))); // faturas: a mais antiga primeiro
       const docs = new Map(S.col.lancamentos), agora = new Date().toISOString(), porId = new Map(), res = [], analisar = []; let extratoAte = null, contaOfx = '';
       for (const x of lidos) {
         if (!x.arq) { res.push({ rotulo: x.nome, nota: `Não importado: ${x.falha || 'formato que o fluxo ainda não lê'}.`, ruim: true }); continue; }
