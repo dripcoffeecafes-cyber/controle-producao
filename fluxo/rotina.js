@@ -135,6 +135,12 @@ const RotinaBC = (() => {
       const con = CH.conhecidas(docs, legado);
       for (const x of CH.chavesDe(novo)) if (x.classe === "mov" && !con.has(x.k)) analisar.push((NOMES[fmt] || fmt) + ": linha nova sem lançamento | " + x.k + " | " + fixo(x.row).slice(0, 200));
       for (const x of w) if (!x.antes && /^a-classificar/.test(x.depois.categoria || "")) analisar.push("A classificar | " + [x.id, x.depois.data, brl(cent(x.depois.valor)), x.depois.descricao].join(" | "));
+      // entrada nova que parece um a receber ainda aberto: avisa para ligar (o mesmo dinheiro não conta duas vezes)
+      const dmy = (t) => String(t).slice(8) + "/" + String(t).slice(5, 7);
+      for (const x of w) {
+        const n = x.depois; if (x.antes || !n || n.tipo !== "entrada" || n.status !== "realizado" || n.orcamentoDe || n.ligadoA || !CH.previstosParecidos) continue;
+        for (const p of CH.previstosParecidos(x.id, n, docs)) analisar.push("Pode ser o mesmo dinheiro | " + n.descricao + " (" + dmy(n.data) + ", " + brl(cent(n.valor)) + ") parece o a receber \"" + p.d.descricao + "\" de " + dmy(p.d.data) + " (" + brl(cent(p.d.valor)) + "). Se for, em A pagar e receber toque Recebido nele e escolha \"É este\".");
+      }
       for (const q of perguntas) analisar.push((NOMES[fmt] || fmt) + ": " + (q.nota || "conferir") + " | " + (q.memo || q.resumo || "") + (q.valor ? " | " + q.valor : "") + (q.candidatos && q.candidatos.length ? " | candidatos: " + q.candidatos.map((c) => c.id).join(", ") : ""));
       if (imp.saldoArquivo != null && imp.saldoPainel != null && imp.saldoArquivo !== imp.saldoPainel) analisar.push((NOMES[fmt] || fmt) + ": saldo do painel " + brl(imp.saldoPainel) + " diferente do arquivo " + brl(imp.saldoArquivo) + ".");
       if (imp.totalArquivo != null && imp.totalPainel !== imp.totalArquivo) analisar.push((NOMES[fmt] || fmt) + ": total da fatura no painel " + brl(imp.totalPainel) + " diferente do arquivo " + brl(imp.totalArquivo) + ".");

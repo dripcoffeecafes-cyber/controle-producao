@@ -115,7 +115,7 @@ export function graficoSaldo(serie, { largura = 640, altura = 220, reserva = 0, 
 export function criarFluxo(ctx) {
   // ctx: { store, pode, toast, quem, hoje?, empresas?, nomesClientes?, abrirPedido? }
   const area = $('#areaFluxo');
-  const S = { col: {}, pg: undefined, mp: undefined, receb: null, vendas: undefined, diretas: undefined, pedidos: undefined, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', filtroTipo: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, versao: 0, soReal: false, horiz: lerHoriz(), horizFim: lerHorizFim() };
+  const S = { col: {}, pg: undefined, mp: undefined, receb: null, vendas: undefined, diretas: undefined, pedidos: undefined, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', filtroTipo: '', busca: '', imp: null, ocupado: false, auto: '', armado: null, baixaPerg: null, versao: 0, soReal: false, horiz: lerHoriz(), horizFim: lerHorizFim() };
   const hoje = () => (ctx.hoje ? ctx.hoje() : hojeISO());
   const visivel = () => area && !area.hidden;
   let memo = null;
@@ -436,7 +436,7 @@ export function criarFluxo(ctx) {
     const acao = l.relatorio ? '' : l.fatura ? (l.tipo === 'saida' ? `<button type="button" class="btn fx-mini" data-fx-fatura="${esc(l.id)}">${S.armado === l.id ? 'Confirmar?' : 'Fatura paga'}</button>` : '')
       : `<button type="button" class="btn fx-mini" data-fx-baixa="${esc(l.id)}">${l.tipo === 'entrada' ? 'Recebido' : 'Pago'}</button>`;
     return `<li class="fx-item"><button type="button" class="fx-item-corpo" ${l.fatura || l.relatorio ? `data-fx-grupo="${esc(l.id)}"` : `data-fx-abrir="${esc(l.id)}"`}>
-      <span class="fx-data">${dm(l.data)}</span><span class="fx-desc">${esc(l.descricao || l.contraparte || 'Sem descrição')}${atraso}<small>${esc(meta)}</small></span>${sinal(l)}</button>${acao}</li>`;
+      <span class="fx-data">${dm(l.data)}</span><span class="fx-desc">${esc(l.descricao || l.contraparte || 'Sem descrição')}${atraso}<small>${esc(meta)}</small></span>${sinal(l)}</button>${acao}${htmlPergBaixa(l)}</li>`;
   }
   function htmlAgenda() {
     const { M } = modelo();
@@ -713,8 +713,18 @@ export function criarFluxo(ctx) {
   }
 
   // ---------- baixa e fatura ----------
-  async function darBaixa(id) {
-    const guardado = S.col.lancamentos.get(id), d = docDe(id); if (!d) return;
+  // "Recebido"/"Pago": antes de marcar, confere se o mesmo dinheiro já entrou (ou saiu) por outro lançamento (extrato,
+  // Pagar.me, Mercado Pago, lançado à mão) e se a data não é de um mês ainda por vir. Se houver, pergunta na própria linha.
+  async function darBaixa(id, decidido = false) {
+    const d = docDe(id); if (!d) return;
+    if (!decidido) {
+      try { await carregarMotor(); } catch { /* sem o motor: segue sem procurar parecidos */ }
+      const C = motor().C, cands = C?.parecidos ? C.parecidos(id, d, S.col.lancamentos, hoje()) : [];
+      const futuro = d.data > addDays(hoje(), 7);
+      if (cands.length || futuro) { S.baixaPerg = { id, cands, futuro }; render(); return; }
+    }
+    S.baixaPerg = null;
+    const guardado = S.col.lancamentos.get(id);
     const depois = { ...d, status: 'realizado', alteradoEm: new Date().toISOString() };
     delete depois.virtual;
     if (d.data > hoje()) depois.data = hoje();
@@ -722,6 +732,31 @@ export function criarFluxo(ctx) {
       const rid = await gravarLote(`${d.tipo === 'entrada' ? 'Recebido' : 'Pago'}: ${d.descricao || id}`, 'baixa', [{ id, antes: guardado || null, depois }]);
       ctx.toast?.(`${d.tipo === 'entrada' ? 'Recebido' : 'Pago'}: ${money(cent(d.valor))}`, { texto: 'Desfazer', fn: () => desfazerUm(rid, id, guardado || null) });
     } catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+  // "É este": o previsto sai (valor zero, fica guardado e ligado) e o lançamento real passa a dizer de qual previsto ele é.
+  // Fixo para as regras e a Produção não o recriarem. Desfazível como qualquer alteração.
+  async function ligarPrevisto(id, rid) {
+    const d = docDe(id), r = S.col.lancamentos.get(rid); if (!d || !r) return;
+    S.baixaPerg = null;
+    const agora = new Date().toISOString(), guardado = S.col.lancamentos.get(id) || null;
+    const quem = d.tipo === 'entrada' ? 'Recebido' : 'Pago';
+    const prev = { ...d, valor: 0, fixo: true, ligadoA: rid, alteradoEm: agora,
+      obs: `${d.obs || ''} ${quem} em ${dm(r.data)} no lançamento "${r.descricao || rid}" (${money(cent(r.valor))}, ${nomeConta(r.conta)}); ligado no app em ${dm(hoje())}. Valor previsto era ${money(cent(d.valor))}.`.trim() };
+    if (d.orcamento == null) prev.orcamento = d.valor;
+    delete prev.virtual;
+    const real = { ...r, ligadoA: id, alteradoEm: agora, obs: `${r.obs || ''} É o ${quem.toLowerCase()} do previsto "${d.descricao || id}" de ${dm(d.data)} (${money(cent(d.valor))}).`.trim() };
+    try {
+      const reg = await gravarLote(`Ligado: ${d.descricao || id} = ${r.descricao || rid}`, 'baixa', [{ id, antes: guardado, depois: prev }, { id: rid, antes: r, depois: real }]);
+      ctx.toast?.('Ligado, sem contar duas vezes', { texto: 'Desfazer', fn: async () => { await desfazerUm(reg, rid, r); await desfazerUm(reg, id, guardado); } });
+    } catch (e) { ctx.toast?.(erroGravar(e)); }
+  }
+  function htmlPergBaixa(l) {
+    const P = S.baixaPerg; if (!P || P.id !== l.id) return '';
+    const ent = l.tipo === 'entrada', marca = ent ? 'recebido' : 'pago';
+    const futuro = P.futuro ? `<p>Este é de <b>${esc(dataLonga(l.data))}</b>, ainda não chegou. Marcar como ${marca} hoje?</p>` : '';
+    const lista = P.cands.length ? `<p>Já ${ent ? 'entrou' : 'saiu'} algo parecido. Se for o mesmo dinheiro, toque em "É este" para não contar duas vezes:</p>
+      <ul class="fx-lista">${P.cands.map(c => `<li class="fx-item"><span class="fx-item-corpo"><span class="fx-data">${dm(c.d.data)}</span><span class="fx-desc">${esc(c.d.descricao || 'Sem descrição')}<small>${esc(nomeConta(c.d.conta))}</small></span><b>${esc(money(cent(c.d.valor)))}</b></span><button type="button" class="btn fx-mini" data-fx-ligar="${esc(c.id)}">É este</button></li>`).join('')}</ul>` : '';
+    return `<div class="fx-perg">${futuro}${lista}<div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx-baixa-nao>Cancelar</button><button type="button" class="btn btn-primary" data-fx-baixa-ok="${esc(l.id)}">${P.cands.length ? `É outro, marcar ${marca}` : `Marcar ${marca}`}</button></div></div>`;
   }
   async function desfazerUm(rid, id, antes) {
     const s = ctx.store(), r = S.col.registro.get(rid);
@@ -1097,6 +1132,9 @@ export function criarFluxo(ctx) {
       b.addEventListener('click', ir); if (b.tagName === 'TR') b.addEventListener('keydown', e => { if (e.key === 'Enter') ir(); }); });
     $$('[data-fx-abrir]', area).forEach(b => b.addEventListener('click', () => abrirForm(b.dataset.fxAbrir)));
     $$('[data-fx-baixa]', area).forEach(b => b.addEventListener('click', () => darBaixa(b.dataset.fxBaixa)));
+    $$('[data-fx-baixa-ok]', area).forEach(b => b.addEventListener('click', () => darBaixa(b.dataset.fxBaixaOk, true)));
+    $$('[data-fx-baixa-nao]', area).forEach(b => b.addEventListener('click', () => { S.baixaPerg = null; render(); }));
+    $$('[data-fx-ligar]', area).forEach(b => b.addEventListener('click', () => S.baixaPerg && ligarPrevisto(S.baixaPerg.id, b.dataset.fxLigar)));
     $$('[data-fx-fatura]', area).forEach(b => b.addEventListener('click', () => confirmarFatura(b.dataset.fxFatura)));
     $$('[data-fx-grupo]', area).forEach(b => b.addEventListener('click', () => { const li = b.closest('li'); const g = grupoPorId(b.dataset.fxGrupo); if (!g || li.querySelector('.fx-sub')) { li.querySelector('.fx-sub')?.remove(); return; }
       li.insertAdjacentHTML('beforeend', `<ul class="fx-sub">${g.itens.concat(g.pag || []).map(l => `<li><button type="button" class="fx-item-corpo" data-fx-abrir2="${esc(l.id)}"><span class="fx-data">${dm(l.raw.dataCompra || l.data)}</span><span class="fx-desc">${esc(l.descricao || '')}</span>${sinal(l)}</button></li>`).join('')}</ul>`);

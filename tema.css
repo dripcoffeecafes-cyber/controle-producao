@@ -334,6 +334,9 @@ button.fx-item-corpo:hover { background: var(--surface-2); }
 .fx-ent { color: var(--sobe); }
 .fx-sai { color: var(--ink); }
 .fx-mini { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+.fx-perg { flex: 1 1 100%; padding: 6px 10px 10px; margin: 2px 0 8px; border-radius: 10px; background: var(--surface-2); }
+.fx-perg p { margin: 6px 0; }
+.fx-perg .fx-lista { margin: 0 0 6px; }
 .fx-sub { flex: 1 1 100%; margin: 0 0 6px 54px; border-left: 2px solid var(--line-suave); padding-left: 8px; }
 .fx-sub .fx-item-corpo { padding: 5px 0; }
 .fx-alerta { color: var(--desce); }

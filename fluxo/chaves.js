@@ -300,6 +300,43 @@ const ChavesBC = (() => {
   // total das compras reais da fatura (sem orçamentos nem previstos gerados pelas regras, como a média do Leadteam)
   function totalFatura(docs, conta, venc) { let s = 0; for (const [, d] of docs) if (d && d.conta === conta && d.data === venc && d.tipo !== "transferencia" && d.orcamento == null && !d.regra) s += d.tipo === "entrada" ? -cent(d.valor) : cent(d.valor); return s; }
 
-  return { lerItau, lerMpConta, resumoFaturaSicredi, chavesDe, conhecidas, filtrar, carimbar, proporConta, montarConta, proporPagarme, realizarVistas, vencNoPainel, sumidos, totalFatura, brData, valor };
+  // ----- a receber (ou a pagar) previsto x o que já entrou (ou saiu) de verdade -----
+  // Para o mesmo dinheiro não contar duas vezes. `casa` diz se o realizado r pode ser o previsto p: mesmo tipo, r ainda não
+  // ligado a nenhum previsto (ligadoA, orcamentoDe) e não gerado pelas regras; valor de 5% a menos (taxa, desconto) até 5% a
+  // mais, ou 25% a mais em venda na Pagar.me e no Mercado Pago (juros do parcelado); mesma categoria (vendas com vendas);
+  // os dois da Pagar.me ou do Mercado Pago não (esses casam pela transação). Assinatura só com assinatura da mesma conta e
+  // perto do mês dela (10 dias antes a 31 depois); venda de 45 dias antes a 60 depois. Devolve a nota (menor = mais parecido).
+  const SEM_NOME = new Set(["drip", "drips", "coffee", "coffe", "cafe", "cafes", "personalizado", "personalizados", "venda", "vendas", "pedido", "receber", "recebido", "assinatura", "assinaturas", "clube", "cartao", "pagar", "pagarme", "extrato", "unidades", "kraft", "classico", "premium", "branco", "pacote", "pacotes", "presente", "sicredi", "carteira", "recebimento", "credito", "cobranca", "liberar", "parcela", "parcelas", "orcamento"]);
+  const palavras = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z]+/).filter((w) => w.length >= 4 && !SEM_NOME.has(w));
+  const diasEntre = (a, b) => Math.round((Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / 864e5);
+  const gateway = (d) => (d.chaves || []).some((k) => /^(pg|mpl|mpv)\|/.test(k)); // Pagar.me e Mercado Pago já casam pela transação
+  function casa(p, r) {
+    if (!p || !r || p.tipo !== r.tipo || r.status !== "realizado" || r.ligadoA || r.orcamentoDe || r.origem === "regras" || r.pulado === true) return null;
+    const v = cent(p.valor), c = cent(r.valor); if (!(v > 0 && c > 0) || !p.data || !r.data) return null;
+    const ass = p.categoria === "assinaturas", grupo = (c) => (/^vendas/.test(c || "") ? "vendas" : c || "");
+    if (grupo(p.categoria) !== grupo(r.categoria) || (ass && r.conta !== p.conta) || (gateway(p) && gateway(r))) return null;
+    const juros = !ass && (r.conta === "pagarme" || r.conta === "mercado-pago");
+    if (c < v * 0.95 || c > v * (juros ? 1.25 : 1.05)) return null;
+    const dd = diasEntre(String(r.data), String(p.data));
+    if (dd < (ass ? -10 : -45) || dd > (ass ? 31 : 60)) return null;
+    const nome = palavras((p.descricao || "") + " " + (p.contraparte || ""));
+    const comum = palavras((r.descricao || "") + " " + (r.contraparte || "") + " " + (r.obs || "")).filter((w) => nome.includes(w)).length;
+    return { comum, nota: Math.abs(c - v) / v + Math.abs(dd) / 60 - Math.min(comum, 2) * 0.4 };
+  }
+  // tocou Recebido/Pago num previsto: os realizados que podem ser ele (até hoje)
+  function parecidos(prevId, prev, docs, hoje) {
+    if (!prev || prev.status === "realizado") return [];
+    const out = [];
+    for (const [id, d] of docs) { if (id === prevId || String(d && d.data) > hoje) continue; const m = casa(prev, d); if (m) out.push(Object.assign({ id, d }, m)); }
+    return out.sort((a, b) => a.nota - b.nota).slice(0, 3);
+  }
+  // importação: entrada nova que pode ser um a receber ainda aberto
+  function previstosParecidos(realId, real, docs) {
+    const out = [];
+    for (const [id, d] of docs) { if (id === realId || !d || d.status !== "previsto" || d.ligadoA || d.orcamentoTaxa || d.pulado === true) continue; const m = casa(d, real); if (m) out.push(Object.assign({ id, d }, m)); }
+    return out.sort((a, b) => a.nota - b.nota).slice(0, 2);
+  }
+
+  return { lerItau, lerMpConta, resumoFaturaSicredi, chavesDe, conhecidas, filtrar, carimbar, proporConta, montarConta, proporPagarme, realizarVistas, vencNoPainel, sumidos, totalFatura, brData, valor, parecidos, previstosParecidos };
 })();
 if (typeof module !== "undefined") module.exports = { ChavesBC };
