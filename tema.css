@@ -870,3 +870,43 @@ button.ge-hero.ge-clicavel { width: 100%; text-align: left; font: inherit; curso
 .fx-rv-acoes { display: flex; gap: 6px; flex: none; margin-left: auto; }
 .fx-rv-comp { margin: 0 0 8px; }
 .fx-data small { display: block; font-size: 11px; }
+
+/* ---------- Custos (custos.js, refeita em 08/12/2026) ---------- */
+.cu-pagina { display: grid; gap: 14px; }
+.cu-abas { flex-wrap: wrap; }
+.cu-aviso { padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, #d97706 12%, var(--surface)); color: var(--ink); }
+.cu-sub { display: block; font-size: 12px; color: var(--ink-2); font-weight: 400; margin-top: 1px; }
+.cu-tabela td, .cu-tabela th { vertical-align: top; }
+.cu-tabela tr.ge-clicavel { cursor: pointer; }
+.cu-grupo { margin: 14px 0 6px; font-size: 13px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+.cu-grupo:first-child { margin-top: 0; }
+.cu-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cu-item { width: 100%; display: grid; grid-template-columns: 1fr auto; grid-template-areas: "tit val" "sub val"; gap: 2px 12px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
+.cu-item:hover { border-color: color-mix(in srgb, var(--ink) 30%, var(--line)); }
+.cu-item-tit { grid-area: tit; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cu-item-tit em { font-style: normal; font-size: 12px; color: var(--ink-2); }
+.cu-item-sub { grid-area: sub; font-size: 12.5px; color: var(--ink-2); }
+.cu-item-val { grid-area: val; text-align: right; align-self: center; }
+.cu-item-val small { display: block; font-size: 12px; color: var(--ink-2); }
+.cu-busca { width: 100%; max-width: 320px; }
+.cu-kg { width: 80px; text-align: right; min-height: 30px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
+.cu-form fieldset { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 0; display: grid; gap: 8px; }
+.cu-form legend { padding: 0 4px; font-weight: 650; font-size: 13px; }
+.cu-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 520px) { .cu-2 { grid-template-columns: 1fr; } }
+.cu-suf { display: flex; align-items: center; gap: 6px; }
+.cu-suf input { flex: 1; min-width: 0; }
+.cu-suf i { font-style: normal; font-size: 12px; color: var(--ink-2); min-width: 22px; }
+.cu-linhas { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cu-linha { display: grid; grid-template-columns: minmax(0, 1fr) 110px 76px 32px; gap: 6px; align-items: center; }
+.cu-linha select, .cu-linha input { min-height: 34px; width: 100%; box-sizing: border-box; }
+.cu-linha output { font-size: 12.5px; text-align: right; color: var(--ink-2); }
+@media (max-width: 520px) { .cu-linha { grid-template-columns: minmax(0, 1fr) 96px 32px; } .cu-linha output { display: none; } }
+.cu-total { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 5%, var(--surface)); }
+.cu-total span { font-size: 12.5px; color: var(--ink-2); }
+.cu-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.cu-sem { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cu-sem li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.cu-sem li span { flex: 1; min-width: 160px; }
+.cu-sem li em { font-style: normal; font-size: 12px; color: var(--ink-2); }
+.cu-escolha { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }

@@ -243,8 +243,12 @@ const leads = criarLeads({
 });
 
 // ---------------- Custos (precificação) ----------------
+// Custos (refeita em 08/12/2026): só sócios; lê vendas e assinaturas do painel e o fluxo (compras de café, impostos,
+// fretes); grava fluxo/banco/custos e o resumo que o projetado do fluxo usa (fluxo/banco/config/clube)
 const custos = criarCustos({
-  store: () => estado.store,
+  store: () => estado.store, pode: () => podeFinanceiro(),
+  painel: () => painel.dados(), fluxo: () => fluxo.dados(), carregarFluxo: () => fluxo.garantirDados(),
+  gravarConfig: (id, d) => fluxo.gravarConfig(id, d),
   toast: (...a) => toast(...a),
   quem: () => quem(),
 });
@@ -276,7 +280,7 @@ const editarVenda = id => (String(id).startsWith('pd-') ? abrirPedidoPorId(Strin
 const painel = criarPainel({ store: () => estado.store, pode: podeFinanceiro, irPara: a => irPara(a), toast: (...a) => toast(...a), quem: () => quem(),
   abrirAssinatura: (id, op) => assinaturas.abrir(id, op),
   lancarVenda: () => fluxo.lancarVenda(), editarVenda, caixa: () => fluxo.caixa(),
-  aoDados: () => { if (estado.area === 'relatorios') relatorios.render(); if (estado.area === 'assinaturas') assinaturas.render(); } });
+  aoDados: () => { if (estado.area === 'relatorios') relatorios.render(); if (estado.area === 'assinaturas') assinaturas.render(); if (estado.area === 'custos') custos.redesenhar(); } });
 // Assinaturas: gestão do Clube com os mesmos dados ligados do painel (assinaturas da Betalabs, só leitura)
 const assinaturas = criarAssinaturas({
   pode: podeFinanceiro, dados: () => painel.dados(), estadoDados: () => painel.estadoDados(),
@@ -304,14 +308,14 @@ const fluxo = criarFluxo({ store: () => estado.store, pode: podeFinanceiro, toas
   nomesClientes: () => (painel.dados()?.clientes || []).map(c => c.nome).sort((a, b) => a.localeCompare(b, 'pt-BR')),
   abrirPedido: id => abrirPedidoPorId(id),
   // o Painel mostra o caixa: redesenha quando o fluxo muda
-  aoMudar: () => { if (estado.area === 'painel') painel.atualizar(); if (estado.area === 'assinaturas') assinaturas.render(); if (estado.area === 'dre') dre.render(); },
+  aoMudar: () => { if (estado.area === 'painel') painel.atualizar(); if (estado.area === 'assinaturas') assinaturas.render(); if (estado.area === 'dre') dre.render(); if (estado.area === 'custos') custos.redesenhar(); },
 });
 // DRE gerencial: resultado mês a mês, lido dos lançamentos do fluxo (cada número abre os lançamentos)
 const dre = criarDre({ pode: podeFinanceiro, dados: () => fluxo.dados(), abrirLancamento: id => fluxo.abrirForm(id),
   gravarConfig: (id, d) => fluxo.gravarConfig(id, d), quem: () => quem(), toast: (...a) => toast(...a),
   carregar: () => fluxo.garantirDados(),
   irFluxo: aba => { fluxo.irAba(aba === 'pendentes' ? 'pend' : aba); irPara('fluxo'); } });
-const GESTAO = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'direta'];
+const GESTAO = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'custos', 'direta'];
 function mostrarFinanceiro() {
   $$('[data-gestao]').forEach(el => { el.hidden = !podeFinanceiro(); });
   $('#blocoFinanceiro').hidden = !podeFinanceiro();
@@ -335,7 +339,7 @@ const TITULOS = {
   // Leads saiu dos menus (07/12/2026, pedido do Adriano: não usa). Os dados continuam guardados e os pedidos da página
   // do cliente continuam chegando aqui; abre só por Ajustes > Página do cliente > Pedidos da página.
   leads: ['Pedidos da página', 'Contatos e pedidos que chegaram pela página do cliente.'],
-  custos: ['Custos', 'Quanto custa cada produto e por quanto vender em cada canal.'],
+  custos: ['Custos', 'Quanto custa cada produto e cada assinatura do Clube, e quanto sobra.'],
   notas: ['Notas', 'Pendências para não esquecer e anotações de como cada coisa foi feita.'],
   extracao: ['Extração', 'Receitas guiadas em tela cheia para gravar: com a balança Timemore ou só pelo método.'],
   financeiro: ['Recebíveis', 'O que ainda vai cair na conta, dia a dia, pelo Pagar.me e pelo Mercado Pago.'],
@@ -371,7 +375,6 @@ function irPara(area, { modo = '' } = {}) {
   $('#lista').hidden = !producao;
   $('#novoPedido').hidden = !producao;
   $('#novoLead').hidden = area !== 'leads';
-  $('#novoCusto').hidden = area !== 'custos';
   $('#novaNota').hidden = area !== 'notas';
   $('#areaOrcar').hidden = area !== 'orcar';
   $('#areaProdutos').hidden = area !== 'produtos';

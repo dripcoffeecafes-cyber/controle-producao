@@ -15,7 +15,7 @@ const ARQUIVOS = [
   'store.js',
   'kits.js',
   'leads.js',
-  'custos.js',
+  'custos.js', 'custos/modelo.js',
   'notas.js',
   'financeiro.js',
   'painel.js',
