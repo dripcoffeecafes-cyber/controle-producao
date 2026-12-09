@@ -111,12 +111,17 @@ export function calcular(S, hoje, fora = null) {
   for (const l of S.lancs) if (l.status === 'previsto' && l.tipo === 'transferencia' && ehCartao(l.contaDestino)) { const f = faturas.get(l.contaDestino + '|' + l.data); if (f) f.pag.push(l); }
   const porCompra = (a, b) => { const x = a.raw.dataCompra || a.data, y = b.raw.dataCompra || b.data; return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : 1; };
   // contas com gestão pelo relatório (Pagar.me, Mercado Pago): os previstos viram uma linha só, para consultar
+  // Duas linhas por conta (v94, revisão de 09/12/2026): o que já foi vendido e está a liberar (veio do relatório da conta, ou
+  // é pedido da Betalabs por boleto) e o que é só previsão dos próximos meses (assinaturas e taxas das regras). Juntas, a
+  // linha "Pagar.me: a liberar" mostrava R$ 102.691,21 quando a Pagar.me tinha R$ 7.950,95 a liberar.
   const ehRel = id => { const c = cMap.get(id); return !!c && c.gestao === 'relatorio' && c.tipo !== 'cartao'; };
+  const jaVendido = l => l.raw.origem === 'extrato' || l.raw.fonte === 'betalabs-pedido' || (l.raw.chaves || []).some(k => /^(pg|mpl|mpv)\|/.test(k));
   const grRel = new Map();
   for (const l of pagar.concat(receber)) {
     if (!ehRel(l.conta)) continue;
-    let gr = grRel.get(l.conta);
-    if (!gr) grRel.set(l.conta, (gr = { relatorio: true, id: 'rel:' + l.conta, tipo: 'entrada', status: 'previsto', conta: l.conta, data: l.data, ref: l.ref, atraso: 0, c: 0, ent: 0, sai: 0, itens: [], aguard: 0, prox: '', descricao: '', contraparte: '', categoria: '' }));
+    const prevGr = !jaVendido(l), kGr = l.conta + (prevGr ? '|previsto' : '');
+    let gr = grRel.get(kGr);
+    if (!gr) grRel.set(kGr, (gr = { relatorio: true, soPrevisao: prevGr, id: 'rel:' + kGr, tipo: 'entrada', status: 'previsto', conta: l.conta, data: l.data, ref: l.ref, atraso: 0, c: 0, ent: 0, sai: 0, itens: [], aguard: 0, prox: '', descricao: '', contraparte: '', categoria: '' }));
     gr.itens.push(l);
     if (l.tipo === 'entrada') gr.ent += l.c; else gr.sai += l.c;
     if (l.data < gr.data) gr.data = l.data;
@@ -131,8 +136,8 @@ export function calcular(S, hoje, fora = null) {
   for (const gr of grRel.values()) {
     gr.itens.sort(porData);
     const liq = gr.ent - gr.sai, nome = cMap.get(gr.conta).nome;
-    if (liq >= 0) { gr.c = liq; gr.descricao = nome + ': a liberar'; receberF.push(gr); }
-    else { gr.tipo = 'saida'; gr.c = -liq; gr.descricao = nome + ': a descontar'; pagarF.push(gr); }
+    if (liq >= 0) { gr.c = liq; gr.descricao = nome + (gr.soPrevisao ? ': previsto dos próximos meses' : ': a liberar'); receberF.push(gr); }
+    else { gr.tipo = 'saida'; gr.c = -liq; gr.descricao = nome + (gr.soPrevisao ? ': taxas previstas dos próximos meses' : ': a descontar'); pagarF.push(gr); }
   }
   pagar.length = 0; pagar.push(...pagarF.sort(porData)); receber.length = 0; receber.push(...receberF.sort(porData));
 
@@ -187,6 +192,31 @@ export function calcular(S, hoje, fora = null) {
   }
   return { hoje, horiz, reserva, contas, cMap, catMap, saldos, serie, mensal, saldoHoje, projHoje, movs, meses, pagar, receber, rp: resumo(pagar), rr: resumo(receber), abaixo, menor, lim30, em30: p30 ? p30.c : pr, semConta, semCat, fim };
 }
+
+// ---------- recortes de A pagar e A receber: o que vence num prazo e o que está atrasado ----------
+// A linha de grupo de uma conta por relatório (Pagar.me, Mercado Pago) junta previstos de muitos dias. Num recorte só entram
+// os itens dela que passam no filtro, pelo valor deles. Até a v93 o grupo entrava inteiro pelo dia do primeiro item: em
+// 09/12/2026 o "a receber em 7 dias" mostrava R$ 106.217,21 (13 meses de assinaturas previstas) no lugar de R$ 1.477,35.
+// Devolve { linhas, receber, pagar, n }: linhas prontas para a lista (as de grupo levam parcial: true e só os itens do recorte).
+function recorte(M, passa, sufixo, rotulo) {
+  const linhas = [];
+  for (const l of M.pagar.concat(M.receber)) {
+    if (!l.relatorio) { if (passa(l)) linhas.push(l); continue; }
+    const itens = l.itens.filter(passa); if (!itens.length) continue;
+    let ent = 0, sai = 0, data = itens[0].data, ref = itens[0].ref, atraso = 0;
+    for (const i of itens) { if (i.tipo === 'entrada') ent += i.c; else sai += i.c; if (i.data < data) data = i.data; if (i.ref < ref) ref = i.ref; if (i.atraso > atraso) atraso = i.atraso; }
+    const liq = ent - sai; if (!liq) continue;
+    linhas.push({ ...l, id: l.id + sufixo, parcial: true, itens, ent, sai, tipo: liq > 0 ? 'entrada' : 'saida', c: Math.abs(liq), data, ref, atraso,
+      descricao: rotulo ? l.descricao.split(':')[0] + ': ' + rotulo : l.descricao });
+  }
+  linhas.sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : a.data < b.data ? -1 : a.data > b.data ? 1 : a.id < b.id ? -1 : 1));
+  const tot = tipo => linhas.reduce((t, l) => t + (l.tipo === tipo ? l.c : 0), 0);
+  return { linhas, receber: tot('entrada'), pagar: tot('saida'), n: linhas.length };
+}
+// o que vence de hoje até lim (inclusive), sem os atrasados
+export const vencendoAte = (M, lim) => recorte(M, l => !(l.atraso > 0) && l.ref <= lim, '#prazo', '');
+// previsto com a data passada e sem baixa (na conta por relatório: passou do dia e ainda não liberou)
+export const atrasadosDe = M => recorte(M, l => l.atraso > 0, '#atraso', 'passou da data, aguardando');
 
 // ---------- repetições: lançamento que repete todo mês ou todo ano, sem data para acabar ----------
 // O lançamento-base guarda repete = { freq: 'mensal' | 'anual', desde: 'AAAA-MM', dia, valor, ate?: 'AAAA-MM' }.

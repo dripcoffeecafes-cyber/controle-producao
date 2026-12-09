@@ -50,3 +50,46 @@ test('lançamento à mão: dois aparelhos com a mesma foto do banco não tiram o
   const fixo = idLancamentoNovo('2026-12-10', banco, () => 'zzz');
   assert.equal(fixo, '20261210-n001zzz');
 });
+
+// Caso real de 09/12/2026: a linha "Pagar.me: a liberar" juntava o que a Pagar.me ia liberar com 13 meses de assinaturas
+// previstas, e entrava inteira no "a receber em 7 dias" (R$ 106.217,21 no lugar de R$ 1.477,35).
+test('a receber em 7 dias: só o que vence no prazo; previsão de meses à frente e atrasados ficam fora', async () => {
+  const { vencendoAte, atrasadosDe } = await import('../fluxo/calculo.js');
+  const cs = new Map([
+    ['sicredi', { nome: 'Sicredi', tipo: 'banco', saldoInicial: 0, dataSaldo: '2026-10-01' }],
+    ['pagarme', { nome: 'Pagar.me', tipo: 'carteira', gestao: 'relatorio', saldoInicial: 0, dataSaldo: '2026-10-01' }],
+  ]);
+  const cat = new Map([['assinaturas', { nome: 'Assinaturas', tipo: 'entrada' }], ['taxas-pagamento', { nome: 'Taxas', tipo: 'saida' }], ['vendas-b2b', { nome: 'B2B', tipo: 'entrada' }]]);
+  const d = new Map([
+    // Pagar.me, já vendido: libera em 15/12 (dentro dos 7 dias) e em 05/01 (fora)
+    ['20261215-p001', { tipo: 'entrada', categoria: 'assinaturas', conta: 'pagarme', valor: 500.8, data: '2026-12-15', status: 'previsto', origem: 'extrato', chaves: ['pg|1|C|1'] }],
+    ['20261215-p002', { tipo: 'saida', categoria: 'taxas-pagamento', conta: 'pagarme', valor: 29.45, data: '2026-12-15', status: 'previsto', origem: 'extrato' }],
+    ['20270105-p001', { tipo: 'entrada', categoria: 'assinaturas', conta: 'pagarme', valor: 7755.8, data: '2027-01-05', status: 'previsto', origem: 'extrato', chaves: ['pg|2|C|1'] }],
+    // Pagar.me, só previsão das regras: assinaturas dos próximos meses
+    ['20270120-asct', { tipo: 'entrada', categoria: 'assinaturas', conta: 'pagarme', valor: 7820.11, orcamento: 7820.11, data: '2027-01-20', status: 'previsto', origem: 'regras', regra: 'asct' }],
+    ['20270220-asct', { tipo: 'entrada', categoria: 'assinaturas', conta: 'pagarme', valor: 7820.11, orcamento: 7820.11, data: '2027-02-20', status: 'previsto', origem: 'regras', regra: 'asct' }],
+    // boleto de pedido da Betalabs na Pagar.me, vencido ontem
+    ['int-bl-729', { tipo: 'entrada', categoria: 'vendas-b2b', conta: 'pagarme', valor: 435, data: '2026-12-08', status: 'previsto', origem: 'integracao', fonte: 'betalabs-pedido' }],
+    // Sicredi: um a receber atrasado e um para daqui a 3 dias
+    ['int-bl-666', { tipo: 'entrada', categoria: 'vendas-b2b', conta: 'sicredi', valor: 2065, data: '2026-12-03', status: 'previsto' }],
+    ['20261212-n001', { tipo: 'entrada', categoria: 'vendas-b2b', conta: 'sicredi', valor: 1006, data: '2026-12-12', status: 'previsto' }],
+  ]);
+  const M = calcular(montarEstado({ contas: cs, categorias: cat, docs: d, config: { geral: { horizonteFim: '2027-12-31' } } }), '2026-12-09');
+  // A pagar e receber: o já vendido e a previsão em linhas separadas
+  const linha = id => M.receber.find(l => l.id === id);
+  assert.equal(linha('rel:pagarme').descricao, 'Pagar.me: a liberar');
+  assert.equal(linha('rel:pagarme').c, 50080 - 2945 + 775580 + 43500);
+  assert.equal(linha('rel:pagarme|previsto').descricao, 'Pagar.me: previsto dos próximos meses');
+  assert.equal(linha('rel:pagarme|previsto').c, 2 * 782011);
+  // 7 dias: o que libera em 15/12 (líquido da taxa) e o do Sicredi de 12/12; nada da previsão, nada atrasado
+  const p7 = vencendoAte(M, '2026-12-16');
+  assert.equal(p7.receber, 50080 - 2945 + 100600);
+  assert.equal(p7.pagar, 0);
+  assert.deepEqual(p7.linhas.map(l => l.id), ['20261212-n001', 'rel:pagarme#prazo']);
+  assert.deepEqual(p7.linhas[1].itens.map(i => i.id).sort(), ['20261215-p001', '20261215-p002']);
+  // atrasados: o do Sicredi e o boleto parado na Pagar.me, em reais
+  const at = atrasadosDe(M);
+  assert.equal(at.receber, 206500 + 43500);
+  assert.equal(at.n, 2);
+  assert.equal(at.linhas.find(l => l.parcial).descricao, 'Pagar.me: passou da data, aguardando');
+});
