@@ -199,7 +199,7 @@ export function criarCustos(ctx) {
           <p class="ge-nota">Automático: impostos pagos ÷ receita recebida em ${esc(meses)}${a.impostoPct != null ? ` = ${r$(a.impostos)} ÷ ${r$(a.receita)} = <b>${nBR(a.impostoPct, 1)}%</b>` : ' (sem dado ainda)'}.</p></fieldset>
         ${M.FORMAS_TAXA.map(([f, rot]) => forma(f, rot)).join('')}
         <fieldset><legend>Frete por envio do Clube</legend>${campo('freteMedio', 'Frete médio (R$)', a.freteMedio != null ? `${nBR(a.freteMedio)} (automático)` : '', 'R$')}
-          <p class="ge-nota">Em branco usa o automático: fretes pagos no fluxo ÷ pedidos da Betalabs nos últimos 3 meses${a.freteMedio != null ? ` = ${r$(a.freteMedio)} (${r$(a.fretes)} em ${a.envios} envios)` : ''}. A configuração de cada assinatura pode ter o frete dela.</p></fieldset>
+          <p class="ge-nota">Em branco usa o automático: fretes pagos no fluxo (Frenet e outros) ÷ pedidos pagos da Betalabs, só nos meses que têm frete lançado${a.freteMedio != null ? ` (${esc((a.mesesFrete || []).map(mesCurto).join(', '))}) = ${r$(a.fretes)} em ${a.envios} envios = <b>${r$(a.freteMedio)}</b>` : ''}. A configuração de cada assinatura pode ter o frete dela.</p></fieldset>
         <div class="vd-botoes"><span class="espaco"></span><button type="submit" class="btn btn-primary">Salvar taxas</button></div></form>`,
       { sub: 'Usadas na sobra de cada assinatura e de cada venda e no projetado do fluxo. Não mexem em preço.' });
   }

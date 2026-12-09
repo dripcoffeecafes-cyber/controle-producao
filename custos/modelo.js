@@ -152,6 +152,7 @@ export function automaticos({ lancamentos, categorias, pedidosPorMes = {}, hoje 
   const dentro = d => meses.includes(String(d || '').slice(0, 7));
   const classe = id => categorias?.get?.(id)?.classe || '';
   let receita = 0, impostos = 0, fretes = 0;
+  const fretesMes = {};
   const tx = { cartao: { taxas: 0, base: 0, n: 0 }, pix: { taxas: 0, base: 0, n: 0 }, ml: { taxas: 0, base: 0, n: 0 } };
   for (const [, d] of lancamentos || []) {
     if (!d || d.excluido || d.status !== 'realizado' || !dentro(d.data)) continue;
@@ -160,13 +161,16 @@ export function automaticos({ lancamentos, categorias, pedidosPorMes = {}, hoje 
       receita += v;
       const f = formaDoRecebimento(d); if (f) { tx[f].base += v; tx[f].n++; }
     } else if (d.tipo === 'saida' && d.categoria === 'impostos') impostos += v;
-    else if (d.tipo === 'saida' && d.categoria === 'fretes') fretes += v;
+    else if (d.tipo === 'saida' && d.categoria === 'fretes') { fretes += v; const m = String(d.data).slice(0, 7); fretesMes[m] = (fretesMes[m] || 0) + v; }
     else if (d.tipo === 'saida' && d.categoria === 'taxas-pagamento') { const f = formaDaTaxa(d); if (f) tx[f].taxas += v; }
   }
-  const envios = meses.reduce((s, m) => s + (pedidosPorMes[m] || 0), 0);
+  // frete por envio só nos meses que têm frete lançado no fluxo: mês sem nenhum frete (ex.: antes do extrato entrar)
+  // contaria os pedidos sem o frete e puxaria a média para baixo (09/12/2026: set/26 sem frete dava R$ 5,01)
+  const mesesFrete = meses.filter(m => fretesMes[m] > 0);
+  const envios = mesesFrete.reduce((s, m) => s + (pedidosPorMes[m] || 0), 0);
   const taxas = {};
   for (const [f, t] of Object.entries(tx)) taxas[f] = { taxas: r2(t.taxas), base: r2(t.base), n: t.n, pct: t.base > 0 && t.taxas > 0 ? Math.round(t.taxas / t.base * 10000) / 100 : null };
-  return { meses, receita: r2(receita), impostos: r2(impostos), fretes: r2(fretes), envios, taxas,
+  return { meses, receita: r2(receita), impostos: r2(impostos), fretes: r2(fretes), envios, mesesFrete, taxas,
     impostoPct: receita > 0 && impostos > 0 ? Math.round(impostos / receita * 1000) / 10 : null,
     freteMedio: envios > 0 ? r2(fretes / envios) : null };
 }
