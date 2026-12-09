@@ -36,11 +36,9 @@ export function criarCustos(ctx) {
     const D = M.ler(S.docs || new Map());
     const compras = F ? M.comprasDeCafe(F.lancamentos, D.compras, { hoje: hoje() }) : [];
     const cafe = M.cafePorKg(compras);
-    const pedidosPorMes = {};
-    for (const v of P?.vendas || []) if (v.betalabs || v.canal === 'clube') pedidosPorMes[v.mes] = (pedidosPorMes[v.mes] || 0) + 1;
-    const auto = F ? M.automaticos({ lancamentos: F.lancamentos, categorias: F.categorias, pedidosPorMes, hoje: hoje() }) : {};
+    const auto = F ? M.automaticos({ lancamentos: F.lancamentos, categorias: F.categorias, hoje: hoje() }) : {};
     const T = M.taxasEfetivas(D.taxas, auto);
-    const extra = { cafeKg: cafe.porKg, freteAuto: auto.freteMedio, impostoAuto: auto.impostoPct, T, agora: '' };
+    const extra = { cafeKg: cafe.porKg, impostoAuto: auto.impostoPct, T, agora: '' };
     const subs = P?.assinaturas || [];
     const planos = M.planosAtivos(subs);
     const planoDaAssinatura = new Map(subs.filter(a => a.plano).map(a => [String(a.id), a.plano]));
@@ -117,6 +115,7 @@ export function criarCustos(ctx) {
         ${tile('Café por kg', cafeIns ? r$(M.custoDeCompra(cafeIns, extra)) : '—', cafeIns?.origem === 'fluxo' && cafe.porKg ? `das compras de café (${nBR(cafe.kg, 1)} kg)` : 'informado à mão', 'data-cu-ir="insumos"')}
         ${tile('Taxas e imposto por mês', r$(tot.tx), `cartão ${nBR(extra.T.cartaoPct, 2)}%, Pix ${nBR(extra.T.pixPct, 2)}%, imposto ${nBR(extra.T.impostoPct, 1)}%${Object.values(extra.T.fonte).includes('auto') ? ', do que foi cobrado no fluxo' : ''}`, 'data-cu-ir="taxas"')}
       </div>
+      ${M.num(D.taxas.fretePadrao) == null ? '<p class="ge-nota cu-aviso">Falta o frete padrão por envio: as assinaturas estão sem frete no custo e no projetado. Informe em Assinaturas, junto da box de envio padrão.</p>' : ''}
       ${sug ? `<p class="ge-nota cu-aviso">${sug} ${sug === 1 ? 'plano usa' : 'planos usam'} a configuração sugerida pelo nome do plano. Confira em Assinaturas e salve.</p>` : ''}
       ${cartao('Assinaturas do Clube', linhas.length ? tab([{ t: 'Plano' }, { t: 'Ativas', num: 1 }, { t: 'Valor', num: 1 }, { t: 'Custo', num: 1 }, { t: 'Taxas + imposto', num: 1 }, { t: 'Sobra', num: 1 }, { t: 'Margem', num: 1 }],
         linhas.map(l => `<tr class="ge-clicavel" data-cu-plano="${esc(l.p.id)}" tabindex="0"><td>${esc(l.p.nome)}${l.cfg.sugerida ? ` ${badge('sugerida', 'ge-badge-manual')}` : ''}<small class="cu-sub">${esc(l.p.descricao || '')}</small></td><td class="num">${l.p.ativas}</td><td class="num">${r$(l.valor)}</td><td class="num">${r$(l.c.total)}</td><td class="num">${r$(l.taxa + l.imposto)}</td><td class="num ${l.sobra < 0 ? 'fx-neg' : ''}">${r$(l.sobra)}</td><td class="num">${pct(l.valor ? l.sobra / l.valor : null)}</td></tr>`))
@@ -140,10 +139,15 @@ export function criarCustos(ctx) {
     const bases = [base(B.box, 'Box de envio padrão', 'A mesma para todos os planos: mudou aqui, todas as box mudam.'),
       base(B.cafe250, 'Pacote de café 250 g', `Café a ${B.cafe ? r$(M.custoDeCompra(B.cafe, extra)) : '—'} o kg + embalagem: mudou o café, todos os planos mudam.`),
       base(B.drip, 'Caixa de Drip 100 g', '10 sachês de 10 g + caixa.')].filter(Boolean).join('');
-    return cartao('O que todos os planos usam', bases ? `<ul class="cu-lista">${bases}</ul>` : estado('vazio', 'Sem as fichas da box e do pacote. Crie em Produtos.'),
-      { sub: 'Cada assinatura é a box padrão + o café que ela leva. Mude a box ou o café uma vez e todos os planos acompanham.' })
+    const fp = M.num(D.taxas.fretePadrao);
+    const frete = `<form class="ge-form cu-form cu-frete" data-cu-form-frete>
+        <label class="ge-campo"><span>Frete padrão por envio (R$)</span><span class="cu-suf"><input inputmode="decimal" name="frete" value="${esc(nBR(fp ?? '', 2))}" placeholder="Ex.: 15,00" aria-label="Frete padrão por envio"><i>R$</i></span></label>
+        <p class="ge-nota${fp == null ? ' cu-aviso' : ''}">${fp == null ? 'Em branco: as assinaturas ficam sem frete no custo e no projetado do fluxo.' : 'Um valor só, somado em todos os planos.'}</p>
+        <div class="vd-botoes"><span class="espaco"></span><button type="submit" class="btn btn-primary">Salvar frete</button></div></form>`;
+    return cartao('O que todos os planos usam', (bases ? `<ul class="cu-lista">${bases}</ul>` : estado('vazio', 'Sem as fichas da box e do pacote. Crie em Produtos.')) + frete,
+      { sub: 'Cada assinatura é a box padrão + o café que ela leva + o frete padrão. Mude a box, o café ou o frete uma vez e todos os planos acompanham.' })
       + cartao('Configuração de cada assinatura', lista.length ? `<ul class="cu-lista">${lista.join('')}</ul>` : estado('vazio', 'Sem planos ativos lidos da Betalabs.'),
-      { sub: 'Uma por plano da Betalabs: quantos pacotes e drips leva, itens a mais só dele, o frete e um valor médio a mais para as box que variam. O fluxo usa esse custo no projetado do Clube.' });
+      { sub: 'Uma por plano da Betalabs: quantos pacotes e drips leva, itens a mais só dele e um valor médio a mais para as box que variam. O fluxo usa esse custo no projetado do Clube.' });
   }
 
   function vProdutos(C) {
@@ -198,8 +202,6 @@ export function criarCustos(ctx) {
         <fieldset><legend>Imposto sobre a venda <small>· ${usado('imposto')}: ${nBR(E.impostoPct, 1)}%</small></legend>${campo('impostoPct', 'Imposto (% da receita)', a.impostoPct != null ? `${nBR(a.impostoPct, 1)} (automático)` : '', '%')}
           <p class="ge-nota">Automático: impostos pagos ÷ receita recebida em ${esc(meses)}${a.impostoPct != null ? ` = ${r$(a.impostos)} ÷ ${r$(a.receita)} = <b>${nBR(a.impostoPct, 1)}%</b>` : ' (sem dado ainda)'}.</p></fieldset>
         ${M.FORMAS_TAXA.map(([f, rot]) => forma(f, rot)).join('')}
-        <fieldset><legend>Frete por envio do Clube</legend>${campo('freteMedio', 'Frete médio (R$)', a.freteMedio != null ? `${nBR(a.freteMedio)} (automático)` : '', 'R$')}
-          <p class="ge-nota">Em branco usa o automático: fretes pagos no fluxo ÷ pedidos da Betalabs nos últimos 3 meses${a.freteMedio != null ? ` = ${r$(a.freteMedio)} (${r$(a.fretes)} em ${a.envios} envios)` : ''}. A configuração de cada assinatura pode ter o frete dela.</p></fieldset>
         <div class="vd-botoes"><span class="espaco"></span><button type="submit" class="btn btn-primary">Salvar taxas</button></div></form>`,
       { sub: 'Usadas na sobra de cada assinatura e de cada venda e no projetado do fluxo. Não mexem em preço.' });
   }
@@ -244,7 +246,7 @@ export function criarCustos(ctx) {
     const y = window.scrollY;
     el.innerHTML = `<div class="ge-pagina cu-pagina">
       <div class="ge-segmento cu-abas" role="tablist" aria-label="Custos">${ABAS.map(([id, t]) => `<button type="button" role="tab" aria-selected="${id === S.aba}" aria-checked="${id === S.aba}" data-cu-aba="${id}">${esc(t)}</button>`).join('')}</div>
-      ${!C.F ? '<p class="ge-nota">Lendo o fluxo de caixa (compras de café, impostos e fretes)…</p>' : ''}
+      ${!C.F ? '<p class="ge-nota">Lendo o fluxo de caixa (compras de café, taxas e impostos)…</p>' : ''}
       ${corpo}</div>`;
     window.scrollTo({ top: y });
     ligar(el, C);
@@ -269,6 +271,11 @@ export function criarCustos(ctx) {
       if (v === '') delete compras[i.dataset.cuKg]; else compras[i.dataset.cuKg] = v;
       await gravar([{ id: 'compras', dados: compras }], 'kg da compra salvo.');
     }));
+    $('[data-cu-form-frete]', el)?.addEventListener('submit', async e => {
+      e.preventDefault();
+      const T = { ...(C.D.taxas || {}), fretePadrao: lerNum(e.target.elements.frete.value) };
+      await gravar([{ id: 'taxas', dados: { ...T, atualizadoEm: new Date().toISOString(), por: ctx.quem?.() || '' } }], 'Frete padrão salvo: todos os planos usam esse valor.');
+    });
     $('[data-cu-form-taxas]', el)?.addEventListener('submit', async e => {
       e.preventDefault();
       const T = { ...(C.D.taxas || {}) };
@@ -372,15 +379,15 @@ export function criarCustos(ctx) {
         <p class="ge-nota">O custo do pacote e da caixa vem das fichas em Produtos (e o café, do custo do kg em Insumos): mudou ali, todos os planos mudam juntos.</p></fieldset>
       <fieldset><legend>Itens a mais só deste plano (opcional)</legend><ul class="cu-linhas" data-linhas>${(cfg.extras || []).map(l => linhaHtml(l, D)).join('')}</ul>
         ${botoesLinhas()}</fieldset>
-      <div class="cu-2"><label class="ge-campo"><span>Frete por envio (R$)</span><input inputmode="decimal" name="frete" value="${esc(nBR(cfg.frete, 2))}" placeholder="${esc(nBR(D.taxas.freteMedio !== '' && D.taxas.freteMedio != null ? D.taxas.freteMedio : C.auto.freteMedio ?? '', 2))} (médio)"></label>
-        <label class="ge-campo"><span>A mais nas box que variam (R$ médio)</span><input inputmode="decimal" name="variavel" value="${esc(nBR(cfg.variavel, 2))}" placeholder="0"></label></div>
+      <label class="ge-campo"><span>A mais nas box que variam (R$ médio)</span><input inputmode="decimal" name="variavel" value="${esc(nBR(cfg.variavel, 2))}" placeholder="0"></label>
+      <p class="ge-nota">Frete: o padrão de todos os planos, ${M.num(D.taxas.fretePadrao) != null ? r$(M.num(D.taxas.fretePadrao)) : 'ainda em branco'} (muda em Assinaturas, junto da box de envio padrão).</p>
       <label class="ge-campo"><span>Observação</span><input name="obs" value="${esc(cfg.obs || '')}"></label>
       <div data-total></div>
       <div class="vd-botoes">${!cfg.sugerida ? '<button type="button" class="btn" data-sugestao>Voltar à sugestão</button>' : ''}<span class="espaco"></span><button type="submit" class="btn btn-primary">Salvar</button></div></form>`, { subtitulo: 'Configuração da assinatura' });
     const f = $('[data-f]', corpo);
     const inteiro = v => { const n = lerNum(v); return n === '' ? 0 : Math.max(0, Math.round(n)); };
     const montar = extras => M.montarConfig({ modelo: 'padrao', semBox: B.box ? !f.elements.box.checked : true, cafes: inteiro(f.elements.cafes.value), drips: inteiro(f.elements.drips.value), extras,
-      frete: lerNum(f.elements.frete.value), variavel: lerNum(f.elements.variavel.value) }, D);
+      variavel: lerNum(f.elements.variavel.value) }, D);
     const total = extras => {
       const m = montar(extras), c = M.custoConfig(m, D, C.extra), valor = p.valor || 0;
       $('[data-total]', corpo).innerHTML = composicaoHtml(m.linhas, D, C.extra, { frete: c.frete, variavel: c.variavel, titulo: 'Custo por envio' })
@@ -394,7 +401,7 @@ export function criarCustos(ctx) {
     f.addEventListener('submit', async e => {
       e.preventDefault();
       const m = montar(linhas());
-      const dados = { planoId: p.id, planoNome: p.nome, modelo: 'padrao', semBox: m.semBox, cafes: m.cafes, drips: m.drips, extras: m.extras, frete: lerNum(f.elements.frete.value), variavel: lerNum(f.elements.variavel.value), obs: f.elements.obs.value.trim(), atualizadoEm: new Date().toISOString(), por: ctx.quem?.() || '' };
+      const dados = { planoId: p.id, planoNome: p.nome, modelo: 'padrao', semBox: m.semBox, cafes: m.cafes, drips: m.drips, extras: m.extras, variavel: lerNum(f.elements.variavel.value), obs: f.elements.obs.value.trim(), atualizadoEm: new Date().toISOString(), por: ctx.quem?.() || '' };
       if (await gravar([{ id: `a-${p.id}`, dados }], 'Configuração salva.')) fecharLado();
     });
   }

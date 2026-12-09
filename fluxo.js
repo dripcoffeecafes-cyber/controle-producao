@@ -503,7 +503,7 @@ export function criarFluxo(ctx) {
     painel: 'Já estava no painel antigo (Fluxo de Caixa BLOOMING) e veio junto na mudança para o app em 07/12. Não se repete nem muda sozinho: confira, ajuste ou exclua.',
   };
   const AJUDA_ORC = { cafo: 'Café das assinaturas ativas: gramas de cada tipo de assinatura × custo do grama (compras de café ÷ café que saiu nos últimos 3 meses).', fbor: 'Orçamento de anúncios do mês: o valor é o orçamento menos o que já foi cobrado.',
-    frto: 'Frete das assinaturas ativas: envios do mês × frete de cada tipo de assinatura (tela Custos).', das1: 'Estimativa do DAS sobre o faturamento do mês anterior.',
+    frto: 'Frete das assinaturas ativas: envios do mês × frete padrão por envio (tela Custos > Assinaturas).', das1: 'Estimativa do DAS sobre o faturamento do mês anterior.',
     astx: 'Taxa estimada da Pagar.me sobre as assinaturas no cartão e no boleto.', emba: 'Embalagens das assinaturas ativas: envios do mês × embalagem de cada tipo de assinatura (tela Custos). As compras de embalagem do mês descontam.',
     aspt: 'Taxa da Safe2Pay sobre as assinaturas pagas por Pix. As taxas do mês lançadas no Sicredi descontam.' };
   const FORMAS_AGR = { asct: ['cartao'], asbl: ['boleto'], asdp: ['deposito'] };

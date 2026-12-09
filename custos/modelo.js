@@ -5,7 +5,7 @@
 // - Insumos: o que compramos (café, embalagem, sachê, etiqueta, brinde...). Custo por unidade de compra (kg, L, un).
 //   O café pode vir das compras do fluxo: R$ por kg = compras de café ÷ kg comprados.
 // - Fichas técnicas (produtos): linhas de insumos e de outras fichas, com quantidade (g para insumo em kg, ml para L).
-// - Configuração de cada assinatura do Clube (uma por plano da Betalabs): linhas, frete por envio e um valor médio a mais
+// - Configuração de cada assinatura do Clube (uma por plano da Betalabs): box padrão + café, itens a mais e um valor médio a mais
 //   para as box que variam. Sem configuração salva, o app sugere uma pelo nome e pela descrição do plano.
 // - Taxas: imposto, cartão, Pix, boleto e Mercado Livre, para a sobra de cada venda e de cada assinatura.
 // Regra do Adriano: preço é decisão dele e fica na tabela. Aqui nada sugere, calcula nem muda preço; a margem só é
@@ -21,7 +21,7 @@ export const TIPOS_FICHA = ['Café', 'Drip', 'Box', 'Kit', 'Embalagem', 'Outro']
 // grupo do insumo -> categoria de saída do fluxo (para o custo por categoria que o projetado e a DRE usam)
 export const CATEGORIA_DO_GRUPO = { 'Café': 'cafe', 'Embalagem': 'embalagens', 'Material': 'insumos', 'Impressão': 'insumos', 'Brinde': 'insumos-box', 'Frete': 'fretes', 'Revenda': 'produtos-revenda', 'Outro': 'insumos' };
 
-const num = v => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+export const num = v => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
 const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
 export const sa = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 export const novoId = (p = '') => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -34,7 +34,8 @@ export function ler(docs) {
     if (id.startsWith('i-')) D.insumos.set(id.slice(2), { id: id.slice(2), ...d });
     else if (id.startsWith('p-')) D.fichas.set(id.slice(2), { id: id.slice(2), linhas: [], vendidoComo: [], ...d });
     else if (id.startsWith('a-')) D.configs.set(id.slice(2), { planoId: id.slice(2), linhas: [], ...d });
-    else if (id === 'taxas') D.taxas = d;
+    // frete por envio = um valor padrão digitado junto da box padrão (Adriano, 09/12/2026); antes da v90 o campo chamava freteMedio
+    else if (id === 'taxas') { const { freteMedio, ...t } = d; D.taxas = { ...t, fretePadrao: t.fretePadrao ?? freteMedio ?? '' }; }
     else if (id === 'compras') D.compras = d;
     else if (id === 'meta') D.meta = d;
   }
@@ -145,13 +146,13 @@ export function taxasDaVenda(v, forma, T = {}) {
   const imposto = v * ((num(T.impostoPct) ?? num(T.impostoAuto) ?? 0) / 100);
   return { taxa: r2(taxa), imposto: r2(imposto) };
 }
-// imposto % e frete médio por envio, pelo realizado dos últimos 3 meses fechados
-export function automaticos({ lancamentos, categorias, pedidosPorMes = {}, hoje }) {
+// imposto % e taxas por forma de pagamento, pelo realizado dos últimos 3 meses fechados
+export function automaticos({ lancamentos, categorias, hoje }) {
   const ym = String(hoje).slice(0, 7), meses = [];
   for (let i = 3; i >= 1; i--) { const [y, m] = ym.split('-').map(Number), d = new Date(Date.UTC(y, m - 1 - i, 1)); meses.push(d.toISOString().slice(0, 7)); }
   const dentro = d => meses.includes(String(d || '').slice(0, 7));
   const classe = id => categorias?.get?.(id)?.classe || '';
-  let receita = 0, impostos = 0, fretes = 0;
+  let receita = 0, impostos = 0;
   const tx = { cartao: { taxas: 0, base: 0, n: 0 }, pix: { taxas: 0, base: 0, n: 0 }, ml: { taxas: 0, base: 0, n: 0 } };
   for (const [, d] of lancamentos || []) {
     if (!d || d.excluido || d.status !== 'realizado' || !dentro(d.data)) continue;
@@ -160,15 +161,12 @@ export function automaticos({ lancamentos, categorias, pedidosPorMes = {}, hoje 
       receita += v;
       const f = formaDoRecebimento(d); if (f) { tx[f].base += v; tx[f].n++; }
     } else if (d.tipo === 'saida' && d.categoria === 'impostos') impostos += v;
-    else if (d.tipo === 'saida' && d.categoria === 'fretes') fretes += v;
     else if (d.tipo === 'saida' && d.categoria === 'taxas-pagamento') { const f = formaDaTaxa(d); if (f) tx[f].taxas += v; }
   }
-  const envios = meses.reduce((s, m) => s + (pedidosPorMes[m] || 0), 0);
   const taxas = {};
   for (const [f, t] of Object.entries(tx)) taxas[f] = { taxas: r2(t.taxas), base: r2(t.base), n: t.n, pct: t.base > 0 && t.taxas > 0 ? Math.round(t.taxas / t.base * 10000) / 100 : null };
-  return { meses, receita: r2(receita), impostos: r2(impostos), fretes: r2(fretes), envios, taxas,
-    impostoPct: receita > 0 && impostos > 0 ? Math.round(impostos / receita * 1000) / 10 : null,
-    freteMedio: envios > 0 ? r2(fretes / envios) : null };
+  return { meses, receita: r2(receita), impostos: r2(impostos), taxas,
+    impostoPct: receita > 0 && impostos > 0 ? Math.round(impostos / receita * 1000) / 10 : null };
 }
 // de que forma de pagamento é o dinheiro que entrou / a taxa cobrada (pela conta e por quem cobrou, como o fluxo lança)
 //   cartão: Pagar.me (conta pagarme); Mercado Livre: conta mercado-pago; Pix: Sicredi (Safe2Pay e Pix dos pedidos da Betalabs)
@@ -226,7 +224,7 @@ export function configSugerida(plano, D) {
   const r = receitaPeloPlano(plano), B = bases(D), extras = [];
   let cafes = r.cafes || 0;
   if (r.cafeG) { if (B.cafe250) cafes += Math.max(1, Math.round(r.cafeG / 250)); else if (B.cafe) extras.push({ ref: `i:${B.cafe.id}`, qtd: r.cafeG }); }
-  return montarConfig({ planoId: String(plano.id ?? ''), planoNome: plano.nome || '', modelo: 'padrao', cafes, drips: r.drips || 0, extras, frete: '', variavel: '', sugerida: true }, D);
+  return montarConfig({ planoId: String(plano.id ?? ''), planoNome: plano.nome || '', modelo: 'padrao', cafes, drips: r.drips || 0, extras, variavel: '', sugerida: true }, D);
 }
 // configuração de uma assinatura = a box de envio padrão (a mesma ficha para todos os planos) + o café que o plano leva
 // (pacotes de 250 g e caixas de drip, pelas fichas) + itens a mais só dele (Adriano, 09/12/2026: "quando altera a box
@@ -273,10 +271,10 @@ export function planosAtivos(assinaturas = []) {
   return [...P.values()].sort((a, b) => b.ativas - a.ativas || a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
-// custo de um envio de uma configuração: linhas + frete (o da configuração ou o médio) + o valor das box que variam
+// custo de um envio de uma configuração: linhas + frete padrão (um valor só para todos os planos) + o valor das box que variam
 export function custoConfig(cfg, D, extra = {}) {
   const s = custoLinhas(cfg?.linhas, D, extra);
-  const frete = num(cfg?.frete) ?? num(D.taxas.freteMedio) ?? num(extra.freteAuto) ?? 0, variavel = num(cfg?.variavel) ?? 0;
+  const frete = num(D.taxas.fretePadrao) ?? 0, variavel = num(cfg?.variavel) ?? 0;
   const porCategoria = { ...s.porCategoria };
   if (frete) porCategoria.fretes = (porCategoria.fretes || 0) + frete;
   if (variavel) porCategoria['insumos-box'] = (porCategoria['insumos-box'] || 0) + variavel;
@@ -307,7 +305,7 @@ export function paraProjetado(D, planos = [], extra = {}) {
   const configs = {}, produtos = {};
   for (const p of planos) {
     const cfg = configDoPlano(p, D), c = custoConfig(cfg, D, extra), cafeR = c.porCategoria.cafe || 0;
-    const linha = { gramas: c.cafeG || null, embalagem: r2(c.produto - cafeR + c.variavel), frete: num(cfg.frete) ?? num(D.taxas.freteMedio) ?? '', cafeMao: null, planoId: p.id, sugerida: !!cfg.sugerida };
+    const linha = { gramas: c.cafeG || null, embalagem: r2(c.produto - cafeR + c.variavel), frete: num(D.taxas.fretePadrao) ?? 0, cafeMao: null, planoId: p.id, sugerida: !!cfg.sugerida };
     configs[p.nome] = linha; if (p.nomeOriginal && p.nomeOriginal !== p.nome) configs[p.nomeOriginal] = linha; // o fluxo usa o nome como vem da Betalabs
   }
   for (const f of D.fichas.values()) {
@@ -387,7 +385,7 @@ export function migrar(antigos = {}, { agora = '' } = {}) {
   }
   for (const f of fichas) f.dados.criadoEm = agora;
   out.push(...fichas);
-  out.push({ id: 'taxas', dados: { impostoPct: '', cartaoPct: '', cartaoR: '', pixPct: '', pixR: '', boletoPct: '', boletoR: 3.49, mlPct: '', mlR: '', freteMedio: '', modo: 'automatico',
+  out.push({ id: 'taxas', dados: { impostoPct: '', cartaoPct: '', cartaoR: '', pixPct: '', pixR: '', boletoPct: '', boletoR: 3.49, mlPct: '', mlR: '', fretePadrao: '', modo: 'automatico',
     obs: 'Cartão, Pix, Mercado Livre e imposto em branco: saem do que foi cobrado no fluxo (Adriano, 09/12/2026). Boleto R$ 3,49 (extrato Pagar.me de dez/2026).' } });
   out.push({ id: 'meta', dados: { migradoEm: agora, insumosAntigos: (antigos.insumos || []).length, fichasAntigas: (antigos.produtos || []).length } });
   return out;
