@@ -1,0 +1,19 @@
+# Testes das contas de dinheiro do app (vendas, fluxo, coleta atrasada, código dos lançamentos).
+# Rodam a cada mudança proposta e a cada publicação. Repositório público: os minutos do GitHub Actions aqui não são cobrados.
+name: Testes do app
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm test

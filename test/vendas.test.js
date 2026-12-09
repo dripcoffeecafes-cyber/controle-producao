@@ -1,0 +1,69 @@
+// Regra do Adriano: cada venda conta uma vez (Pagar.me × Betalabs × venda direta × Mercado Pago).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { vendasDe, betalabsPago } from '../vendas-modelo.js';
+
+const pg = (id, total, data, transacao) => ({ id, status: 'paid', data, total, pago: total, forma: 'credit_card', itens: [{ nome: 'Café 250 g', qtd: 1, preco: total }], cobrancas: [{ transacao }] });
+const bl = (id, total, data, extra = {}) => ({ id, total, data, status: 'Paga', formaTipo: 'credit_card', cliente: { id: 7, nome: 'Maria Souza' }, itens: [{ produto: 10, qtd: 1, preco: total }], ...extra });
+
+test('pedido da Betalabs pago no Pagar.me conta uma vez, com o valor do Pagar.me e o cliente da Betalabs', () => {
+  const v = vendasDe({ 'pagarme_2026-11': { pedidos: [pg('or_1', 89.9, '2026-11-10', 'T1')] }, 'betalabs_2026-11': { pedidos: [bl(501, 89.9, '2026-11-10', { transacao: 'T1', custo: 40 })] } });
+  assert.equal(v.length, 1);
+  assert.equal(v[0].valor, 89.9);
+  assert.equal(v[0].fonte, 'Betalabs e Pagar.me');
+  assert.deepEqual(v[0].cliente, { id: 'bl:7', nome: 'Maria Souza' });
+  assert.equal(v[0].custo, 40);
+});
+
+test('cartão cobrado de novo com outra transação: fica com o pedido pago, não com o negado, e não dobra (caso das 7 vendas de 08/12/2026)', () => {
+  const v = vendasDe({
+    'pagarme_2026-11': { pedidos: [pg('or_2', 144.57, '2026-11-05', 'T-NOVA')] },
+    'betalabs_2026-11': { pedidos: [
+      bl(601, 144.57, '2026-11-05', { status: 'Negada', transacao: 'T-VELHA' }),
+      bl(602, 144.57, '2026-11-05', { status: 'Paga', transacao: 'T-OUTRA' }),
+    ] },
+  });
+  assert.equal(v.length, 1);
+  assert.equal(v[0].betalabs, '602');
+});
+
+test('pedido só na Betalabs entra se a loja diz que foi pago; negado, cancelado e aguardando ficam de fora', () => {
+  const v = vendasDe({ 'betalabs_2026-11': { pedidos: [
+    bl(701, 50, '2026-11-12', { formaTipo: 'pix' }),
+    bl(702, 60, '2026-11-12', { status: 'Negada' }),
+    bl(703, 70, '2026-11-12', { status: 'Aguardando pagamento' }),
+    bl(704, 80, '2026-11-12', { status: 'Cancelado' }),
+  ] } });
+  assert.deepEqual(v.map(x => x.id), ['bl-701']);
+  assert.equal(v[0].forma, 'pix');
+  assert.equal(betalabsPago({ status: 'Reembolsada', pago: true }), false);
+});
+
+test('pedido de assinatura é sempre Clube', () => {
+  const v = vendasDe({ 'pagarme_2026-11': { pedidos: [pg('or_3', 99, '2026-11-05', 'T9')] }, 'betalabs_2026-11': { pedidos: [bl(801, 99, '2026-11-05', { transacao: 'T9', assinatura: { id: 33, ciclo: 4 } })] } });
+  assert.equal(v[0].canal, 'clube');
+  assert.equal(v[0].assinatura, '33');
+});
+
+test('venda direta lançada e o mesmo pedido Pix da Betalabs: conta só a venda direta', () => {
+  const direta = { id: 'vd1', data: '2026-12-08', mes: '2026-12', valor: 120, nomeInformado: 'Maria', canal: 'direta', itens: [] };
+  const v = vendasDe({ 'betalabs_2026-12': { pedidos: [bl(901, 120, '2026-12-06', { formaTipo: 'pix' })] } }, [direta]);
+  assert.equal(v.length, 1);
+  assert.equal(v[0].id, 'vd1');
+  assert.equal(v[0].betalabs, '901');
+});
+
+test('Mercado Pago: compra da empresa não é venda, estorno total sai, pedido do Mercado Livre pago em duas partes é uma venda só', () => {
+  const v = vendasDe({ 'mercadopago_2026-11': { pagamentos: [
+    { id: 1, status: 'approved', tipo: 'compra', data: '2026-11-03', total: 300, canal: 'mercadopago' },
+    { id: 2, status: 'approved', tipo: 'venda', data: '2026-11-04', total: 50, estornado: 50, canal: 'mercadolivre', pedido: 'P1' },
+    { id: 3, status: 'approved', tipo: 'venda', data: '2026-11-06', total: 70, liquido: 60, canal: 'mercadolivre', pedido: 'P2', forma: 'account_money' },
+    { id: 4, status: 'approved', tipo: 'venda', data: '2026-11-06', total: 30, liquido: 26, canal: 'mercadolivre', pedido: 'P2', forma: 'credit_card' },
+    { id: 5, status: 'rejected', tipo: 'venda', data: '2026-11-07', total: 99, canal: 'mercadolivre', pedido: 'P3' },
+  ] } });
+  assert.equal(v.length, 1);
+  assert.equal(v[0].valor, 100);
+  assert.equal(v[0].liquido, 86);
+  assert.equal(v[0].canal, 'ml');
+  assert.equal(v[0].partes.length, 2);
+});
