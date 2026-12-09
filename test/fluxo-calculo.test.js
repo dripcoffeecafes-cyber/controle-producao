@@ -206,3 +206,25 @@ test('revisar previstos (v99): despesa automática não pede conferência', asyn
   const d = (id, data, n) => normLanc(id, { tipo: 'saida', valor: 119, data, status: 'previsto', conta: 'cartao-itau-black', categoria: 'retiradas', descricao: `Samsung, parcela ${n} de 21 (presente)`, origem: 'chat' });
   assert.equal(agrupar([d('20270115-sam2', '2027-01-15', 17), d('20270215-sam2', '2027-02-15', 18)], op).length, 1);
 });
+
+// Adriano, 09/12/2026: "Não vamos projetar as compras de embalagem, apenas o que já foi comprado, e conforme for comprado vamos lançando".
+test('projetado (v100): não cria orçamento de embalagens do Clube e tira o que versões antigas criaram; café e parcelas ficam', async () => {
+  const { readFileSync } = await import('node:fs');
+  const G = new Function(readFileSync(new URL('../fluxo/motor.js', import.meta.url), 'utf8') + '\nreturn RegrasBC;')();
+  const { custoDoClube } = await import('../fluxo/projetado.js');
+  const C = { configs: { Duo: { gramas: 500, embalagem: 27.94, frete: 15 } }, custoKgMao: 115.79 };
+  const R = { mesesAFrente: 2, parametros: {}, series: { cafo: { contraparte: 'Território do Café', dias: [2, 16], desde: '2026-11', conta: 'sicredi', forma: 'boleto' } } };
+  const B = custoDoClube({ lista: [{ id: 1, cliente: 'A', plano: 'Duo', forma: 'pix', valorC: 13900 }, { id: 2, cliente: 'B', plano: 'Duo', forma: 'pix', valorC: 13900 }], avisos: [] }, { C, R });
+  const docs = new Map([
+    ['20270110-emba', { tipo: 'saida', categoria: 'embalagens', status: 'previsto', origem: 'regras', regra: 'emba', data: '2027-01-10', valor: 55.88, orcamento: 55.88, orcamentoCat: 'embalagens' }],
+    ['20261210-emba', { tipo: 'saida', categoria: 'embalagens', status: 'previsto', origem: 'regras', regra: 'emba', data: '2026-12-10', valor: 55.88, orcamento: 55.88, orcamentoCat: 'embalagens' }],
+    ['20270110-ali1', { tipo: 'saida', categoria: 'embalagens', status: 'previsto', origem: 'chat', data: '2027-01-10', valor: 88.16 }],
+    ['20261203-n001', { tipo: 'saida', categoria: 'embalagens', status: 'realizado', data: '2026-12-03', valor: 10 }],
+  ]);
+  const p = G.planejar(docs, R, {}, '2026-12-09', B);
+  assert.equal([...p.desejado.keys()].filter(id => /-emba$/.test(id)).length, 0);
+  const emba = p.mudancas.filter(m => /-emba$/.test(m.id));
+  assert.deepEqual(emba.map(m => m.op + ' ' + m.id), ['apagar 20261210-emba', 'apagar 20270110-emba']);
+  assert.equal(p.mudancas.some(m => /ali1|n001/.test(m.id)), false); // parcela já comprada e compra realizada ficam como estão
+  assert.equal(p.desejado.get('20270102-cafo').orcamento, 57.9); // café segue só o Clube: 2 × 500 g × R$ 115,79 o kg, metade em cada boleto
+});
