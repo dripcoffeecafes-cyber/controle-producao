@@ -243,8 +243,8 @@ const leads = criarLeads({
 });
 
 // ---------------- Custos (precificação) ----------------
-// Custos (refeita em 08/12/2026): só sócios; lê vendas e assinaturas do painel e o fluxo (compras de café, impostos,
-// fretes); grava fluxo/banco/custos e o resumo que o projetado do fluxo usa (fluxo/banco/config/clube)
+// Custos (refeita em 08/12/2026): só sócios; lê vendas e assinaturas do painel e o fluxo (compras de café, impostos e
+// taxas); grava fluxo/banco/custos e o resumo que o projetado do fluxo usa (fluxo/banco/config/clube)
 const custos = criarCustos({
   store: () => estado.store, pode: () => podeFinanceiro(),
   painel: () => painel.dados(), fluxo: () => fluxo.dados(), carregarFluxo: () => fluxo.garantirDados(),
