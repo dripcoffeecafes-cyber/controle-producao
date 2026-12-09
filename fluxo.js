@@ -560,6 +560,7 @@ export function criarFluxo(ctx) {
     par: 'Parcelas lançadas de uma vez.',
     rel: 'Vem do relatório e sai sozinho quando libera. Aqui só se confere.',
     fatura: 'Compra no cartão que veio da fatura.',
+    pgfatura: 'Pagamento da fatura do cartão: o valor é a soma das compras da fatura.',
     importado: 'Veio de extrato ou fatura.',
     manual: 'Lançado à mão no app, pelo "+ Lançamento".',
     painel: 'Já estava no painel antigo (Fluxo de Caixa BLOOMING) e veio junto na mudança para o app em 07/12. Não se repete nem muda sozinho: confira, ajuste ou exclua.',
@@ -629,7 +630,7 @@ export function criarFluxo(ctx) {
     const blocoValor = mudaValorSerie(g) ? `<div class="fx-rv-linha"><label>Valor de cada mês (R$) <input data-rv-novo="${esc(k)}" inputmode="decimal" autocomplete="off" value="${esc(String(vRef ?? '').replace('.', ','))}"></label>
       <button type="button" class="btn fx-mini" data-rv-valor="${esc(k)}">Mudar deste mês em diante</button></div>` : '';
     return `<div class="fx-rv-corpo">${ajuda ? `<p class="ge-nota">${esc(ajuda)}</p>` : ''}
-      ${sit === 'api' ? '<p class="ge-nota">Vem sozinho da integração e se atualiza a cada coleta: não precisa conferir.</p>' : `<div class="fx-rv-linha"><button type="button" class="btn ${sit === 'certo' ? '' : 'btn-primary'} fx-mini" data-rv-ok="${esc(k)}">${sit === 'certo' ? 'Desmarcar "Está certo"' : 'Está certo'}</button></div>`}
+      ${sit === 'api' ? `<p class="ge-nota">${g.kind === 'orc' ? 'Calculado sozinho pelo sistema (tela Custos, assinaturas ativas e regras): não precisa conferir.' : g.kind === 'fatura' || g.kind === 'pgfatura' ? 'Já está na fatura do cartão: não precisa conferir.' : 'Vem sozinho da integração e se atualiza a cada coleta: não precisa conferir.'}</p>` : `<div class="fx-rv-linha"><button type="button" class="btn ${sit === 'certo' ? '' : 'btn-primary'} fx-mini" data-rv-ok="${esc(k)}">${sit === 'certo' ? 'Desmarcar "Está certo"' : 'Está certo'}</button></div>`}
       ${blocoValor}${blocoSerie}${g.kind === 'agregada' ? compRev(g) : ''}
       <ul class="fx-lista">${g.itens.map(l => linhaRev(l, g)).join('')}</ul></div>`;
   }
@@ -682,7 +683,7 @@ export function criarFluxo(ctx) {
       <div class="ge-grade fx-rv-tiles">${tile(`${TIPO_REV.find(t => t[0] === rv.tipo)[1]} previstas`, esc(money(total)), `<small>até ${esc(dataLonga(fim))}</small>`)}${tile('A conferir', `${nConf.length}`, `<small>${esc(money(vConf))}</small>`)}${tile('Conferidos', `${certos}`, `<small>de ${doTipo.length - nApi}${nApi ? ` · ${nApi} ${nApi === 1 ? 'automático' : 'automáticos'} fora` : ''}</small>`)}${tile('Em atraso', `${atr.length}`, `<small>${esc(money(vAtr))}</small>`)}</div>
       ${cartao(`${lista.length} ${lista.length === 1 ? 'grupo' : 'grupos'} de ${nome} previstas`, lista.length ? `<ul class="fx-lista fx-rv-lista">${lista.map(g => linhaGrupoRev(g, conf)).join('')}</ul>`
         : `<p class="ge-vazio">${rv.sit === 'conferir' && doTipo.length ? 'Tudo conferido com esse filtro.' : 'Nada previsto com esse filtro.'}</p>`,
-        { sub: `Toque num grupo para ver os meses. O que vem sozinho da Betalabs, da Pagar.me e do Mercado Pago não entra em "A conferir" (aparece em "Todos", como automático). "Está certo" marca como conferido; se o valor, a conta ou a categoria mudarem depois, volta a pedir conferência. Excluir tira da previsão e não volta com as regras nem com o coletor (fica em Excluídos, com Voltar). Nada muda na Betalabs, na Pagar.me nem no Mercado Pago.${cortado ? ` O planejado vai até ${dataLonga(fimHoriz())}: para ver mais, mude em "Planejado até".` : ''}` })}`}
+        { sub: `Toque num grupo para ver os meses. O que vem sozinho não entra em "A conferir" (aparece em "Todos", como automático): Betalabs, Pagar.me, Mercado Pago, o que o sistema calcula (custo do Clube pela tela Custos, DAS, taxas, anúncios) e as compras que já estão na fatura do cartão. "Está certo" marca como conferido; se o valor, a conta ou a categoria mudarem depois, volta a pedir conferência. Excluir tira da previsão e não volta com as regras nem com o coletor (fica em Excluídos, com Voltar). Nada muda na Betalabs, na Pagar.me nem no Mercado Pago.${cortado ? ` O planejado vai até ${dataLonga(fimHoriz())}: para ver mais, mude em "Planejado até".` : ''}` })}`}
       ${u ? `<div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx="desfazer">${S.armado === 'desfazer' ? 'Confirmar: desfazer' : `Desfazer: ${esc(u.r.titulo.slice(0, 60))}`}</button></div>` : ''}`;
   }
 
@@ -1145,6 +1146,26 @@ export function criarFluxo(ctx) {
     } catch { return false; }
   }
 
+  // Contas fixas das regras: o Adriano conferiu a lista com os valores em 09/12/2026 ("sim") e ajustou o que mudava (Vivo,
+  // Spark, BNI, anúncios). Ficam marcadas como conferidas, uma vez; conta fixa nova ou valor que mudar volta a pedir.
+  let ajusteDV = -1;
+  async function ajustarProjetadoD() {
+    const P = cfg('projetado');
+    if (ajusteDV === S.versao || !ctx.pode() || S.regrasRodando || !P.ajuste1209c || P.ajuste1209d || !S.col.contas.size) return false;
+    ajusteDV = S.versao;
+    const agora = new Date().toISOString();
+    try {
+      await gravarConfig('projetado', { ...P, ajuste1209d: agora });
+      const RV = cfg('revisao'), conf = { ...(RV.conferidos || {}) }; let marcou = false;
+      for (const g of agrupar(modelo().E.lancs.filter(l => l.status === 'previsto'), opRev())) {
+        if (g.kind !== 'fixa' || g.tipo !== 'saida' || g.sugerida || conf[g.key]) continue;
+        conf[g.key] = { em: agora, por: quemSou(), sig: assinatura(g), rotulo: g.rotulo }; marcou = true;
+      }
+      if (marcou) await gravarConfig('revisao', { ...RV, conferidos: conf });
+      return marcou;
+    } catch { return false; }
+  }
+
   // ---------- vendas diretas entram sozinhas ----------
   // Venda direta: entrada realizada na conta onde o dinheiro caiu, uma vez só (chave int|...); o que foi lançado à mão é
   // ligado, não duplicado; previsto lançado à mão nunca recebe baixa sozinho (vai para Pendentes). Fica no registro e pode
@@ -1597,7 +1618,7 @@ export function criarFluxo(ctx) {
     }
     // uma rodada por vez: Pagar.me e Mercado Pago, depois vendas e pedidos, depois os previstos das regras
     if (algumPendente()) conciliarAuto().then(feito => { if (feito && visivel()) render(); });
-    else integracaoAuto().then(feito => feito ? (visivel() && render()) : refazerProjetado().then(r => r ? (visivel() && render()) : ajustarProjetado().then(j => j ? (visivel() && render()) : ajustarProjetadoB().then(k => k ? (visivel() && render()) : ajustarProjetadoC().then(c => c ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); }))))));
+    else integracaoAuto().then(feito => feito ? (visivel() && render()) : refazerProjetado().then(r => r ? (visivel() && render()) : ajustarProjetado().then(j => j ? (visivel() && render()) : ajustarProjetadoB().then(k => k ? (visivel() && render()) : ajustarProjetadoC().then(c => c ? (visivel() && render()) : ajustarProjetadoD().then(d => d ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); })))))));
     if (!motor().G && !S.soReal && S.horiz > noBanco()) carregarMotor().then(() => { if (visivel()) render(); }).catch(() => {});
     if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
     const corpo = { hoje: htmlHoje, agenda: htmlAgenda, rev: htmlRev, lanc: htmlLanc, mes: htmlMes, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;
