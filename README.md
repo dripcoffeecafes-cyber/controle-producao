@@ -22,7 +22,7 @@ Sem o Firebase configurado, o app roda em **modo de teste**: tudo fica salvo só
 
 ## 1. Configurar o Firebase (uma vez, ~5 minutos)
 
-A equipe entra com **e-mail e senha** (Firebase Authentication). Os dados ficam em `equipes/{chave}/...`, e a chave fica guardada no perfil de cada pessoa (`membros/{uid}`), nunca no código. Enquanto a troca para o login não termina, o **link com a chave** (`https://cafes.bloomingclub.com.br/#k=CHAVE`) ainda funciona: a tela de entrada mostra "Continuar pelo link da equipe".
+A equipe entra com **e-mail e senha** (Firebase Authentication). Os dados ficam em `equipes/{chave}/...`, e a chave fica guardada no perfil de cada pessoa (`membros/{uid}`), nunca no código. Desde 09/12/2026 (decisão do Adriano: "Fechar o link agora") só entra quem tem conta ativa: o antigo **link com a chave** (`#k=CHAVE`) sozinho não abre mais nenhum dado. Quem ainda usava o link precisa de conta, criada em *Ajustes → Equipe*.
 
 ### Login da equipe
 
@@ -39,9 +39,9 @@ A equipe entra com **e-mail e senha** (Firebase Authentication). Os dados ficam 
    - A chave verdadeira **não** deve ser salva neste repositório, porque ele é público.
 4. **Pegar a configuração:** engrenagem ⚙ → *Configurações do projeto* → em "Seus apps", ícone **</>** (Web), apelido `producao`, **Registrar app** (sem Firebase Hosting). Copie o objeto `firebaseConfig` para o arquivo `config.js`, no lugar de `null`.
 
-> Os dados do `firebaseConfig` não são senha; eles só identificam o projeto. Quem protege os pedidos é a chave do link, conferida pelas regras do passo 3.
+> Os dados do `firebaseConfig` não são senha; eles só identificam o projeto. Quem protege os pedidos são as regras do passo 3: só conta ativa da equipe lê e grava.
 
-**Para trocar a chave** (normalmente não é preciso: com o login, basta bloquear a pessoa): crie uma chave nova, coloque nas regras e publique, e mande o link novo para a equipe. Os pedidos ficam guardados por chave, então avise antes para exportar a planilha ou peça ajuda para migrar os dados.
+**Para tirar o acesso de alguém:** bloquear a pessoa em *Ajustes → Equipe*. A chave não precisa ser trocada.
 
 O plano gratuito (Spark) do Firebase cobre com folga o uso de uma equipe pequena.
 
@@ -53,7 +53,7 @@ O plano gratuito (Spark) do Firebase cobre com folga o uso de uma equipe pequena
 
 **Endereço próprio:** o app abre em `https://cafes.bloomingclub.com.br`. O arquivo `CNAME` deste repositório guarda esse endereço, e no painel do domínio existe um registro CNAME `cafes` apontando para `dripcoffeecafes-cyber.github.io`. Em *Settings → Pages*, a opção **Enforce HTTPS** fica marcada. O endereço antigo do GitHub redireciona sozinho para o novo.
 
-No plano gratuito do GitHub, o Pages só funciona com repositório **público**. O código fica visível, mas os pedidos não: eles ficam no Firebase e só abrem com a chave do link da equipe.
+No plano gratuito do GitHub, o Pages só funciona com repositório **público**. O código fica visível, mas os pedidos não: eles ficam no Firebase e só abrem para quem entra com conta ativa da equipe.
 
 ## 3. Instalar no celular
 

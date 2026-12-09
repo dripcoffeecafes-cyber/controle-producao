@@ -20,11 +20,9 @@ service cloud.firestore {
     function admin() { return membroAtivo() && perfil().papel == 'admin'; }
 
     match /equipes/{chave}/{colecao}/{doc} {
-      // TRANSIÇÃO: vale o link da equipe (quem tem a chave) e também quem entra com a conta.
-      allow read, write: if chave == 'CHAVE_DA_EQUIPE';
-
-      // DEPOIS DA TROCA (todos com conta): trocar a linha acima por esta, para valer só o login.
-      // allow read, write: if chave == 'CHAVE_DA_EQUIPE' && membroAtivo();
+      // Só entra quem tem conta e está ativo; a chave do link sozinha não abre nada
+      // (link da equipe fechado em 09/12/2026, com o ok do Adriano).
+      allow read, write: if chave == 'CHAVE_DA_EQUIPE' && membroAtivo();
     }
 
     // Página do cliente (kit/): catálogo público, sem custo. Qualquer um lê; só a equipe com conta grava.
