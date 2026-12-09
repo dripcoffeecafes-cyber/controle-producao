@@ -17,7 +17,7 @@ import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, ranking, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
 import { custoDoClube, mediasDoCafe, sugerirFixas, arquivarPainel, ajusteProjetado1209 } from './fluxo/projetado.js';
-import { ORIGENS, grupoDe, agrupar, assinatura, situacao, lapide, reviver, mesesDoGrupo, regrasSemSerie, parteDaRegra, regrasDeVolta, regrasComValor, aplicarRevisaoAssinaturas, sidDe, mudaValorSerie, excluiSerie, soConferir, chaveSemelhante } from './fluxo/revisao.js';
+import { ORIGENS, grupoDe, agrupar, assinatura, situacao, lapide, reviver, mesesDoGrupo, regrasSemSerie, parteDaRegra, regrasDeVolta, regrasComValor, aplicarRevisaoAssinaturas, sidDe, mudaValorSerie, excluiSerie, soConferir, chaveSemelhante, viaApi } from './fluxo/revisao.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -629,7 +629,7 @@ export function criarFluxo(ctx) {
     const blocoValor = mudaValorSerie(g) ? `<div class="fx-rv-linha"><label>Valor de cada mês (R$) <input data-rv-novo="${esc(k)}" inputmode="decimal" autocomplete="off" value="${esc(String(vRef ?? '').replace('.', ','))}"></label>
       <button type="button" class="btn fx-mini" data-rv-valor="${esc(k)}">Mudar deste mês em diante</button></div>` : '';
     return `<div class="fx-rv-corpo">${ajuda ? `<p class="ge-nota">${esc(ajuda)}</p>` : ''}
-      <div class="fx-rv-linha"><button type="button" class="btn ${sit === 'certo' ? '' : 'btn-primary'} fx-mini" data-rv-ok="${esc(k)}">${sit === 'certo' ? 'Desmarcar "Está certo"' : 'Está certo'}</button></div>
+      ${sit === 'api' ? '<p class="ge-nota">Vem sozinho da integração e se atualiza a cada coleta: não precisa conferir.</p>' : `<div class="fx-rv-linha"><button type="button" class="btn ${sit === 'certo' ? '' : 'btn-primary'} fx-mini" data-rv-ok="${esc(k)}">${sit === 'certo' ? 'Desmarcar "Está certo"' : 'Está certo'}</button></div>`}
       ${blocoValor}${blocoSerie}${g.kind === 'agregada' ? compRev(g) : ''}
       <ul class="fx-lista">${g.itens.map(l => linhaRev(l, g)).join('')}</ul></div>`;
   }
@@ -637,7 +637,7 @@ export function criarFluxo(ctx) {
     const sit = situacao(g, conf), n = g.itens.length, atr = g.itens.filter(l => l.data < hoje()).length;
     const valor = g.min === g.max ? money(g.min) : `${money(g.min)} a ${money(g.max)}`;
     const quando = n === 1 ? dataLonga(g.data) : `${n} ${g.kind === 'par' ? 'parcelas' : 'vezes'}, de ${mesCurto(monthOf(g.data))} a ${mesCurto(monthOf(g.ultima))}`;
-    const selo = sit === 'certo' ? ' <span class="ge-selo fx-rv-ok">certo</span>' : sit === 'mudou' ? ' <span class="ge-selo fx-atraso">mudou depois de conferido</span>' : '';
+    const selo = sit === 'certo' ? ' <span class="ge-selo fx-rv-ok">certo</span>' : sit === 'mudou' ? ' <span class="ge-selo fx-atraso">mudou depois de conferido</span>' : sit === 'api' ? ' <span class="ge-selo">automático</span>' : '';
     const sub = [g.sugerida ? 'Conta fixa sugerida pelo realizado' : ORIGENS[g.kind], [...g.contas].map(nomeConta).join(', '), g.tipo === 'transferencia' ? '' : [...g.cats].map(nomeCat).join(', ')].filter(Boolean).join(' · ');
     return `<li class="fx-rv"><details class="fx-grupo" data-rv-g="${esc(g.key)}"${S.rv.abertos.has(g.key) ? ' open' : ''}><summary>
       <span class="fx-desc">${esc(g.rotulo)}${selo}${atr ? ` <span class="ge-selo fx-atraso">${atr} em atraso</span>` : ''}<small>${esc(quando)}</small><small>${esc(sub)}</small></span>
@@ -663,9 +663,9 @@ export function criarFluxo(ctx) {
     const filtrados = doTipo.filter(g => (!rv.origem || g.kind === rv.origem) && (!rv.conta || g.contas.has(rv.conta))
       && (!q || [g.rotulo, ...g.itens.slice(0, 3).flatMap(l => [l.descricao, l.contraparte]), ...[...g.cats].map(nomeCat)].join(' ').toLowerCase().includes(q)));
     const st = g => situacao(g, conf);
-    const lista = rv.sit === 'todos' ? filtrados : rv.sit === 'certo' ? filtrados.filter(g => st(g) === 'certo') : filtrados.filter(g => st(g) !== 'certo');
+    const lista = rv.sit === 'todos' ? filtrados : rv.sit === 'certo' ? filtrados.filter(g => st(g) === 'certo') : filtrados.filter(g => st(g) !== 'certo' && st(g) !== 'api');
     lista.sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : a.rotulo.localeCompare(b.rotulo, 'pt-BR')));
-    const nConf = doTipo.filter(g => st(g) !== 'certo'), vConf = nConf.reduce((t, g) => t + g.c, 0), certos = doTipo.length - nConf.length;
+    const nApi = doTipo.filter(viaApi).length, nConf = doTipo.filter(g => st(g) !== 'certo' && st(g) !== 'api'), vConf = nConf.reduce((t, g) => t + g.c, 0), certos = doTipo.length - nApi - nConf.length;
     const atr = doTipo.flatMap(g => g.itens).filter(l => l.data < hoje()), vAtr = atr.reduce((t, l) => t + l.c, 0), total = doTipo.reduce((t, g) => t + g.c, 0);
     const origens = [...new Set(doTipo.map(g => g.kind))];
     const contasR = [...new Set(doTipo.flatMap(g => [...g.contas]))].sort((a, b) => nomeConta(a).localeCompare(nomeConta(b), 'pt-BR'));
@@ -679,10 +679,10 @@ export function criarFluxo(ctx) {
       <div class="ge-filtros"><select data-rv-origem aria-label="Origem"><option value="">Todas as origens</option>${origens.map(o => `<option value="${o}"${rv.origem === o ? ' selected' : ''}>${esc(ORIGENS[o])}</option>`).join('')}</select>
         <select data-rv-conta aria-label="Conta"><option value="">Todas as contas</option>${contasR.map(c => `<option value="${esc(c)}"${rv.conta === c ? ' selected' : ''}>${esc(nomeConta(c))}</option>`).join('')}</select>
         <input type="search" class="fx-busca" data-rv-busca placeholder="Buscar" value="${esc(rv.busca)}" aria-label="Buscar previsto"></div>
-      <div class="ge-grade fx-rv-tiles">${tile(`${TIPO_REV.find(t => t[0] === rv.tipo)[1]} previstas`, esc(money(total)), `<small>até ${esc(dataLonga(fim))}</small>`)}${tile('A conferir', `${nConf.length}`, `<small>${esc(money(vConf))}</small>`)}${tile('Conferidos', `${certos}`, `<small>de ${doTipo.length}</small>`)}${tile('Em atraso', `${atr.length}`, `<small>${esc(money(vAtr))}</small>`)}</div>
+      <div class="ge-grade fx-rv-tiles">${tile(`${TIPO_REV.find(t => t[0] === rv.tipo)[1]} previstas`, esc(money(total)), `<small>até ${esc(dataLonga(fim))}</small>`)}${tile('A conferir', `${nConf.length}`, `<small>${esc(money(vConf))}</small>`)}${tile('Conferidos', `${certos}`, `<small>de ${doTipo.length - nApi}${nApi ? ` · ${nApi} ${nApi === 1 ? 'automático' : 'automáticos'} fora` : ''}</small>`)}${tile('Em atraso', `${atr.length}`, `<small>${esc(money(vAtr))}</small>`)}</div>
       ${cartao(`${lista.length} ${lista.length === 1 ? 'grupo' : 'grupos'} de ${nome} previstas`, lista.length ? `<ul class="fx-lista fx-rv-lista">${lista.map(g => linhaGrupoRev(g, conf)).join('')}</ul>`
         : `<p class="ge-vazio">${rv.sit === 'conferir' && doTipo.length ? 'Tudo conferido com esse filtro.' : 'Nada previsto com esse filtro.'}</p>`,
-        { sub: `Toque num grupo para ver os meses. "Está certo" marca como conferido; se o valor, a conta ou a categoria mudarem depois, volta a pedir conferência. Excluir tira da previsão e não volta com as regras nem com o coletor (fica em Excluídos, com Voltar). Nada muda na Betalabs, na Pagar.me nem no Mercado Pago.${cortado ? ` O planejado vai até ${dataLonga(fimHoriz())}: para ver mais, mude em "Planejado até".` : ''}` })}`}
+        { sub: `Toque num grupo para ver os meses. O que vem sozinho da Betalabs, da Pagar.me e do Mercado Pago não entra em "A conferir" (aparece em "Todos", como automático). "Está certo" marca como conferido; se o valor, a conta ou a categoria mudarem depois, volta a pedir conferência. Excluir tira da previsão e não volta com as regras nem com o coletor (fica em Excluídos, com Voltar). Nada muda na Betalabs, na Pagar.me nem no Mercado Pago.${cortado ? ` O planejado vai até ${dataLonga(fimHoriz())}: para ver mais, mude em "Planejado até".` : ''}` })}`}
       ${u ? `<div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx="desfazer">${S.armado === 'desfazer' ? 'Confirmar: desfazer' : `Desfazer: ${esc(u.r.titulo.slice(0, 60))}`}</button></div>` : ''}`;
   }
 
