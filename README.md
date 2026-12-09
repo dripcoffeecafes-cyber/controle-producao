@@ -20,6 +20,16 @@ Sem o Firebase configurado, o app roda em **modo de teste**: tudo fica salvo só
 
 ---
 
+## Testes das contas de dinheiro
+
+Desde 09/12/2026 (falha 7 da auditoria: o app não tinha nenhum teste e cada publicação ia direto para o ar). Ficam em `test/` e rodam sozinhos no GitHub a cada mudança proposta e a cada publicação (workflow Testes do app; repositório público, sem custo). Na mão: `npm test`.
+
+- `test/vendas.test.js`: cada venda conta uma vez (Pagar.me × Betalabs pela transação, cartão cobrado de novo, pedido só na Betalabs, venda direta, Mercado Livre pago em partes).
+- `test/fluxo-integra.test.js`: o que da Betalabs e da venda direta vira lançamento no fluxo, em qual conta e por qual valor.
+- `test/fluxo-calculo.test.js`: saldo das contas, resultado do mês, aviso de coleta atrasada e código único dos lançamentos.
+
+Regra de trabalho: caso real corrigido vira teste aqui, no mesmo commit da correção. Publicação só com os testes verdes.
+
 ## 1. Configurar o Firebase (uma vez, ~5 minutos)
 
 A equipe entra com **e-mail e senha** (Firebase Authentication). Os dados ficam em `equipes/{chave}/...`, e a chave fica guardada no perfil de cada pessoa (`membros/{uid}`), nunca no código. Desde 09/12/2026 (decisão do Adriano: "Fechar o link agora") só entra quem tem conta ativa: o antigo **link com a chave** (`#k=CHAVE`) sozinho não abre mais nenhum dado. Quem ainda usava o link precisa de conta, criada em *Ajustes → Equipe*.
