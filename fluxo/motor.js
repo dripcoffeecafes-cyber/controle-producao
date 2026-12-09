@@ -92,10 +92,10 @@ const RegrasBC = (() => {
       const totBL = (forma) => { let c = 0, n = 0; for (const a of ativasBL) if (!a.__ligada && SERIE_DA_FORMA[a.forma] === SERIE_DA_FORMA[forma]) { c += a.valorC; n++; } return { c, n }; };
       const tot0 = (forma) => { let c = 0, n = 0; for (const pl in A[forma] || {}) { const q = A[forma][pl]; if (q > 0) { c += q * precoC(pl); n += q; } } return { c, n }; };
       const tot = (forma) => (BL ? totBL(forma) : tot0(forma));
-      let receita = 0, g = 0, cafeMesC = 0, embMesC = 0, freteMesC = 0, nBoleto = 0, pixC = 0;
+      let receita = 0, g = 0, cafeMesC = 0, freteMesC = 0, nBoleto = 0, pixC = 0;
       for (const a of ativasBL) {
         g += CU ? gMes(a, ym) : Number(a.gramas || 0);
-        if (CU) { cafeMesC += cafeC(a, ym); embMesC += a.cfg ? a.cfg.embC || 0 : 0; freteMesC += a.cfg ? a.cfg.freteC || 0 : 0; if (a.forma === "boleto") nBoleto++; if (a.forma === "pix") pixC += a.valorC; }
+        if (CU) { cafeMesC += cafeC(a, ym); freteMesC += a.cfg ? a.cfg.freteC || 0 : 0; if (a.forma === "boleto") nBoleto++; if (a.forma === "pix") pixC += a.valorC; }
       }
       if (CU) freteMes.set(ym, freteMesC);
       for (const forma in A) for (const pl in A[forma]) if (A[forma][pl] > 0) g += A[forma][pl] * gramasDe(pl);
@@ -149,13 +149,8 @@ const RegrasBC = (() => {
           descricao: "Taxas Safe2Pay sobre as assinaturas por Pix (" + pct(CU.pixPct) + ")",
           obs: "Projetado: " + pct(CU.pixPct) + " sobre as assinaturas por Pix do mês (" + brl(pixC) + "). As taxas do mês já lançadas no Sicredi descontam." });
       }
-      // embalagens do Clube: envios do mês × embalagem de cada configuração
-      if (CU && embMesC > 0) {
-        const id = idDe(ym, CU.emb.dia, "emba");
-        por(ym, CU.emb.dia, "emba", { tipo: "saida", categoria: "embalagens", conta: CU.emb.conta, forma: CU.emb.forma, orcamento: reais(embMesC), valor: reais(restante(id, embMesC)), orcamentoCat: "embalagens",
-          descricao: "Embalagens do Clube, orçamento do mês (" + ativasBL.length + " envios)",
-          obs: "Projetado: " + ativasBL.length + " assinaturas ativas × a embalagem de cada configuração (tela Custos). As compras de embalagem do mês descontam." });
-      }
+      // embalagens do Clube: não se projeta compra de embalagem (Adriano, 09/12/2026: "Não vamos projetar as compras de
+      // embalagem, apenas o que já foi comprado, e conforme for comprado vamos lançando"). Ficam as parcelas e compras já lançadas.
       const sc = S.cafo;
       if (ativo(sc, ym)) {
         // café do clube: gramas × (1 + quebra) × preço por kg, metade em cada boleto (centavos inteiros, arredondando para cima o meio centavo)
@@ -187,6 +182,8 @@ const RegrasBC = (() => {
 
     // assinatura da Betalabs que saiu (pausada, cancelada, mudou de forma): o previsto dela de hoje em diante sai, se nada foi ligado a ele
     const apagar = [];
+    // orçamento de embalagens do Clube que versões antigas criaram (regra emba): sai da previsão, se nada foi ligado a ele
+    for (const [id, d] of docs) if (d && d.status === "previsto" && d.fixo !== true && d.origem === "regras" && d.regra === "emba" && !consumo.has(id)) apagar.push(id);
     if (BL) for (const [id, d] of docs) {
       if (!d || desejado.has(id) || d.status !== "previsto" || d.fixo === true || d.origem !== "regras" || !(d.serieBL || offlineTrocou.has(d.regra))) continue;
       if (String(d.data || "") < hoje || consumo.has(id)) continue;
@@ -238,7 +235,7 @@ const RegrasBC = (() => {
     // (orcamentoCat, do projetado: embalagens, taxa do Pix): desconta também o realizado do mês na categoria (e na conta, se dita)
     const usoCat = (cat, conta, ym) => { let c = 0; for (const [, x] of docs) if (x && x.status === "realizado" && x.tipo === "saida" && x.categoria === cat && (!conta || x.conta === conta) && !x.orcamentoDe && String(x.data || "").slice(0, 7) === ym) c += cent(x.valor); return c; };
     for (const [id, d] of docs) {
-      if (!d || d.status !== "previsto" || d.fixo === true || d.orcamento == null || desejado.has(id)) continue;
+      if (!d || d.status !== "previsto" || d.fixo === true || d.orcamento == null || desejado.has(id) || sai.has(id)) continue;
       if (String(d.data || "").slice(0, 7) !== mesAtual) continue;
       const uc = d.orcamentoCat ? usoCat(d.orcamentoCat, d.orcamentoConta, mesAtual) : 0;
       const v = reais(Math.max(0, restante(id, cent(d.orcamento)) - uc));
