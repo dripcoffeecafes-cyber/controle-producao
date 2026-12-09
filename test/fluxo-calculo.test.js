@@ -93,3 +93,38 @@ test('a receber em 7 dias: só o que vence no prazo; previsão de meses à frent
   assert.equal(at.n, 2);
   assert.equal(at.linhas.find(l => l.parcial).descricao, 'Pagar.me: passou da data, aguardando');
 });
+
+// Ajuste pedido pelo Adriano em 09/12/2026: receita prevista só do Clube pede despesa prevista só do Clube e das fixas.
+test('ajuste do projetado de 09/12: permuta e BNI saem do mês que vem em diante, Vivo a 45 e anúncios a 200', async () => {
+  const { ajusteProjetado1209 } = await import('../fluxo/projetado.js');
+  const R = { parametros: { orcamentoAnuncios: 500 }, fixas: [
+    { sufixo: 'sprk', tipo: 'saida', valor: 198, dia: 5 }, { sufixo: 'lead', tipo: 'saida', valor: 281.67, dia: 10 },
+    { sufixo: 'vivo', tipo: 'saida', valor: 155, dia: 10 }, { sufixo: 'ctbl', tipo: 'saida', valor: 557, dia: 5 }] };
+  const p = (regra, data, valor, mais = {}) => ({ tipo: 'saida', status: 'previsto', origem: 'regras', regra, data, valor, ...mais });
+  const docs = new Map([
+    ['20261205-sprk', p('sprk', '2026-12-05', 198)], ['20270105-sprk', p('sprk', '2027-01-05', 198)],
+    ['20261210-lead', p('lead', '2026-12-10', 281.67)], ['20270110-lead', p('lead', '2027-01-10', 281.67)],
+    ['20261210-vivo', p('vivo', '2026-12-10', 155)], ['20270110-vivo', p('vivo', '2027-01-10', 155)],
+    ['20261220-fbor', p('fbor', '2026-12-20', 380, { orcamento: 500 })], ['20270120-fbor', p('fbor', '2027-01-20', 500, { orcamento: 500 })],
+    ['20261203-fb', { tipo: 'saida', status: 'realizado', data: '2026-12-03', valor: 120, orcamentoDe: '20261220-fbor' }],
+    ['20270110-b72', p('b72', '2027-01-10', 198, { tipo: 'entrada', conta: 'carteira', serieBL: true })],
+    ['20270105-b84', p('b84', '2027-01-05', 139, { tipo: 'entrada', conta: 'sicredi', serieBL: true })],
+    ['20270105-ctbl', p('ctbl', '2027-01-05', 557)],
+  ]);
+  const a = ajusteProjetado1209({ docs, R, A: {}, S2: {}, hoje: '2026-12-09', agora: '2026-12-09T20:00:00Z', por: 'teste' });
+  const dep = id => a.itens.find(x => x.id === id)?.depois;
+  // dezembro fica como está; de janeiro em diante a permuta (saída e entrada) e a BNI viram lápide, com Voltar
+  assert.equal(dep('20261205-sprk'), undefined); assert.equal(dep('20261210-lead'), undefined);
+  for (const id of ['20270105-sprk', '20270110-lead', '20270110-b72']) { assert.equal(dep(id).valor, 0); assert.ok(dep(id).excluido); }
+  assert.equal(dep('20270105-b84'), undefined); assert.equal(dep('20270105-ctbl'), undefined);
+  // valores novos já neste mês; o orçamento de anúncios desconta o que já foi cobrado
+  assert.equal(dep('20261210-vivo').valor, 45); assert.equal(dep('20270110-vivo').valor, 45);
+  assert.equal(dep('20261220-fbor').orcamento, 200); assert.equal(dep('20261220-fbor').valor, 80); assert.equal(dep('20270120-fbor').valor, 200);
+  const N = a.config.find(c => c.id === 'regras').depois, fx = s => N.fixas.find(f => f.sufixo === s);
+  assert.equal(fx('sprk').ate, '2026-12'); assert.equal(fx('lead').ate, '2026-12'); assert.equal(fx('vivo').valor, 45); assert.equal(fx('ctbl').ate, undefined);
+  assert.equal(N.parametros.orcamentoAnuncios, 200);
+  assert.equal(a.config.find(c => c.id === 'revisao-assinaturas').depois['72'].ate, '2026-12');
+  assert.deepEqual(Object.keys(a.config.find(c => c.id === 'revisao-series').depois.excluidas).sort(), ['r|b72', 'r|lead', 'r|sprk']);
+  // rodar de novo sobre as regras já ajustadas não muda nada
+  assert.equal(ajusteProjetado1209({ docs, R: N, A: {}, S2: {}, hoje: '2026-12-09', agora: 'x' }), null);
+});
