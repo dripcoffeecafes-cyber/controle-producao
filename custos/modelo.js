@@ -105,6 +105,28 @@ export function custoLinhas(linhas, D, extra = {}, prof = 0) {
 }
 export const custoFicha = (f, D, extra) => custoLinhas(f?.linhas, D, extra);
 
+// composição aberta, item a item (da etiqueta ao café): cada linha com o custo de uma unidade de uso, a quantidade e o
+// valor; uma ficha dentro de outra abre os itens dela, com o valor já multiplicado pela quantidade de cima.
+// Devolve [{ nivel, nome, grupo, qtd, uso, unit, valor, ficha, ref }]
+export function detalhe(linhas, D, extra = {}, prof = 0, mult = 1) {
+  const out = [];
+  if (prof > 6) return out;
+  for (const l of linhas || []) {
+    const q = num(l.qtd) ?? 0, [tipo, ref] = String(l.ref || '').split(/:(.*)/s);
+    if (tipo === 'i') {
+      const ins = D.insumos.get(ref); if (!ins) continue;
+      const unit = custoUso(ins, extra);
+      out.push({ nivel: prof, nome: ins.nome, grupo: ins.grupo || 'Outro', qtd: q * mult, qtdPor: q, uso: (UNIDADES[ins.unidade] || UNIDADES.un).uso, unit, valor: unit * q * mult, ref: l.ref });
+    } else if (tipo === 'p') {
+      const f = D.fichas.get(ref); if (!f) continue;
+      const s = custoLinhas(f.linhas, D, extra, prof + 1);
+      out.push({ nivel: prof, nome: f.nome, grupo: '', qtd: q * mult, qtdPor: q, uso: 'un', unit: s.total, valor: s.total * q * mult, ficha: true, ref: l.ref });
+      out.push(...detalhe(f.linhas, D, extra, prof + 1, mult * q));
+    }
+  }
+  return out;
+}
+
 // ---------- taxas ----------
 // forma de pagamento -> 'cartao' | 'pix' | 'boleto' | 'ml' | 'outra'
 export function formaDe(t, canal = '') {
@@ -147,8 +169,9 @@ export function automaticos({ lancamentos, categorias, pedidosPorMes = {}, hoje 
 // receita sugerida pelo nome e pela descrição do plano (o Adriano confere e salva)
 export function receitaPeloPlano(plano = {}) {
   const t = sa(`${plano.nome || ''} ${plano.descricao || ''}`);
+  // todos os pacotes são de 250 g (Adriano, 09/12/2026: "todos nosso pacotes são de 250gramas"): 1 kg = 4 pacotes
   const kg = t.match(/(\d+(?:[.,]\d+)?)\s*kg\b/);
-  if (kg) return { cafeG: Math.round(Number(kg[1].replace(',', '.')) * 1000), cafes: 0, drips: 0 };
+  if (kg) return { cafeG: 0, cafes: Math.max(1, Math.round(Number(kg[1].replace(',', '.')) * 4)), drips: 0 };
   const drip = /drip/.test(t);
   let cafes = Number((t.match(/(\d+)\s*(?:cafes?|pacotes?)\b/) || [])[1]) || 0;
   if (!cafes) cafes = /\btrio\b/.test(t) ? 3 : /\bduo\b|\bcompleto\b/.test(t) ? 2 : /\bessencial\b/.test(t) ? 1 : 0;
@@ -286,12 +309,14 @@ export function migrar(antigos = {}, { agora = '' } = {}) {
   const ins = out.map(x => ({ id: x.id.slice(2), ...x.dados }));
   const achar = re => ins.find(i => re.test(sa(i.nome)));
   const cafe = ins.find(i => i.grupo === 'Café' && i.unidade === 'kg' && /territorio/.test(sa(i.nome))) || ins.find(i => i.grupo === 'Café' && i.unidade === 'kg');
-  if (cafe) { const d = out.find(x => x.id === `i-${cafe.id}`).dados; d.origem = 'fluxo'; d.principal = true; }
+  // café: R$ 110 o kg, à mão (Adriano, 09/12/2026: "O preço por kg é 110,00"); na ficha dá para trocar para as compras do fluxo
+  if (cafe) { const d = out.find(x => x.id === `i-${cafe.id}`).dados; d.principal = true; d.obs = 'R$ 110 o kg (Adriano, 09/12/2026)'; }
   const L = (i, q) => (i ? [{ ref: `i:${i.id}`, qtd: q }] : []);
   const fichas = [
     { id: 'p-cafe250', dados: { nome: 'Café 250g (pacote)', tipo: 'Café', papel: 'cafe250', linhas: [...L(cafe, 250), ...L(achar(/pouch|standup/), 1), ...L(achar(/etiqueta.*descri/), 1)], vendidoComo: [] } },
-    { id: 'p-drip100', dados: { nome: 'Drip Coffee 100g (caixa com 10)', tipo: 'Drip', papel: 'drip', linhas: [...L(cafe, 100), ...L(achar(/sache.*drip|drip.*sache/), 10), ...L(achar(/filtro/), 10), ...L(achar(/^cx drip|caixa drip/), 1)], vendidoComo: [] } },
-    { id: 'p-box', dados: { nome: 'Embalagem da box do Clube', tipo: 'Embalagem', papel: 'box', linhas: [...L(achar(/sedex|magnani/), 1), ...L(achar(/^cards?/), 1), ...L(achar(/papel/), 1), ...L(achar(/etiqueta de transporte/), 1), ...L(achar(/mimo/), 1)], vendidoComo: [] } },
+    { id: 'p-drip1', dados: { nome: 'Drip Coffee (1 sachê de 10 g)', tipo: 'Drip', papel: 'drip1', linhas: [...L(cafe, 10), ...L(achar(/sache.*drip|drip.*sache/), 1), ...L(achar(/filtro/), 1)], vendidoComo: [] } },
+    { id: 'p-drip100', dados: { nome: 'Drip Coffee 100g (caixa com 10)', tipo: 'Drip', papel: 'drip', linhas: [{ ref: 'p:drip1', qtd: 10 }, ...L(achar(/^cx drip|caixa drip/), 1)], vendidoComo: [] } },
+    { id: 'p-box', dados: { nome: 'Box do Clube (caixa e o que vai junto)', tipo: 'Box', papel: 'box', linhas: [...L(achar(/sedex|magnani/), 1), ...L(achar(/^cards?/), 1), ...L(achar(/papel/), 1), ...L(achar(/etiqueta de transporte/), 1), ...L(achar(/mimo/), 1)], vendidoComo: [] } },
   ];
   for (const p of antigos.produtos || []) {
     if (!p?.nome) continue;
@@ -301,8 +326,8 @@ export function migrar(antigos = {}, { agora = '' } = {}) {
   }
   for (const f of fichas) f.dados.criadoEm = agora;
   out.push(...fichas);
-  out.push({ id: 'taxas', dados: { impostoPct: '', cartaoPct: '', cartaoR: '', pixPct: 0.99, pixR: 2.5, boletoPct: '', boletoR: 3.49, mlPct: '', mlR: '', freteMedio: '',
-    obs: 'Pix e boleto pelo que a Safe2Pay e a Pagar.me cobraram nos extratos de dez/2026 (Pix 0,99% + R$ 2,50; boleto R$ 3,49).' } });
+  out.push({ id: 'taxas', dados: { impostoPct: '', cartaoPct: 3.9, cartaoR: '', pixPct: 0.99, pixR: 2.5, boletoPct: '', boletoR: 3.49, mlPct: '', mlR: '', freteMedio: '',
+    obs: 'Cartão 3,9% (Adriano, 09/12/2026). Pix e boleto pelo que a Safe2Pay e a Pagar.me cobraram nos extratos de dez/2026 (Pix 0,99% + R$ 2,50; boleto R$ 3,49).' } });
   out.push({ id: 'meta', dados: { migradoEm: agora, insumosAntigos: (antigos.insumos || []).length, fichasAntigas: (antigos.produtos || []).length } });
   return out;
 }

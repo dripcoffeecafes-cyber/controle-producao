@@ -12,6 +12,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const r$ = v => (v < 0 ? '−' : '') + BRL.format(Math.abs(Number(v) || 0));
 const pct = x => (x == null || !Number.isFinite(x) ? '—' : `${(x * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
+const rUn = v => { const n = Number(v) || 0; return `R$ ${n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 })}`; };
 const nBR = (v, c = 2) => (v === '' || v == null ? '' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: c }));
 const lerNum = t => { const s = String(t ?? '').trim().replace(/\s/g, ''); if (!s) return ''; const n = Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s); return Number.isFinite(n) ? n : ''; };
 const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -138,16 +139,20 @@ export function criarCustos(ctx) {
     const { D, extra, P } = C, vendasPorNome = new Map();
     for (const v of P?.vendas || []) for (const it of v.itens || []) { const k = M.sa(it.nome), x = vendasPorNome.get(k) || { qtd: 0, valor: 0 }; x.qtd += Number(it.qtd) || 1; x.valor += Number(it.valor) || 0; vendasPorNome.set(k, x); }
     const fichas = [...D.fichas.values()].filter(f => !S.busca || M.sa(f.nome).includes(M.sa(S.busca))).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-    const linhas = fichas.map(f => {
-      const c = M.custoFicha(f, D, extra);
+    const linha = f => {
+      const c = M.custoFicha(f, D, extra), cafeR = c.porGrupo['Café'] || 0;
       let q = 0, val = 0; for (const n of f.vendidoComo || []) { const x = vendasPorNome.get(M.sa(n)); if (x) { q += x.qtd; val += x.valor; } }
       const preco = q ? val / q : null;
-      return `<tr class="ge-clicavel" data-cu-ficha="${esc(f.id)}" tabindex="0"><td>${esc(f.nome)}<small class="cu-sub">${esc(f.tipo || '')}${(f.vendidoComo || []).length ? ` · vendido como ${esc(f.vendidoComo.join(', '))}` : ''}</small></td>
-        <td class="num">${r$(c.total)}${c.faltam.length ? ` ${badge('item apagado', 'ge-badge-manual')}` : ''}</td><td class="num">${preco != null ? r$(preco) : '—'}</td><td class="num">${preco ? pct((preco - c.total) / preco) : '—'}</td></tr>`;
-    });
+      const itens = (f.linhas || []).map(l => { const [t, r] = String(l.ref).split(/:(.*)/s), x = t === 'i' ? D.insumos.get(r) : D.fichas.get(r); return x ? `${nBR(l.qtd, 3)}${t === 'i' && x.unidade !== 'un' ? ` ${(M.UNIDADES[x.unidade] || M.UNIDADES.un).uso}` : '×'} ${x.nome}` : ''; }).filter(Boolean).join(' · ');
+      return `<tr class="ge-clicavel" data-cu-ficha="${esc(f.id)}" tabindex="0"><td>${esc(f.nome)}<small class="cu-sub">${esc(itens || 'sem itens')}${(f.vendidoComo || []).length ? ` · vendido como ${esc(f.vendidoComo.join(', '))}` : ''}</small></td>
+        <td class="num">${cafeR ? r$(cafeR) : '—'}</td><td class="num">${r$(c.total - cafeR)}</td><td class="num"><b>${r$(c.total)}</b>${c.faltam.length ? ` ${badge('item apagado', 'ge-badge-manual')}` : ''}</td><td class="num">${preco != null ? r$(preco) : '—'}</td><td class="num">${preco ? pct((preco - c.total) / preco) : '—'}</td></tr>`;
+    };
+    const ordemTipo = ['Café', 'Drip', 'Box', 'Kit', 'Embalagem', 'Outro'], porTipo = ordemTipo.map(t => [t, fichas.filter(f => (ordemTipo.includes(f.tipo) ? f.tipo : 'Outro') === t)]).filter(([, l]) => l.length);
+    const nomeTipo = { Café: 'Pacotes de café', Drip: 'Drips', Box: 'Box', Kit: 'Kits', Embalagem: 'Embalagens', Outro: 'Outros' };
+    const corpoP = porTipo.map(([t, l]) => `<h4 class="cu-grupo">${esc(nomeTipo[t])}</h4>${tab([{ t: 'Produto' }, { t: 'Café', num: 1 }, { t: 'Embalagem e o resto', num: 1 }, { t: 'Custo', num: 1 }, { t: 'Preço médio vendido', num: 1 }, { t: 'Margem bruta', num: 1 }], l.map(linha))}`).join('');
     return cartao('Fichas técnicas', `<div class="ge-filtros"><input type="search" class="cu-busca" data-cu-busca placeholder="Buscar produto" value="${esc(S.busca)}" aria-label="Buscar produto"></div>
-      ${linhas.length ? tab([{ t: 'Produto' }, { t: 'Custo', num: 1 }, { t: 'Preço médio vendido', num: 1 }, { t: 'Margem bruta', num: 1 }], linhas) : estado('vazio', 'Nenhuma ficha ainda.')}`,
-      { sub: 'Quanto custa cada produto, pelo que vai nele. Preço médio = o que foi vendido com esse nome (Betalabs, Pagar.me, Mercado Livre); o preço continua o da sua tabela.', acao: '<button type="button" class="btn btn-primary" data-cu-nova-ficha>+ Produto</button>' });
+      ${corpoP || estado('vazio', 'Nenhuma ficha ainda.')}`,
+      { sub: 'Quanto custa cada produto, item a item: toque num produto para ver e mudar a composição, incluir itens ou duplicar. Preço médio = o que foi vendido com esse nome (Betalabs, Pagar.me, Mercado Livre); o preço continua o da sua tabela.', acao: '<button type="button" class="btn btn-primary" data-cu-nova-ficha>+ Produto</button>' });
   }
 
   function vInsumos(C) {
@@ -257,6 +262,36 @@ export function criarCustos(ctx) {
   function linhaHtml(l, D, semFicha) {
     return `<li class="cu-linha"><select data-l-ref aria-label="Item">${opcoesRef(D, l.ref, semFicha)}</select><span class="cu-suf"><input data-l-qtd inputmode="decimal" value="${esc(nBR(l.qtd ?? 1, 3))}" aria-label="Quantidade"><i data-l-uso>${esc(usoDe(l.ref, D))}</i></span><output data-l-val></output><button type="button" class="icon-btn" data-l-tira aria-label="Tirar linha">×</button></li>`;
   }
+  // botões e formulário do item novo, abaixo das linhas
+  const botoesLinhas = () => `<div class="cu-botoes-linhas"><button type="button" class="btn" data-l-mais>+ Item</button><button type="button" class="btn" data-l-novo>+ Item novo</button></div>
+    <div class="cu-novo" data-novo hidden><p class="ge-nota">Um item que ainda não existe (uma etiqueta nova, um brinde, uma fita…). Ele vai também para Insumos.</p>
+      <label class="ge-campo"><span>Nome do item</span><input data-n-nome></label>
+      <div class="cu-2"><label class="ge-campo"><span>Grupo</span><select data-n-grupo>${M.GRUPOS.map(g => `<option${g === 'Material' ? ' selected' : ''}>${g}</option>`).join('')}</select></label>
+        <label class="ge-campo"><span>Comprado por</span><select data-n-un>${Object.entries(M.UNIDADES).map(([k, u]) => `<option value="${k}"${k === 'un' ? ' selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></label></div>
+      <label class="ge-campo"><span>Custo por unidade de compra (R$)</span><input data-n-custo inputmode="decimal" placeholder="Ex.: 0,35"></label>
+      <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn btn-primary" data-n-criar>Criar e incluir</button></div></div>`;
+
+  // composição do custo, item a item (da etiqueta ao café), com o peso de cada grupo
+  function composicaoHtml(linhas, D, extra, { frete = 0, variavel = 0, titulo = 'Custo' } = {}) {
+    const det = M.detalhe(linhas, D, extra), c = M.custoLinhas(linhas, D, extra);
+    frete = Number(frete) || 0; variavel = Number(variavel) || 0;
+    const total = c.total + frete + variavel;
+    if (!det.length && !frete && !variavel) return '<p class="ge-nota">Inclua itens para ver o custo.</p>';
+    const p = v => (total ? pct(v / total) : '—');
+    const grupos = Object.entries(c.porGrupo).filter(([, v]) => v);
+    if (frete) grupos.push(['Frete do envio', frete]);
+    if (variavel) grupos.push(['A mais nas box que variam', variavel]);
+    grupos.sort((a, b) => b[1] - a[1]);
+    const linhasT = det.map(x => `<tr class="${x.ficha ? 'cu-det-ficha' : ''}"><td style="padding-left:${6 + x.nivel * 16}px">${x.nivel ? '↳ ' : ''}${esc(x.nome)}${x.ficha ? '' : `<small class="cu-sub">${esc(x.grupo)}</small>`}</td>
+      <td class="num">${nBR(x.qtd, 3)} ${esc(x.uso)}</td><td class="num">${rUn(x.unit)}${x.ficha ? '' : `/${esc(x.uso)}`}</td><td class="num">${x.ficha ? `<i>${r$(x.valor)}</i>` : r$(x.valor)}</td><td class="num">${x.ficha ? '' : p(x.valor)}</td></tr>`);
+    if (frete) linhasT.push(`<tr><td>Frete do envio<small class="cu-sub">Frete</small></td><td class="num">1</td><td class="num">${r$(frete)}</td><td class="num">${r$(frete)}</td><td class="num">${p(frete)}</td></tr>`);
+    if (variavel) linhasT.push(`<tr><td>A mais nas box que variam<small class="cu-sub">média</small></td><td class="num">1</td><td class="num">${r$(variavel)}</td><td class="num">${r$(variavel)}</td><td class="num">${p(variavel)}</td></tr>`);
+    return `<div class="cu-comp"><div class="cu-total"><b>${esc(titulo)}: ${r$(total)}</b><span>${nBR(c.cafeG, 0)} g de café${c.faltam.length ? ' · tem item apagado nas linhas' : ''}</span></div>
+      <ul class="cu-grupos">${grupos.map(([g, v]) => `<li><span>${esc(g)}</span><b>${r$(v)}</b><em>${p(v)}</em><i style="width:${total ? Math.max(2, Math.round(v / total * 100)) : 0}%"></i></li>`).join('')}</ul>
+      <details class="cu-det" open><summary>Item a item, da etiqueta ao café</summary><div class="ge-tabela-caixa"><table class="ge-tabela cu-tabela"><thead><tr><th>Item</th><th class="num">Qtd.</th><th class="num">Custo unit.</th><th class="num">Valor</th><th class="num">%</th></tr></thead><tbody>${linhasT.join('')}</tbody></table></div>
+      <p class="ge-nota">Itens com ↳ estão dentro de outro produto; o valor já conta a quantidade de cima. O custo unitário do café já tem a perda.</p></details></div>`;
+  }
+
   function ligarLinhas(corpo, D, semFicha, aoMudar) {
     const ul = $('[data-linhas]', corpo);
     const linhas = () => $$('.cu-linha', ul).map(li => ({ ref: $('[data-l-ref]', li).value, qtd: lerNum($('[data-l-qtd]', li).value) || 0 })).filter(l => l.ref);
@@ -265,13 +300,29 @@ export function criarCustos(ctx) {
       $$('.cu-linha', ul).forEach(li => {
         const ref = $('[data-l-ref]', li).value, q = lerNum($('[data-l-qtd]', li).value) || 0;
         $('[data-l-uso]', li).textContent = ref ? usoDe(ref, D) : '';
-        $('[data-l-val]', li).textContent = ref ? r$(M.custoLinhas([{ ref, qtd: q }], D, C.extra).total) : '';
+        const un = ref ? M.custoLinhas([{ ref, qtd: 1 }], D, C.extra).total : 0;
+        $('[data-l-val]', li).innerHTML = ref ? `${r$(un * q)}<small>${rUn(un)}/${esc(usoDe(ref, D))}</small>` : '';
       });
       aoMudar?.(linhas());
     };
     ul.addEventListener('input', atualizar); ul.addEventListener('change', atualizar);
     ul.addEventListener('click', e => { const b = e.target.closest('[data-l-tira]'); if (b) { b.closest('li').remove(); atualizar(); } });
     $('[data-l-mais]', corpo).addEventListener('click', () => { ul.insertAdjacentHTML('beforeend', linhaHtml({ ref: '', qtd: 1 }, D, semFicha)); atualizar(); $('.cu-linha:last-child select', ul).focus(); });
+    // item novo (insumo) criado aqui mesmo e já incluído
+    const nv = $('[data-novo]', corpo);
+    $('[data-l-novo]', corpo)?.addEventListener('click', () => { nv.hidden = !nv.hidden; if (!nv.hidden) $('[data-n-nome]', nv).focus(); });
+    nv?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('[data-n-criar]', nv).click(); } });
+    $('[data-n-criar]', nv)?.addEventListener('click', async () => {
+      const nome = $('[data-n-nome]', nv).value.trim(), custo = lerNum($('[data-n-custo]', nv).value);
+      if (!nome || custo === '') { ctx.toast?.('Escreva o nome e o custo do item.'); return; }
+      const id = M.novoId('i'), dados = { nome, grupo: $('[data-n-grupo]', nv).value, unidade: $('[data-n-un]', nv).value, custo, perda: 0, origem: 'manual', obs: '', criadoEm: new Date().toISOString(), por: ctx.quem?.() || '' };
+      if (!await gravar([{ id: `i-${id}`, dados }], `${nome} criado e incluído.`)) return;
+      D.insumos.set(id, { id, ...dados });
+      $$('.cu-linha', ul).forEach(li => { const sel = $('[data-l-ref]', li), v = sel.value; sel.innerHTML = opcoesRef(D, v, semFicha); });
+      ul.insertAdjacentHTML('beforeend', linhaHtml({ ref: `i:${id}`, qtd: 1 }, D, semFicha));
+      $('[data-n-nome]', nv).value = ''; $('[data-n-custo]', nv).value = ''; nv.hidden = true;
+      atualizar(); $('.cu-linha:last-child [data-l-qtd]', ul).select();
+    });
     atualizar();
     return linhas;
   }
@@ -284,16 +335,18 @@ export function criarCustos(ctx) {
       ${cfg.sugerida ? '<p class="ge-nota cu-aviso">Sugerida pelo nome e pela descrição do plano. Confira e salve.</p>' : ''}
       <p class="ge-nota">${esc(p.descricao || '')} · ${p.ativas} ativa${p.ativas === 1 ? '' : 's'} · valor na Betalabs ${r$(p.valor || 0)} (só leitura)</p>
       <fieldset><legend>O que vai em cada box</legend><ul class="cu-linhas" data-linhas>${(cfg.linhas || []).map(l => linhaHtml(l, D)).join('')}</ul>
-        <button type="button" class="btn" data-l-mais>+ Item</button></fieldset>
+        ${botoesLinhas()}</fieldset>
       <div class="cu-2"><label class="ge-campo"><span>Frete por envio (R$)</span><input inputmode="decimal" name="frete" value="${esc(nBR(cfg.frete, 2))}" placeholder="${esc(nBR(D.taxas.freteMedio !== '' && D.taxas.freteMedio != null ? D.taxas.freteMedio : C.auto.freteMedio ?? '', 2))} (médio)"></label>
         <label class="ge-campo"><span>A mais nas box que variam (R$ médio)</span><input inputmode="decimal" name="variavel" value="${esc(nBR(cfg.variavel, 2))}" placeholder="0"></label></div>
       <label class="ge-campo"><span>Observação</span><input name="obs" value="${esc(cfg.obs || '')}"></label>
-      <div class="cu-total" data-total></div>
+      <div data-total></div>
       <div class="vd-botoes">${!cfg.sugerida ? '<button type="button" class="btn" data-sugestao>Voltar à sugestão</button>' : ''}<span class="espaco"></span><button type="submit" class="btn btn-primary">Salvar</button></div></form>`, { subtitulo: 'Configuração da assinatura' });
     const f = $('[data-f]', corpo);
     const total = linhas => {
       const c = M.custoConfig({ linhas, frete: lerNum(f.elements.frete.value), variavel: lerNum(f.elements.variavel.value) }, D, C.extra);
-      $('[data-total]', corpo).innerHTML = `<b>Custo por envio: ${r$(c.total)}</b><span>${nBR(c.cafeG, 0)} g de café · produtos ${r$(c.produto)} · frete ${r$(c.frete)}${c.variavel ? ` · variação ${r$(c.variavel)}` : ''}</span>`;
+      const valor = p.valor || 0;
+      $('[data-total]', corpo).innerHTML = composicaoHtml(linhas, D, C.extra, { frete: c.frete, variavel: c.variavel, titulo: 'Custo por envio' })
+        + (valor ? `<p class="ge-nota cu-margem">Valor na Betalabs ${r$(valor)} − custo ${r$(c.total)} = <b>${r$(valor - c.total)}</b> (${pct((valor - c.total) / valor)}) antes de taxas e imposto.</p>` : '');
     };
     const linhas = ligarLinhas(corpo, D, '', total);
     f.addEventListener('input', () => total(linhas()));
@@ -306,22 +359,25 @@ export function criarCustos(ctx) {
   }
 
   // ---------- ficha técnica ----------
-  function editarFicha(id, { vendidoNovo = '' } = {}) {
-    const C = calc(), D = C.D, f = D.fichas.get(id) || { id: M.novoId('f'), nome: '', tipo: 'Outro', linhas: [], vendidoComo: [] };
+  function editarFicha(id, { vendidoNovo = '', copiaDe = null } = {}) {
+    const C = calc(), D = C.D;
+    const f = D.fichas.get(id) || (copiaDe ? { id: M.novoId('f'), nome: `${copiaDe.nome} (cópia)`, tipo: copiaDe.tipo || 'Outro', linhas: (copiaDe.linhas || []).map(l => ({ ...l })), vendidoComo: [], obs: copiaDe.obs || '' }
+      : { id: M.novoId('f'), nome: '', tipo: 'Outro', linhas: [], vendidoComo: [] });
     const vend = [...new Set([...(f.vendidoComo || []), vendidoNovo].filter(Boolean))];
     const nomesVendidos = [...new Set((C.P?.vendas || []).flatMap(v => (v.itens || []).map(i => i.nome)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-    const corpo = abrirLado(id ? f.nome : 'Novo produto', `<form class="ge-form cu-form" data-f>
+    const corpo = abrirLado(id ? f.nome : copiaDe ? 'Cópia do produto' : 'Novo produto', `<form class="ge-form cu-form" data-f>
       <div class="cu-2"><label class="ge-campo"><span>Nome</span><input name="nome" required value="${esc(f.nome)}"></label>
         <label class="ge-campo"><span>Tipo</span><select name="tipo">${M.TIPOS_FICHA.map(t => `<option${t === f.tipo ? ' selected' : ''}>${t}</option>`).join('')}</select></label></div>
-      <fieldset><legend>O que vai no produto</legend><ul class="cu-linhas" data-linhas>${(f.linhas || []).map(l => linhaHtml(l, D, f.id)).join('')}</ul><button type="button" class="btn" data-l-mais>+ Item</button></fieldset>
+      <fieldset><legend>O que vai no produto</legend><p class="ge-nota">Cada item com a quantidade usada em uma unidade do produto. Pode ser um insumo (café em g, etiqueta em un) ou outro produto inteiro (ex.: a box leva 2 Café 250g).</p><ul class="cu-linhas" data-linhas>${(f.linhas || []).map(l => linhaHtml(l, D, f.id)).join('')}</ul>${botoesLinhas()}</fieldset>
       <fieldset><legend>Vendido como</legend><p class="ge-nota">Nomes com que esse produto aparece nas vendas (Betalabs, Pagar.me, Mercado Livre). Um por linha.</p>
         <textarea name="vend" rows="3" list="cuNomes">${esc(vend.join('\n'))}</textarea>
         <label class="ge-campo"><span>Acrescentar um nome vendido</span><input list="cuNomes" data-add-vend placeholder="Comece a digitar"></label><datalist id="cuNomes">${nomesVendidos.map(n => `<option value="${esc(n)}">`).join('')}</datalist></fieldset>
       <label class="ge-campo"><span>Observação</span><input name="obs" value="${esc(f.obs || '')}"></label>
-      <div class="cu-total" data-total></div>
-      <div class="vd-botoes">${id ? '<button type="button" class="btn" data-apagar>Apagar</button>' : ''}<span class="espaco"></span><button type="submit" class="btn btn-primary">Salvar</button></div></form>`, { subtitulo: 'Ficha técnica' });
+      <div data-total></div>
+      <div class="vd-botoes">${id ? '<button type="button" class="btn" data-apagar>Apagar</button><button type="button" class="btn" data-duplicar>Duplicar</button>' : ''}<span class="espaco"></span><button type="submit" class="btn btn-primary">Salvar</button></div></form>`, { subtitulo: 'Ficha técnica' });
     const fm = $('[data-f]', corpo);
-    const linhas = ligarLinhas(corpo, D, f.id, ls => { const c = M.custoLinhas(ls, D, C.extra); $('[data-total]', corpo).innerHTML = `<b>Custo: ${r$(c.total)}</b><span>${nBR(c.cafeG, 0)} g de café</span>`; });
+    const linhas = ligarLinhas(corpo, D, f.id, ls => { $('[data-total]', corpo).innerHTML = composicaoHtml(ls, D, C.extra, { titulo: 'Custo de uma unidade' }); });
+    $('[data-duplicar]', corpo)?.addEventListener('click', () => editarFicha('', { copiaDe: { ...f, linhas: linhas() } }));
     $('[data-add-vend]', corpo).addEventListener('change', e => { const v = e.target.value.trim(); if (v) { fm.elements.vend.value = [...fm.elements.vend.value.split('\n').map(x => x.trim()).filter(Boolean), v].join('\n'); e.target.value = ''; } });
     $('[data-apagar]', corpo)?.addEventListener('click', async () => {
       const usa = [...D.fichas.values()].filter(x => (x.linhas || []).some(l => l.ref === `p:${f.id}`)).map(x => x.nome).concat([...D.configs.values()].filter(x => (x.linhas || []).some(l => l.ref === `p:${f.id}`)).map(x => x.planoNome));
