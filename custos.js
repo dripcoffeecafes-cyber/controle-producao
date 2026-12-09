@@ -14,6 +14,7 @@ const r$ = v => (v < 0 ? '−' : '') + BRL.format(Math.abs(Number(v) || 0));
 const pct = x => (x == null || !Number.isFinite(x) ? '—' : `${(x * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
 const rUn = v => { const n = Number(v) || 0; return `R$ ${n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 })}`; };
 const nBR = (v, c = 2) => (v === '' || v == null ? '' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: c }));
+const mesCurto = ym => `${['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][Number(String(ym).slice(5, 7)) - 1] || ''}/${String(ym).slice(2, 4)}`;
 const lerNum = t => { const s = String(t ?? '').trim().replace(/\s/g, ''); if (!s) return ''; const n = Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s); return Number.isFinite(n) ? n : ''; };
 const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const dm = iso => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}` : '');
@@ -38,7 +39,8 @@ export function criarCustos(ctx) {
     const pedidosPorMes = {};
     for (const v of P?.vendas || []) if (v.betalabs || v.canal === 'clube') pedidosPorMes[v.mes] = (pedidosPorMes[v.mes] || 0) + 1;
     const auto = F ? M.automaticos({ lancamentos: F.lancamentos, categorias: F.categorias, pedidosPorMes, hoje: hoje() }) : {};
-    const extra = { cafeKg: cafe.porKg, freteAuto: auto.freteMedio, impostoAuto: auto.impostoPct, agora: '' };
+    const T = M.taxasEfetivas(D.taxas, auto);
+    const extra = { cafeKg: cafe.porKg, freteAuto: auto.freteMedio, impostoAuto: auto.impostoPct, T, agora: '' };
     const subs = P?.assinaturas || [];
     const planos = M.planosAtivos(subs);
     const planoDaAssinatura = new Map(subs.filter(a => a.plano).map(a => [String(a.id), a.plano]));
@@ -101,7 +103,7 @@ export function criarCustos(ctx) {
       const cfg = M.configDoPlano(p, D), c = M.custoConfig(cfg, D, extra);
       const valor = p.valores.length ? p.valores.reduce((s, x) => s + x, 0) / p.valores.length : p.valor || 0;
       let taxa = 0, imposto = 0;
-      for (const [f, n] of Object.entries(p.formas)) { const T = M.taxasDaVenda(valor, f, { ...D.taxas, impostoAuto: extra.impostoAuto }); taxa += T.taxa * n; imposto += T.imposto * n; }
+      for (const [f, n] of Object.entries(p.formas)) { const T = M.taxasDaVenda(valor, f, extra.T); taxa += T.taxa * n; imposto += T.imposto * n; }
       taxa /= p.ativas || 1; imposto /= p.ativas || 1;
       const sobra = valor - c.total - taxa - imposto;
       return { p, cfg, c, valor, taxa, imposto, sobra };
@@ -113,7 +115,7 @@ export function criarCustos(ctx) {
         <div class="ge-hero"><span>Sobra do Clube por mês</span><strong>${r$(sobra)}</strong><small class="ge-delta neutro">${pct(tot.rec ? sobra / tot.rec : null)} da receita de ${r$(tot.rec)}, depois de custo, taxas e imposto</small></div>
         ${tile('Custo do Clube por mês', r$(tot.custo), `${tot.n} assinaturas ativas`, 'data-cu-ir="assinaturas"')}
         ${tile('Café por kg', cafeIns ? r$(M.custoDeCompra(cafeIns, extra)) : '—', cafeIns?.origem === 'fluxo' && cafe.porKg ? `das compras de café (${nBR(cafe.kg, 1)} kg)` : 'informado à mão', 'data-cu-ir="insumos"')}
-        ${tile('Taxas e imposto por mês', r$(tot.tx), `imposto ${nBR(D.taxas.impostoPct !== '' && D.taxas.impostoPct != null ? D.taxas.impostoPct : auto.impostoPct ?? 0, 1)}% da receita${D.taxas.impostoPct === '' || D.taxas.impostoPct == null ? ' (automático)' : ''}`, 'data-cu-ir="taxas"')}
+        ${tile('Taxas e imposto por mês', r$(tot.tx), `cartão ${nBR(extra.T.cartaoPct, 2)}%, Pix ${nBR(extra.T.pixPct, 2)}%, imposto ${nBR(extra.T.impostoPct, 1)}%${Object.values(extra.T.fonte).includes('auto') ? ', do que foi cobrado no fluxo' : ''}`, 'data-cu-ir="taxas"')}
       </div>
       ${sug ? `<p class="ge-nota cu-aviso">${sug} ${sug === 1 ? 'plano usa' : 'planos usam'} a configuração sugerida pelo nome do plano. Confira em Assinaturas e salve.</p>` : ''}
       ${cartao('Assinaturas do Clube', linhas.length ? tab([{ t: 'Plano' }, { t: 'Ativas', num: 1 }, { t: 'Valor', num: 1 }, { t: 'Custo', num: 1 }, { t: 'Taxas + imposto', num: 1 }, { t: 'Sobra', num: 1 }, { t: 'Margem', num: 1 }],
@@ -170,16 +172,27 @@ export function criarCustos(ctx) {
   }
 
   function vTaxas(C) {
-    const T = C.D.taxas || {}, a = C.auto || {};
+    const T = C.D.taxas || {}, a = C.auto || {}, E = C.extra.T, meses = (a.meses || []).map(m => mesCurto(m)).join(', ');
     const campo = (k, rot, ph = '', suf = '') => `<label class="ge-campo"><span>${esc(rot)}</span><span class="cu-suf"><input inputmode="decimal" data-cu-taxa="${k}" value="${esc(nBR(T[k] ?? '', 4))}" placeholder="${esc(ph)}">${suf ? `<i>${suf}</i>` : ''}</span></label>`;
+    const usado = f => E.fonte[f] === 'manual' ? 'digitado aqui' : E.fonte[f] === 'auto' ? 'automático, do fluxo' : 'padrão, sem dado no fluxo';
+    const forma = (f, rot) => {
+      const t = a.taxas?.[f], auto = M.AUTO_TAXA.includes(f);
+      const ph = auto && t?.pct != null ? `${nBR(t.pct, 2)} (automático)` : '';
+      const nota = auto
+        ? (t?.pct != null ? `Automático: ${r$(t.taxas)} de taxas ÷ ${r$(t.base)} recebidos em ${esc(meses)} = <b>${nBR(t.pct, 2)}%</b> por venda, com o valor fixo já dentro.`
+          : `Ainda sem taxa ${t?.base ? '' : 'nem recebimento '}desta forma no fluxo em ${esc(meses)}: vale ${nBR(M.TAXA_PADRAO[`${f}Pct`] ?? 0, 2)}%${M.TAXA_PADRAO[`${f}R`] ? ` + ${r$(M.TAXA_PADRAO[`${f}R`])}` : ''}.`)
+        : 'Digitado aqui (só a Uniprime paga boleto).';
+      return `<fieldset><legend>${esc(rot)} <small>· ${usado(f)}: ${nBR(E[`${f}Pct`], 2)}%${E[`${f}R`] ? ` + ${r$(E[`${f}R`])}` : ''}</small></legend><div class="cu-2">${campo(`${f}Pct`, '% por venda', ph, '%')}${campo(`${f}R`, 'R$ fixo por venda', '', 'R$')}</div><p class="ge-nota">${nota}</p></fieldset>`;
+    };
     return cartao('Taxas e imposto', `<form class="ge-form cu-form" data-cu-form-taxas>
-        <fieldset><legend>Imposto sobre a venda</legend>${campo('impostoPct', 'Imposto (% da receita)', a.impostoPct != null ? `${nBR(a.impostoPct, 1)} (dos últimos 3 meses)` : '', '%')}
-          <p class="ge-nota">Em branco usa o automático: impostos pagos ÷ receita recebida em ${esc((a.meses || []).join(', '))}${a.impostoPct != null ? ` = ${nBR(a.impostoPct, 1)}%` : ''}.</p></fieldset>
-        ${M.FORMAS_TAXA.map(([f, rot]) => `<fieldset><legend>${esc(rot)}</legend><div class="cu-2">${campo(`${f}Pct`, '% por venda', '', '%')}${campo(`${f}R`, 'R$ fixo por venda', '', 'R$')}</div></fieldset>`).join('')}
+        <p class="ge-nota">Cartão, Pix, Mercado Livre e imposto saem sozinhos do que foi cobrado de verdade nos últimos 3 meses fechados do fluxo. Deixe em branco para usar o automático; digite só se quiser fixar um valor.</p>
+        <fieldset><legend>Imposto sobre a venda <small>· ${usado('imposto')}: ${nBR(E.impostoPct, 1)}%</small></legend>${campo('impostoPct', 'Imposto (% da receita)', a.impostoPct != null ? `${nBR(a.impostoPct, 1)} (automático)` : '', '%')}
+          <p class="ge-nota">Automático: impostos pagos ÷ receita recebida em ${esc(meses)}${a.impostoPct != null ? ` = ${r$(a.impostos)} ÷ ${r$(a.receita)} = <b>${nBR(a.impostoPct, 1)}%</b>` : ' (sem dado ainda)'}.</p></fieldset>
+        ${M.FORMAS_TAXA.map(([f, rot]) => forma(f, rot)).join('')}
         <fieldset><legend>Frete por envio do Clube</legend>${campo('freteMedio', 'Frete médio (R$)', a.freteMedio != null ? `${nBR(a.freteMedio)} (automático)` : '', 'R$')}
           <p class="ge-nota">Em branco usa o automático: fretes pagos no fluxo ÷ pedidos da Betalabs nos últimos 3 meses${a.freteMedio != null ? ` = ${r$(a.freteMedio)} (${r$(a.fretes)} em ${a.envios} envios)` : ''}. A configuração de cada assinatura pode ter o frete dela.</p></fieldset>
         <div class="vd-botoes"><span class="espaco"></span><button type="submit" class="btn btn-primary">Salvar taxas</button></div></form>`,
-      { sub: 'Usadas na sobra de cada assinatura e de cada venda. Não mexem em preço.' });
+      { sub: 'Usadas na sobra de cada assinatura e de cada venda e no projetado do fluxo. Não mexem em preço.' });
   }
 
   function vVendas(C) {
@@ -213,6 +226,8 @@ export function criarCustos(ctx) {
     if (S.docs === undefined) { el.innerHTML = estado(S.erro ? 'erro' : 'carregando'); return; }
     if (!S.docs.size) { el.innerHTML = estado('carregando', 'Montando os custos com os insumos da tela antiga.'); migrarSePreciso(); return; }
     const C = calc();
+    const tAuto = ctx.pode() && !S.taxasAuto ? M.taxasParaAutomatico(C.D.taxas) : null;
+    if (tAuto) { S.taxasAuto = true; gravar([{ id: 'taxas', dados: tAuto }], ''); }
     sincronizar(C);
     const corpo = { geral: vGeral, assinaturas: vAssinaturas, produtos: vProdutos, insumos: vInsumos, taxas: vTaxas, vendas: vVendas }[S.aba](C);
     const y = window.scrollY;

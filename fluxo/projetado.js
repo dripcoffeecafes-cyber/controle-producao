@@ -123,7 +123,8 @@ export function custoDoClube(B, { C = {}, M = null, R = {} } = {}) {
   const E = C.embalagem || {};
   return { ...B, lista, avisos, faltam: [...faltam.keys()],
     custo: { porKgC: kg.porKgC, fonteKg: kg.fonte, emb: { dia: Math.min(28, Math.max(1, Number(E.dia) || 10)), conta: E.conta || 'sicredi', forma: E.forma || 'pix' },
-      boletoC: cent(Number(C.taxaBoleto) || 0), pixPct: (Number(C.taxaPix ?? R.importacao?.taxaSafe2Pay) || 0) } };
+      boletoC: cent(Number(C.taxaBoleto) || 0), pixPct: (Number(C.taxaPix ?? R.importacao?.taxaSafe2Pay) || 0),
+      cartaoPct: C.taxaCartao !== '' && C.taxaCartao != null && Number(C.taxaCartao) > 0 ? Number(C.taxaCartao) : null } };
 }
 
 // configurações distintas das assinaturas ativas (para a tela de Ajustes), com quantas assinaturas cada uma tem

@@ -152,17 +152,54 @@ export function automaticos({ lancamentos, categorias, pedidosPorMes = {}, hoje 
   const dentro = d => meses.includes(String(d || '').slice(0, 7));
   const classe = id => categorias?.get?.(id)?.classe || '';
   let receita = 0, impostos = 0, fretes = 0;
+  const tx = { cartao: { taxas: 0, base: 0, n: 0 }, pix: { taxas: 0, base: 0, n: 0 }, ml: { taxas: 0, base: 0, n: 0 } };
   for (const [, d] of lancamentos || []) {
     if (!d || d.excluido || d.status !== 'realizado' || !dentro(d.data)) continue;
     const v = Math.abs(Number(d.valor) || 0);
-    if (d.tipo === 'entrada' && classe(d.categoria) === 'receita') receita += v;
-    else if (d.tipo === 'saida' && d.categoria === 'impostos') impostos += v;
+    if (d.tipo === 'entrada' && classe(d.categoria) === 'receita') {
+      receita += v;
+      const f = formaDoRecebimento(d); if (f) { tx[f].base += v; tx[f].n++; }
+    } else if (d.tipo === 'saida' && d.categoria === 'impostos') impostos += v;
     else if (d.tipo === 'saida' && d.categoria === 'fretes') fretes += v;
+    else if (d.tipo === 'saida' && d.categoria === 'taxas-pagamento') { const f = formaDaTaxa(d); if (f) tx[f].taxas += v; }
   }
   const envios = meses.reduce((s, m) => s + (pedidosPorMes[m] || 0), 0);
-  return { meses, receita: r2(receita), impostos: r2(impostos), fretes: r2(fretes), envios,
-    impostoPct: receita > 0 ? Math.round(impostos / receita * 1000) / 10 : null,
+  const taxas = {};
+  for (const [f, t] of Object.entries(tx)) taxas[f] = { taxas: r2(t.taxas), base: r2(t.base), n: t.n, pct: t.base > 0 && t.taxas > 0 ? Math.round(t.taxas / t.base * 10000) / 100 : null };
+  return { meses, receita: r2(receita), impostos: r2(impostos), fretes: r2(fretes), envios, taxas,
+    impostoPct: receita > 0 && impostos > 0 ? Math.round(impostos / receita * 1000) / 10 : null,
     freteMedio: envios > 0 ? r2(fretes / envios) : null };
+}
+// de que forma de pagamento é o dinheiro que entrou / a taxa cobrada (pela conta e por quem cobrou, como o fluxo lança)
+//   cartão: Pagar.me (conta pagarme); Mercado Livre: conta mercado-pago; Pix: Sicredi (Safe2Pay e Pix dos pedidos da Betalabs)
+function formaDoRecebimento(d) {
+  if (d.conta === 'mercado-pago' || d.categoria === 'vendas-mercado-livre') return 'ml';
+  if (d.conta === 'pagarme') return d.forma === 'boleto' ? null : 'cartao';
+  if (d.conta === 'sicredi') return 'pix';
+  return null;
+}
+function formaDaTaxa(d) {
+  const t = sa(`${d.contraparte || ''} ${d.descricao || ''}`);
+  if (d.conta === 'mercado-pago' || /mercado (livre|pago)/.test(t)) return 'ml';
+  if (d.conta === 'pagarme' || /pagar\.?me/.test(t)) return /bolet/.test(t) && !/liberacao/.test(t) ? null : 'cartao';
+  if (/safe2pay|pix|recebimento do pedido/.test(t)) return 'pix';
+  return null;
+}
+// taxas que valem de verdade: o que está preenchido na aba Taxas; em branco, o automático do fluxo (já com tudo dentro,
+// então o R$ fixo fica 0); sem dado no fluxo, o padrão abaixo
+export const TAXA_PADRAO = { cartaoPct: 3.9, pixPct: 0.99, pixR: 2.5, boletoR: 3.49 };
+export const AUTO_TAXA = ['cartao', 'pix', 'ml'];
+export function taxasEfetivas(T = {}, auto = {}) {
+  const out = { fonte: {} };
+  for (const [f] of FORMAS_TAXA) {
+    const pct = num(T[`${f}Pct`]), r = num(T[`${f}R`]), a = AUTO_TAXA.includes(f) ? auto?.taxas?.[f]?.pct ?? null : null;
+    if (pct != null || r != null) { out[`${f}Pct`] = pct ?? 0; out[`${f}R`] = r ?? 0; out.fonte[f] = 'manual'; }
+    else if (a != null) { out[`${f}Pct`] = a; out[`${f}R`] = 0; out.fonte[f] = 'auto'; }
+    else { out[`${f}Pct`] = TAXA_PADRAO[`${f}Pct`] ?? 0; out[`${f}R`] = TAXA_PADRAO[`${f}R`] ?? 0; out.fonte[f] = 'padrao'; }
+  }
+  const ip = num(T.impostoPct);
+  out.impostoPct = ip ?? auto?.impostoPct ?? 0; out.fonte.imposto = ip != null ? 'manual' : auto?.impostoPct != null ? 'auto' : 'padrao';
+  return out;
 }
 
 // ---------- assinaturas do Clube ----------
@@ -233,7 +270,7 @@ export function custoDasAssinaturas(docs, assinaturas = [], extra = {}) {
   for (const a of assinaturas) {
     if (!a?.plano || !['active', 'processing', 'overdue'].includes(a.status)) continue;
     const cfg = configDoPlano(a.plano, D), c = custoConfig(cfg, D, extra);
-    const valor = num(a.valorMes) ?? num(a.plano.valor) ?? 0, forma = formaDe(a.pagamento), T = taxasDaVenda(valor, forma, { ...D.taxas, impostoAuto: extra.impostoAuto });
+    const valor = num(a.valorMes) ?? num(a.plano.valor) ?? 0, forma = formaDe(a.pagamento), T = taxasDaVenda(valor, forma, extra.T || taxasEfetivas(D.taxas, { impostoPct: extra.impostoAuto }));
     out.push({ sid: String(a.id), planoId: String(a.plano.id ?? ''), planoNome: a.plano.nome || '', valor, forma, custo: c.total, cafeG: c.cafeG,
       porCategoria: c.porCategoria, taxa: T.taxa, imposto: T.imposto, sobra: r2(valor - c.total - T.taxa - T.imposto), sugerida: !!cfg.sugerida });
   }
@@ -257,9 +294,10 @@ export function paraProjetado(D, planos = [], extra = {}) {
   const B = bases(D), cafeKg = B.cafe ? r2(custoDeCompra(B.cafe, extra) / (1 - (num(B.cafe.perda) ?? 0) / 100)) : '';
   // o projetado usa Pix só em %: o valor fixo entra como % sobre o valor médio das assinaturas
   const medio = planos.length ? planos.reduce((s, p) => s + (num(p.valor) || 0), 0) / planos.length : 0;
-  const pix = num(D.taxas.pixPct), pixR = num(D.taxas.pixR) ?? 0;
-  const taxaPix = pix != null || pixR ? Math.round(((pix ?? 0) / 100 + (medio ? pixR / medio : 0)) * 10000) / 10000 : '';
-  return { configs, produtos, custoKgMao: cafeKg || '', taxaBoleto: num(D.taxas.boletoR) ?? '', taxaPix,
+  const TT = extra.T || taxasEfetivas(D.taxas, { impostoPct: extra.impostoAuto });
+  const taxaPix = Math.round((TT.pixPct / 100 + (medio ? TT.pixR / medio : 0)) * 10000) / 10000;
+  const taxaCartao = Math.round((TT.cartaoPct / 100 + (medio ? TT.cartaoR / medio : 0)) * 10000) / 10000;
+  return { configs, produtos, custoKgMao: cafeKg || '', taxaBoleto: TT.boletoR || '', taxaPix, taxaCartao,
     origem: 'custos', atualizadoEm: extra.agora || '' };
 }
 
@@ -280,7 +318,7 @@ export function custoDaVenda(v, D, { planoDaAssinatura = new Map(), extra = {} }
     if (!f) { sem.push(it.nome); continue; }
     custo += custoFicha(f, D, extra).total * (num(it.qtd) || 1);
   }
-  const forma = formaDe(v.forma, v.canal), T = taxasDaVenda(num(v.valor) || 0, forma, { ...D.taxas, impostoAuto: extra.impostoAuto });
+  const forma = formaDe(v.forma, v.canal), T = taxasDaVenda(num(v.valor) || 0, forma, extra.T || taxasEfetivas(D.taxas, { impostoPct: extra.impostoAuto }));
   const valor = num(v.valor) || 0;
   return { custo: r2(custo), taxa: T.taxa, imposto: T.imposto, sobra: r2(valor - custo - T.taxa - T.imposto), margem: valor ? (valor - custo - T.taxa - T.imposto) / valor : null,
     sem, completo: !sem.length, fonte, forma };
@@ -326,8 +364,19 @@ export function migrar(antigos = {}, { agora = '' } = {}) {
   }
   for (const f of fichas) f.dados.criadoEm = agora;
   out.push(...fichas);
-  out.push({ id: 'taxas', dados: { impostoPct: '', cartaoPct: 3.9, cartaoR: '', pixPct: 0.99, pixR: 2.5, boletoPct: '', boletoR: 3.49, mlPct: '', mlR: '', freteMedio: '',
-    obs: 'Cartão 3,9% (Adriano, 09/12/2026). Pix e boleto pelo que a Safe2Pay e a Pagar.me cobraram nos extratos de dez/2026 (Pix 0,99% + R$ 2,50; boleto R$ 3,49).' } });
+  out.push({ id: 'taxas', dados: { impostoPct: '', cartaoPct: '', cartaoR: '', pixPct: '', pixR: '', boletoPct: '', boletoR: 3.49, mlPct: '', mlR: '', freteMedio: '', modo: 'automatico',
+    obs: 'Cartão, Pix, Mercado Livre e imposto em branco: saem do que foi cobrado no fluxo (Adriano, 09/12/2026). Boleto R$ 3,49 (extrato Pagar.me de dez/2026).' } });
   out.push({ id: 'meta', dados: { migradoEm: agora, insumosAntigos: (antigos.insumos || []).length, fichasAntigas: (antigos.produtos || []).length } });
   return out;
+}
+
+// taxas gravadas antes de 09/12/2026 (v87) com os valores padrão: passam a sair do fluxo (Adriano: "você usa automaticamente
+// do sistema"). Só limpa o que ainda está igual ao padrão; o que ele mudou à mão fica.
+export function taxasParaAutomatico(T) {
+  if (!T || T.modo === 'automatico') return null;
+  const n = { ...T, modo: 'automatico' }, igual = (k, v) => num(T[k]) === v;
+  if (igual('cartaoPct', 3.9) && num(T.cartaoR) == null) n.cartaoPct = '';
+  if (igual('pixPct', 0.99) && igual('pixR', 2.5)) { n.pixPct = ''; n.pixR = ''; }
+  n.obs = 'Cartão, Pix, Mercado Livre e imposto em branco: saem do que foi cobrado no fluxo (Adriano, 09/12/2026). Boleto R$ 3,49 (extrato Pagar.me de dez/2026).';
+  return n;
 }

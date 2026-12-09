@@ -76,6 +76,8 @@ const RegrasBC = (() => {
     // de cada assinatura ativa × a configuração dela (tela Custos): café (gramas × custo do grama, ou
     // à mão), embalagem e frete por envio, taxas pela forma de pagamento. Ver fluxo/projetado.js.
     const CU = BL && B.custo ? B.custo : null;
+    // taxa do cartão: a da tela Custos (o que a Pagar.me cobrou de verdade no fluxo, 09/12/2026); sem ela, a das regras do painel
+    const txCartao = CU && CU.cartaoPct > 0 ? CU.cartaoPct : Number(P.taxaCartao || 0), deOnde = CU && CU.cartaoPct > 0 ? "pela taxa do cartão da tela Custos" : "pelas regras do painel";
     const gMes = (a, ym) => { const c = a.cfg || {}, v = c.porMes && c.porMes[ym]; return v !== "" && v != null && isFinite(Number(v)) ? Number(v) : Number(c.gramas != null ? c.gramas : a.gramas || 0); };
     const cafeC = (a, ym) => (a.cfg && a.cfg.cafeMaoC != null ? a.cfg.cafeMaoC : Math.round((gMes(a, ym) * CU.porKgC) / 1000));
     const freteMes = new Map(); // ym -> centavos do frete das assinaturas (com B.custo)
@@ -134,10 +136,10 @@ const RegrasBC = (() => {
       }
       fatOrcado.set(ym, receita);
       if (ativo(S.astx, ym) && ativo(S.asct, ym)) {
-        const txB = CU ? nBoleto * CU.boletoC : 0, tx = Math.round(cartaoRest * Number(P.taxaCartao || 0)) + txB;
+        const txB = CU ? nBoleto * CU.boletoC : 0, tx = Math.round(cartaoRest * txCartao) + txB;
         por(ym, S.astx.dia, "astx", { tipo: "saida", categoria: "taxas-pagamento", conta: S.astx.conta, forma: "outro", contraparte: "Pagar.me", orcamentoTaxa: true, valor: reais(tx),
-          descricao: "Taxas Pagar.me sobre as assinaturas no cartão (" + pct(P.taxaCartao) + ")" + (txB ? " e no boleto" : ""),
-          obs: "Gerado pelas regras do painel: " + pct(P.taxaCartao) + " sobre o orçamento restante das assinaturas no cartão (" + brl(cartaoRest) + ")" + (txB ? " + " + nBoleto + " boleto(s) × " + brl(CU.boletoC) : "") + "." });
+          descricao: "Taxas Pagar.me sobre as assinaturas no cartão (" + pct(txCartao) + ")" + (txB ? " e no boleto" : ""),
+          obs: "Gerado " + deOnde + ": " + pct(txCartao) + " sobre o orçamento restante das assinaturas no cartão (" + brl(cartaoRest) + ")" + (txB ? " + " + nBoleto + " boleto(s) × " + brl(CU.boletoC) : "") + "." });
       }
       // Pix das assinaturas (Safe2Pay): taxa à parte, no Sicredi; o realizado da mesma categoria e conta no mês desconta
       if (CU && CU.pixPct > 0 && pixC > 0) {
@@ -246,9 +248,9 @@ const RegrasBC = (() => {
       const idT = idDe(mesAtual, S.astx.dia, "astx"), idC = idDe(mesAtual, S.asct.dia, "asct");
       const t = docs.get(idT), c = docs.get(idC);
       if (t && c && t.status === "previsto" && t.fixo !== true && t.orcamentoTaxa && c.orcamento != null && !desejado.has(idT)) {
-        const rest = restante(idC, cent(c.orcamento)), v = reais(Math.round(rest * Number(P.taxaCartao || 0)));
+        const rest = restante(idC, cent(c.orcamento)), v = reais(Math.round(rest * txCartao));
         if (!igual(t.valor, v)) mudancas.push({ op: "alterar", id: idT, antes: t, depois: Object.assign({}, t, { valor: v,
-          obs: "Gerado pelas regras do painel: " + pct(P.taxaCartao) + " sobre o orçamento restante das assinaturas no cartão (" + brl(rest) + ")." }), campos: ["valor"] });
+          obs: "Gerado " + deOnde + ": " + pct(txCartao) + " sobre o orçamento restante das assinaturas no cartão (" + brl(rest) + ")." }), campos: ["valor"] });
       }
     }
     mudancas.sort((a, b) => (a.id < b.id ? -1 : 1));
