@@ -86,7 +86,8 @@ const RegrasBC = (() => {
     const fatOrcado = new Map(); // ym -> centavos das receitas orçadas pelas regras (valor restante)
     for (const ym of meses) {
       const A = BL ? {} : assinantesDoMes(R, ym);
-      const ligadaBL = new Set(offlineLigada.values());
+      // só a regra off-line que vale neste mês segura a assinatura; encerrada a regra, a assinatura segue pela Betalabs
+      const ligadaBL = new Set((R.offline || []).filter((o) => ativo(o, ym) && offlineLigada.has(o.sufixo)).map((o) => offlineLigada.get(o.sufixo)));
       const ativasBL = BL ? BL.filter((a) => !a.ate || ym <= a.ate).map((a) => (ligadaBL.has(a) ? Object.assign({}, a, { __ligada: true }) : a)) : [];
       const totBL = (forma) => { let c = 0, n = 0; for (const a of ativasBL) if (!a.__ligada && SERIE_DA_FORMA[a.forma] === SERIE_DA_FORMA[forma]) { c += a.valorC; n++; } return { c, n }; };
       const tot0 = (forma) => { let c = 0, n = 0; for (const pl in A[forma] || {}) { const q = A[forma][pl]; if (q > 0) { c += q * precoC(pl); n += q; } } return { c, n }; };

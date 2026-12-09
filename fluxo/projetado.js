@@ -239,3 +239,46 @@ export function ajusteProjetado1209({ docs, R = {}, A = {}, S2 = {}, hoje, agora
   if (Object.keys(exc).length !== Object.keys(S2.excluidas || {}).length) config.push({ id: 'revisao-series', antes: S2, depois: { ...S2, excluidas: exc } });
   return { itens, config, feito };
 }
+
+// ---------- segundo ajuste de 09/12/2026 (uma vez) ----------
+// (1) Completa o ajuste acima: os previstos da Spark e o orçamento de anúncios de dezembro tinham vindo do painel antigo
+// (sem a marca da regra, só o código terminando em -sprk e -fbor) e ficaram de fora. (2) Adriano, 09/12/2026: "todas as
+// assinaturas hoje são gerenciadas pelo api da beta, então todos os lançamentos manuais assinaturas previstas você pode
+// apagar": as regras de assinatura paga por fora que já estão na Betalabs (conferido em 09/12/2026: pjul, pric e pgab)
+// param no mês atual; do mês que vem em diante a previsão delas vem da própria assinatura na Betalabs, pelo mesmo valor.
+// Só roda com as assinaturas da Betalabs carregadas (temBL), para a receita não sumir. Série encerrada, com Voltar.
+export function ajusteProjetado1209b({ docs, R = {}, S2 = {}, hoje, agora, por = '', temBL = false, offline = ['pjul', 'pric', 'pgab'] }) {
+  const mes = monthOf(hoje), desde = addMonths(mes, 1), itens = [], exc = { ...(S2.excluidas || {}) }, feito = [];
+  let N = R;
+  const da = (regra, de) => [...docs].filter(([id, d]) => d && d.status === 'previsto' && !d.excluido && !d.pulado && (d.regra === regra || (!d.regra && id.endsWith('-' + regra))) && String(d.data || '').slice(0, 7) >= de);
+  // Spark: os previstos que sobraram, na série que o primeiro ajuste já encerrou
+  if ((R.fixas || []).some(f => f.sufixo === 'sprk' && f.ate && f.ate < desde)) {
+    const l = da('sprk', desde); for (const [id, d] of l) itens.push({ id, antes: d, depois: lapide(d, { agora, por, serie: 'r|sprk' }) });
+    if (l.length) feito.push(`Spark: ${l.length} previstos que tinham ficado`);
+  }
+  // anúncios: o orçamento que ficou com o valor antigo
+  const alvo = Number(R.parametros?.orcamentoAnuncios);
+  if (alvo > 0) {
+    const consumo = new Map(); for (const [, d] of docs) if (d?.orcamentoDe) consumo.set(d.orcamentoDe, (consumo.get(d.orcamentoDe) || 0) + cent(d.valor));
+    let n = 0;
+    for (const [id, d] of da('fbor', mes)) {
+      if (d.fixo === true || d.manual || d.orcamento == null || cent(d.orcamento) === cent(alvo)) continue;
+      itens.push({ id, antes: d, depois: { ...d, orcamento: alvo, valor: Math.max(0, cent(alvo) - (consumo.get(id) || 0)) / 100, alteradoEm: agora } }); n++;
+    }
+    if (n) feito.push('anúncios do mês no orçamento novo');
+  }
+  // assinaturas pagas por fora que já vêm da Betalabs
+  if (temBL) for (const regra of offline) {
+    const o = (N.offline || []).find(x => x.sufixo === regra), parte = parteDaRegra(N, regra), M = o && regrasSemSerie(N, regra, desde);
+    if (!M) continue;
+    N = M; const key = `r|${regra}`;
+    for (const [id, d] of da(regra, desde)) itens.push({ id, antes: d, depois: lapide(d, { agora, por, serie: key }) });
+    exc[key] = { desde, em: agora, por, regra, rotulo: `${o.plano || 'Assinatura'}, ${o.cliente || ''}: paga por fora (agora vem da Betalabs)`, kind: 'offline', tipo: 'entrada', parte };
+    feito.push(`assinatura por fora ${regra}`);
+  }
+  if (!feito.length) return null;
+  const config = [];
+  if (N !== R) config.push({ id: 'regras', antes: R, depois: N });
+  if (Object.keys(exc).length !== Object.keys(S2.excluidas || {}).length) config.push({ id: 'revisao-series', antes: S2, depois: { ...S2, excluidas: exc } });
+  return { itens, config, feito };
+}
