@@ -282,3 +282,31 @@ export function ajusteProjetado1209b({ docs, R = {}, S2 = {}, hoje, agora, por =
   if (Object.keys(exc).length !== Object.keys(S2.excluidas || {}).length) config.push({ id: 'revisao-series', antes: S2, depois: { ...S2, excluidas: exc } });
   return { itens, config, feito };
 }
+
+// ---------- terceiro ajuste de 09/12/2026 (uma vez) ----------
+// O segundo ajuste tirou as assinaturas pagas por fora de janeiro em diante e deixou a parcela de dezembro, já vencida, como
+// lançamento manual para conferir (Adriano, 09/12/2026: "ainda aparece essas duas assinaturas"). Agora o mês atual também
+// sai das regras: a regra para no mês anterior e o previsto do mês vira lápide, menos se já tem recebimento ligado a ele.
+// O Pix do mês em aberto na Betalabs entra sozinho pela integração (planoAssinaturasMes), como "Assinatura do mês (Betalabs)".
+export function ajusteProjetado1209c({ docs, R = {}, S2 = {}, hoje, agora, por = '', temBL = false, offline = ['pjul', 'pric', 'pgab'] }) {
+  if (!temBL) return null;
+  const mes = monthOf(hoje), itens = [], exc = { ...(S2.excluidas || {}) }, feito = [];
+  let N = R;
+  const ligado = new Set(); for (const [, d] of docs) if (d?.orcamentoDe) ligado.add(d.orcamentoDe);
+  for (const regra of offline) {
+    const o = (N.offline || []).find(x => x.sufixo === regra); if (!o || !o.ate || o.ate > mes) continue; // só as que o segundo ajuste encerrou
+    const key = `r|${regra}`, M = regrasSemSerie(N, regra, mes); if (M) N = M;
+    let n = 0;
+    for (const [id, d] of docs) {
+      if (!d || d.status !== 'previsto' || d.excluido || d.pulado || String(d.data || '').slice(0, 7) !== mes || !(d.regra === regra || (!d.regra && id.endsWith('-' + regra))) || ligado.has(id) || !(cent(d.valor) > 0)) continue;
+      itens.push({ id, antes: d, depois: lapide(d, { agora, por, serie: key }) }); n++;
+    }
+    if (exc[key] && exc[key].desde > mes) exc[key] = { ...exc[key], desde: mes };
+    if (M || n) feito.push(`assinatura por fora ${regra}: o mês atual também`);
+  }
+  if (!feito.length) return null;
+  const config = [];
+  if (N !== R) config.push({ id: 'regras', antes: R, depois: N });
+  if (JSON.stringify(exc) !== JSON.stringify(S2.excluidas || {})) config.push({ id: 'revisao-series', antes: S2, depois: { ...S2, excluidas: exc } });
+  return { itens, config, feito };
+}

@@ -16,7 +16,7 @@ import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturas
 import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, ranking, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
-import { custoDoClube, mediasDoCafe, sugerirFixas, arquivarPainel, ajusteProjetado1209, ajusteProjetado1209b } from './fluxo/projetado.js';
+import { custoDoClube, mediasDoCafe, sugerirFixas, arquivarPainel, ajusteProjetado1209, ajusteProjetado1209b, ajusteProjetado1209c } from './fluxo/projetado.js';
 import { ORIGENS, grupoDe, agrupar, assinatura, situacao, lapide, reviver, mesesDoGrupo, regrasSemSerie, parteDaRegra, regrasDeVolta, regrasComValor, aplicarRevisaoAssinaturas, sidDe, mudaValorSerie, excluiSerie, soConferir, chaveSemelhante, viaApi } from './fluxo/revisao.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -1122,6 +1122,29 @@ export function criarFluxo(ctx) {
     } catch { return false; }
   }
 
+  // terceiro ajuste (ver ajusteProjetado1209c): o mês atual das assinaturas pagas por fora também passa para a Betalabs
+  let ajusteCV = -1;
+  async function ajustarProjetadoC() {
+    const P = cfg('projetado');
+    if (ajusteCV === S.versao || !ctx.pode() || S.regrasRodando || !P.ajuste1209b || P.ajuste1209c || !S.col.contas.size) return false;
+    const temBL = !!assinaturasBL()?.lista?.length; if (!temBL) return false;
+    ajusteCV = S.versao;
+    const agora = new Date().toISOString();
+    const a = ajusteProjetado1209c({ docs: S.col.lancamentos, R: cfg('regras'), S2: cfg('revisao-series'), hoje: hoje(), agora, por: quemSou(), temBL });
+    try {
+      await gravarConfig('projetado', { ...P, ajuste1209c: agora });
+      if (a) await gravarLote(`Ajuste do projetado: ${a.feito.join('; ')}`, 'revisao', a.itens, { config: a.config });
+      // COC Medicina: o Adriano decidiu manter (09/12/2026, "Publicar e manter a COC") e disse que "deveria estar ok": fica conferida
+      const RV = cfg('revisao'), conf = { ...(RV.conferidos || {}) }; let marcou = false;
+      for (const g of agrupar(modelo().E.lancs.filter(l => l.status === 'previsto'), opRev())) {
+        if (g.tipo !== 'entrada' || conf[g.key] || !g.itens.every(l => /-coc1$/.test(l.id))) continue;
+        conf[g.key] = { em: agora, por: quemSou(), sig: assinatura(g), rotulo: g.rotulo }; marcou = true;
+      }
+      if (marcou) await gravarConfig('revisao', { ...RV, conferidos: conf });
+      return !!a || marcou;
+    } catch { return false; }
+  }
+
   // ---------- vendas diretas entram sozinhas ----------
   // Venda direta: entrada realizada na conta onde o dinheiro caiu, uma vez só (chave int|...); o que foi lançado à mão é
   // ligado, não duplicado; previsto lançado à mão nunca recebe baixa sozinho (vai para Pendentes). Fica no registro e pode
@@ -1574,7 +1597,7 @@ export function criarFluxo(ctx) {
     }
     // uma rodada por vez: Pagar.me e Mercado Pago, depois vendas e pedidos, depois os previstos das regras
     if (algumPendente()) conciliarAuto().then(feito => { if (feito && visivel()) render(); });
-    else integracaoAuto().then(feito => feito ? (visivel() && render()) : refazerProjetado().then(r => r ? (visivel() && render()) : ajustarProjetado().then(j => j ? (visivel() && render()) : ajustarProjetadoB().then(k => k ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); })))));
+    else integracaoAuto().then(feito => feito ? (visivel() && render()) : refazerProjetado().then(r => r ? (visivel() && render()) : ajustarProjetado().then(j => j ? (visivel() && render()) : ajustarProjetadoB().then(k => k ? (visivel() && render()) : ajustarProjetadoC().then(c => c ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); }))))));
     if (!motor().G && !S.soReal && S.horiz > noBanco()) carregarMotor().then(() => { if (visivel()) render(); }).catch(() => {});
     if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
     const corpo = { hoje: htmlHoje, agenda: htmlAgenda, rev: htmlRev, lanc: htmlLanc, mes: htmlMes, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;

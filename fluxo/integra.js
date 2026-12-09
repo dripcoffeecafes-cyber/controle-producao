@@ -381,7 +381,8 @@ export function planoAssinaturasMes({ subs = [], pedidos = [], docs, hoje, agora
   }
 
   // 3) e 4) Pix das assinaturas no mês: zera quem pagou no cartão; cria o que falta
-  const prevMes = [...D].filter(([, d]) => d && d.tipo === 'entrada' && d.categoria === 'assinaturas' && String(d.data || '').slice(0, 7) === ym);
+  // o que foi tirado da previsão (lápide) não cobre a assinatura: se o Pix do mês está em aberto na Betalabs, ele entra por aqui
+  const prevMes = [...D].filter(([, d]) => d && !d.excluido && d.tipo === 'entrada' && d.categoria === 'assinaturas' && String(d.data || '').slice(0, 7) === ym);
   const subDoPrev = (id, d) => assinaturaDoLancamento(id, d, ciclo, sub);
   const cobertos = new Set();
   for (const [id, d] of prevMes) {

@@ -174,3 +174,14 @@ test('assinatura paga por fora que está na Betalabs: encerrada a regra, o previ
   assert.deepEqual(ids(depois), ['20270105-b118', '20270110-coc1', '20270205-b118', '20270210-coc1']);
   assert.equal(depois.desejado.get('20270105-b118').valor, 139); assert.equal(depois.desejado.get('20270105-b118').conta, 'sicredi');
 });
+
+test('Revisar previstos: a soma das assinaturas no cartão que veio do painel antigo é a mesma das regras (automática)', async () => {
+  const { grupoDe, viaApi } = await import('../fluxo/revisao.js');
+  const g = grupoDe('20270120-asct', { origem: 'chat', regra: 'asct', tipo: 'entrada', conta: 'pagarme' }, {});
+  assert.deepEqual(g, { key: 'r|asct', kind: 'agregada', regra: 'asct' }); assert.equal(viaApi(g), true);
+  assert.equal(grupoDe('20270210-asbl', { origem: 'chat', tipo: 'entrada' }, {}).kind, 'agregada');
+  assert.equal(grupoDe('20270120-asct', { origem: 'regras', regra: 'asct' }, {}).key, 'r|asct');
+  // o resto do painel antigo continua igual: COC e contas fixas antigas pedem conferência
+  assert.equal(grupoDe('20270110-coc1', { origem: 'chat', tipo: 'entrada', conta: 'carteira' }, {}).kind, 'painel');
+  assert.equal(grupoDe('20270105-ctbl', { origem: 'chat', tipo: 'saida', conta: 'sicredi' }, {}).kind, 'painel');
+});
