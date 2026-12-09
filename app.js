@@ -733,7 +733,7 @@ $('#abrirAjustes').addEventListener('click', () => {
   $('#sairConta').hidden = !conta;
   $('#entrarComConta').hidden = conta;
   $('#blocoNome').hidden = conta; // com login, o nome vem da conta
-  $('#blocoLink').hidden = !(fb && (ehAdmin() || estado.modo === 'link'));
+  $('#blocoLink').hidden = true; // link da equipe fechado em 09/12/2026: não há mais link para copiar
   $('#linkCliente').textContent = linkCliente().replace(/^https?:\/\//, '');
   $('#avisoCatalogo').hidden = podePublicar();
 
@@ -1022,9 +1022,8 @@ function mostrarTelaEntrar(aviso) {
   $('#entrarErro').textContent = '';
   $('#entrarAviso').hidden = !aviso;
   $('#entrarAviso').textContent = aviso || '';
-  // na transição, quem ainda não tem conta continua pelo link
-  $('#entrarPeloLink').hidden = !(estado.store || lerChaveLink());
-  $('#usarLink').textContent = estado.store ? 'Voltar para o app' : 'Continuar pelo link da equipe';
+  // o link da equipe foi fechado em 09/12/2026 (só entra quem tem conta); o botão fica só para voltar ao app já aberto
+  $('#entrarPeloLink').hidden = !estado.store;
   mostrarTela('entrar');
   if (!f.email.value) setTimeout(() => f.email.focus(), 50);
 }
@@ -1104,11 +1103,7 @@ $('#esqueciSenha').addEventListener('click', async () => {
 });
 
 $('#usarLink').addEventListener('click', () => {
-  if (estado.store) { mostrarTela('app'); return; }
-  const chave = lerChaveLink(); if (!chave) return;
-  // pelo link, a chave continua no endereço, para o app instalado no iPhone também abrir com ela
-  if (!location.hash) history.replaceState(null, '', `#k=${chave}`);
-  abrirComChave(chave, 'link');
+  if (estado.store) mostrarTela('app');
 });
 
 $('#sairSemAcesso').addEventListener('click', () => estado.acesso?.sair());
