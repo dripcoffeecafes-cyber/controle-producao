@@ -27,12 +27,13 @@ export const MATERIAIS = [
 export const NOME_MONTAGEM = 'Montagem padrão do kit de presente';
 export const NOME_PEDIDO_DRIP = 'Embalagem e envio do pedido de drip';
 export const SACHES_POR_CAIXA = 50; // "Os 50 drips vão em uma caixa, com o cartão de envio A6" (briefing do projeto da Drip)
-export const BASES_V = 2;
+export const BASES_V = 3;
 const OBS_SACHE_V1 = 'Base dos drips personalizados, arte pronta e com o seu texto. Confira os lados impressos.';
 const OBS_SACHE = 'Base dos drips personalizados, arte pronta e com o seu texto. 2 lados impressos: a arte na frente e o fundo padrão no verso (projeto da Drip: fundo padrão do sachê é a base do verso; Pitágoras "frente e verso"). Confira.';
 const OBS_PEDIDO_V1 = 'Uma por pedido de drip (a caixa em que os sachês vão). Inclua os itens.';
 const OBS_PEDIDO = 'Um por pedido de drip. Os sachês vão em caixa de 50 (uma caixa a cada 50 sachês) com o cartão de envio A6 (briefing do projeto da Drip). Preencha o custo da caixa e do cartão em Insumos.';
-const OBS_PREMIUM = 'Estimativa a confirmar: o projeto da Drip anota R$ 3,00 por sachê pronto no Kraft Clássico e R$ 3,50 nos premium (com imposto), R$ 0,50 a mais; aqui = sachê 10x12 kraft + R$ 0,50.';
+const OBS_PREMIUM_V2 = 'Estimativa a confirmar: o projeto da Drip anota R$ 3,00 por sachê pronto no Kraft Clássico e R$ 3,50 nos premium (com imposto), R$ 0,50 a mais; aqui = sachê 10x12 kraft + R$ 0,50.';
+const OBS_PREMIUM = 'Falta o custo por sachê (Adriano cadastra). Referência: o projeto da Drip anota o sachê pronto premium R$ 0,50 mais caro que o Kraft Clássico.';
 // devolve as operações para gravar (insumos e fichas que ainda não existem, e o ajuste da v1 nas fichas que ninguém mexeu).
 // Roda uma vez por versão (meta.basesV).
 export function basesQueFaltam(D, { agora = '' } = {}) {
@@ -42,18 +43,20 @@ export function basesQueFaltam(D, { agora = '' } = {}) {
   const L = (i, q) => (i ? [{ ref: `i:${i.id}`, qtd: q }] : []);
   const novoIns = (id, nome, grupo, obs, custo = '') => {
     const ja = ins.find(i => sa(i.nome) === sa(nome));
-    if (ja) { if (num(ja.custo) == null && custo !== '' && ja.obs === 'Falta o custo por sachê') { const d = { ...ja, custo, obs }; delete d.id; ops.push({ id: `i-${ja.id}`, dados: d }); Object.assign(ja, { custo, obs }); } return ja; }
+    if (ja) return ja;
     const d = { nome, grupo, unidade: 'un', custo, perda: 0, origem: 'manual', obs, criadoEm: agora };
     ops.push({ id: `i-${id}`, dados: d }); const x = { id, ...d }; ins.push(x); return x;
   };
   const cafe = ins.find(i => i.principal) || ins.find(i => i.grupo === 'Café' && i.unidade === 'kg');
   const filtro = achar(/filtro/), impr = achar(/impress.*(drip|lado)|lado.*impress/);
   const kc = achar(/sache.*10 ?x ?12|sache.*kraft(?!.*premium)/) || achar(/sache.*drip|drip.*sache/);
-  const kcUn = kc ? num(kc.custo) : null, est = kcUn != null ? r2(kcUn + 0.5) : '';
-  const kp = achar(/sache.*kraft premium|sache.*10 ?x ?15.*kraft/) || novoIns('msache-kp', 'Sachê Drip Coffee 10x15 Kraft Premium', 'Embalagem', est === '' ? 'Falta o custo por sachê' : OBS_PREMIUM, est);
-  const bp = achar(/sache.*branco/) || novoIns('msache-bp', 'Sachê Drip Coffee 10x15 Branco Premium', 'Embalagem', est === '' ? 'Falta o custo por sachê' : OBS_PREMIUM, est);
-  // insumos da v1 sem custo: entra a estimativa
-  if (est !== '') for (const x of [kp, bp]) if (x && /^msache/.test(x.id)) novoIns(x.id, x.nome, x.grupo, OBS_PREMIUM, est);
+  // custo do sachê premium: em branco, ele cadastra (Adriano, 09/12: "Os produtos, eu cadastro depois")
+  const kp = achar(/sache.*kraft premium|sache.*10 ?x ?15.*kraft/) || novoIns('msache-kp', 'Sachê Drip Coffee 10x15 Kraft Premium', 'Embalagem', OBS_PREMIUM);
+  const bp = achar(/sache.*branco/) || novoIns('msache-bp', 'Sachê Drip Coffee 10x15 Branco Premium', 'Embalagem', OBS_PREMIUM);
+  // a estimativa da v2 (que ninguém mexeu) volta para em branco
+  for (const x of [kp, bp]) if (x && /^msache/.test(x.id) && (x.obs === OBS_PREMIUM_V2 || x.obs === 'Falta o custo por sachê')) {
+    const d = { ...x, custo: '', obs: OBS_PREMIUM }; delete d.id; ops.push({ id: `i-${x.id}`, dados: d }); Object.assign(x, { custo: '', obs: OBS_PREMIUM });
+  }
   const caixa = achar(/caixa.*envio.*drip|caixa.*50.*sache/) || novoIns('mcx-drip50', 'Caixa de envio dos drips (50 sachês)', 'Embalagem', 'Uma caixa a cada 50 sachês. Falta o custo.');
   const cartao = achar(/cartao.*envio|cartao.*a6/) || novoIns('mcartao-a6', 'Cartão de envio A6', 'Impressão', 'Um por pedido de drip. Falta o custo.');
   const drip1 = fichaPorPapel(D, 'drip1'), cxDrip = achar(/^cx drip|caixa drip/);

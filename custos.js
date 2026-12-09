@@ -281,7 +281,7 @@ export function criarCustos(ctx) {
     const doMat = G.linhas.filter(l => l.material.id === S.mat);
     const N = G.natal;
     const avisos = [...new Set([...PR.MATERIAIS.flatMap(m => G.materiais[m.id].semCusto), ...G.pedido.semCusto])];
-    return `${avisos.length || G.pedido.vazio ? `<p class="ge-nota cu-aviso">${[avisos.length ? `Falta o custo de ${esc(avisos.join(' e '))} (em Insumos)` : '', G.pedido.vazio ? 'a embalagem do pedido de drip está sem itens' : ''].filter(Boolean).join('; ')}: a sobra aparece maior do que é.</p>` : ''}
+    return `${avisos.length || G.pedido.vazio ? `<p class="ge-nota cu-aviso">${[avisos.length ? `Falta o custo de ${esc(avisos.length > 1 ? `${avisos.slice(0, -1).join(', ')} e ${avisos.at(-1)}` : avisos[0])} (em Insumos)` : '', G.pedido.vazio ? 'a embalagem do pedido de drip está sem itens' : ''].filter(Boolean).join('; ')}: a sobra aparece maior do que é.</p>` : ''}
       ${cartao('Base de cada drip', `<ul class="cu-lista">${mats}${ped}</ul>`, { sub: 'Um sachê impresso de cada material (café 10 g, filtro, sachê e impressão) e a embalagem de cada pedido. Mudou o café, o sachê ou a impressão, todas as faixas mudam.' })}
       ${cartao('Margem em cada faixa da tabela', `<div class="ge-filtros">${seg}</div>${doMat.map(l => `<h4 class="cu-grupo">${esc(l.rot)}</h4>${tabelaLinha(l)}`).join('')}`,
         { sub: `Preço da sua tabela no site da Drip (${S.tabela ? 'lida do site agora' : `cópia de ${esc(PR.TABELA_DRIP.copia)}`}). Custo por sachê na menor quantidade da faixa, com a embalagem do pedido dividida pelos sachês. Taxas no cartão.` })}
