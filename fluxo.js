@@ -24,6 +24,17 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hojeISO = () => iso(new Date());
 const NOMES_COL = ['lancamentos', 'contas', 'categorias', 'config', 'registro'];
+// Código de um lançamento feito à mão: dia + ordem do dia + 3 letras sorteadas (ex.: 20261209-n004k7q).
+// A ordem sozinha (n001, n002...) era calculada em cada aparelho: dois aparelhos lançando no mesmo dia, antes de um
+// receber o lançamento do outro (ou sem internet), tiravam o mesmo código e o segundo apagava o primeiro sem aviso.
+// As letras sorteadas tornam o código único por aparelho; a ordem continua na frente, para a lista do dia manter a sequência.
+// ids = os códigos que já existem (do banco e os reservados nesta gravação).
+export function idLancamentoNovo(data, ids, sorteio = () => Math.random().toString(36).slice(2, 5).padEnd(3, '0')) {
+  const dia = data.replace(/-/g, ''), prefixo = `${dia}-n`, ocupados = new Set();
+  for (const id of ids) if (id.startsWith(prefixo)) ocupados.add(id.slice(0, prefixo.length + 3));
+  for (let i = 1; i < 1000; i++) { const base = prefixo + String(i).padStart(3, '0'); if (!ocupados.has(base)) return base + sorteio(); }
+  return `${prefixo}${Date.now()}${sorteio()}`;
+}
 // Coleta atrasada: o coletor roda a cada 2 horas das 7h às 21h e uma vez às 3h (horário de Brasília; README do gestao-coletor).
 // De dia, mais de 5 horas sem coleta é atraso (duas rodadas perdidas); de noite e de manhã cedo, mais de 9 (o intervalo normal chega a 6).
 export function coletaAtrasada(isoHora, agora = new Date()) {
@@ -224,9 +235,8 @@ export function criarFluxo(ctx) {
     return rid;
   }
   function idNovo(data, usados = new Set()) {
-    const docs = S.col.lancamentos, dia = data.replace(/-/g, '');
-    for (let i = 1; i < 1000; i++) { const id = `${dia}-n${String(i).padStart(3, '0')}`; if (!docs.has(id) && !usados.has(id)) { usados.add(id); return id; } }
-    return `${dia}-n${Date.now()}`;
+    const id = idLancamentoNovo(data, [...S.col.lancamentos.keys(), ...usados]);
+    usados.add(id); return id;
   }
   const erroGravar = e => (e?.code === 'permission-denied' ? 'Sem permissão para gravar no fluxo de caixa.' : 'Não consegui gravar. Confira a internet e tente de novo.');
 
