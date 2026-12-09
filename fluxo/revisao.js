@@ -104,7 +104,13 @@ export function assinatura(g) {
   if (g.kind === 'orc' || g.kind === 'agregada' || g.kind === 'rel') return base.join('|'); // estimativas: o valor muda todo mês
   return [...base, [...g.valores].sort((a, b) => a - b).join(',')].join('|');
 }
+// O que vem sozinho das integrações (Betalabs, Pagar.me, Mercado Pago, venda direta) não pede conferência (Adriano,
+// 09/12/2026: "o que é via api eu não preciso conferir, isso só me dá trabalho desnecessario"). Continua na previsão e
+// aparece em "Todos"; só o que é lançado à mão, veio do painel antigo, de arquivo ou depende de regra dele fica para conferir.
+const VIA_API = new Set(['pedido', 'assmes', 'bl', 'agregada', 'rel', 'venda']);
+export const viaApi = g => VIA_API.has(g.kind);
 export function situacao(g, conferidos = {}) {
+  if (viaApi(g)) return 'api';
   const c = conferidos[g.key];
   if (!c) return 'conferir';
   return c.sig === assinatura(g) ? 'certo' : 'mudou';

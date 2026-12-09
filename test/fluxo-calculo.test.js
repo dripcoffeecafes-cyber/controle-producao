@@ -128,3 +128,10 @@ test('ajuste do projetado de 09/12: permuta e BNI saem do mês que vem em diante
   // rodar de novo sobre as regras já ajustadas não muda nada
   assert.equal(ajusteProjetado1209({ docs, R: N, A: {}, S2: {}, hoje: '2026-12-09', agora: 'x' }), null);
 });
+
+// Adriano, 09/12/2026: "o que é via api eu não preciso conferir, isso só me dá trabalho desnecessario".
+test('Revisar previstos: o que vem das integrações não pede conferência; o que é manual ou de regra pede', async () => {
+  const { situacao, viaApi } = await import('../fluxo/revisao.js');
+  for (const kind of ['pedido', 'assmes', 'bl', 'agregada', 'rel', 'venda']) { assert.equal(viaApi({ kind }), true); assert.equal(situacao({ kind, key: 'k' }, {}), 'api'); }
+  for (const kind of ['fixa', 'offline', 'orc', 'rep', 'par', 'manual', 'painel', 'importado', 'fatura']) { assert.equal(viaApi({ kind }), false); assert.equal(situacao({ kind, key: 'k' }, {}), 'conferir'); }
+});
