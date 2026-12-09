@@ -45,7 +45,7 @@ function haQuanto(isoHora) {
   if (h < 24) return `há ${h} h`;
   return `em ${t.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} às ${t.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
 }
-const velho = isoHora => (Date.now() - new Date(isoHora)) > 3 * 3600 * 1000; // coletor roda de hora em hora
+const velho = isoHora => (Date.now() - new Date(isoHora)) > 3 * 3600 * 1000; // de dia o coletor roda de hora em hora
 
 // Soma dos próximos N dias a partir de hoje (a coleta pode ter sido ontem: dias passados não contam)
 export function totais(dados, hoje = hojeISO()) {
