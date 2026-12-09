@@ -219,19 +219,42 @@ export function receitaPeloPlano(plano = {}) {
 export function bases(D) {
   const acha = (re, tipo) => [...D.fichas.values()].find(f => f.papel === tipo) || [...D.fichas.values()].find(f => re.test(sa(f.nome)));
   const cafeIns = [...D.insumos.values()].filter(i => i.grupo === 'Café' && i.unidade === 'kg');
-  return { cafe250: acha(/^cafe.*250/, 'cafe250'), drip: acha(/^drip.*(100|caixa|10)/, 'drip'), box: acha(/box do clube|embalagem da box/, 'box'),
+  return { cafe250: acha(/^cafe.*250/, 'cafe250'), drip: acha(/^drip.*(100|caixa|10)/, 'drip'), box: acha(/box de envio|box do clube|embalagem da box/, 'box'),
     cafe: cafeIns.find(i => i.principal) || cafeIns.find(i => i.origem === 'fluxo') || cafeIns[0] };
 }
 export function configSugerida(plano, D) {
-  const r = receitaPeloPlano(plano), B = bases(D), linhas = [];
-  if (r.cafeG && B.cafe) linhas.push({ ref: `i:${B.cafe.id}`, qtd: r.cafeG });
-  if (r.cafes && B.cafe250) linhas.push({ ref: `p:${B.cafe250.id}`, qtd: r.cafes });
-  if (r.drips && B.drip) linhas.push({ ref: `p:${B.drip.id}`, qtd: r.drips });
-  if (B.box) linhas.push({ ref: `p:${B.box.id}`, qtd: 1 });
-  return { planoId: String(plano.id ?? ''), planoNome: plano.nome || '', linhas, frete: '', variavel: '', sugerida: true };
+  const r = receitaPeloPlano(plano), B = bases(D), extras = [];
+  let cafes = r.cafes || 0;
+  if (r.cafeG) { if (B.cafe250) cafes += Math.max(1, Math.round(r.cafeG / 250)); else if (B.cafe) extras.push({ ref: `i:${B.cafe.id}`, qtd: r.cafeG }); }
+  return montarConfig({ planoId: String(plano.id ?? ''), planoNome: plano.nome || '', modelo: 'padrao', cafes, drips: r.drips || 0, extras, frete: '', variavel: '', sugerida: true }, D);
+}
+// configuração de uma assinatura = a box de envio padrão (a mesma ficha para todos os planos) + o café que o plano leva
+// (pacotes de 250 g e caixas de drip, pelas fichas) + itens a mais só dele (Adriano, 09/12/2026: "quando altera a box
+// padrão, todas as box alteram automaticamente, quanto altera o café, as box alteram automaticamente"). As linhas saem
+// sempre das fichas na hora: mudou a box, o café ou a ficha do pacote, todos os planos mudam juntos.
+// Configuração salva antes (só uma lista de linhas) é lida no mesmo formato: box, pacotes e drips saem da lista, o resto vira item a mais.
+export function montarConfig(raw = {}, D) {
+  const B = bases(D), ref = f => (f ? `p:${f.id}` : null);
+  let cafes = num(raw.cafes) ?? 0, drips = num(raw.drips) ?? 0, extras = Array.isArray(raw.extras) ? raw.extras : [], semBox = !!raw.semBox;
+  if (raw.modelo !== 'padrao') {
+    cafes = 0; drips = 0; extras = []; let box = false;
+    for (const l of raw.linhas || []) {
+      if (B.box && l.ref === ref(B.box)) box = true;
+      else if (B.cafe250 && l.ref === ref(B.cafe250)) cafes += num(l.qtd) || 0;
+      else if (B.drip && l.ref === ref(B.drip)) drips += num(l.qtd) || 0;
+      else extras.push(l);
+    }
+    semBox = !box;
+  }
+  const linhas = [
+    ...(!semBox && B.box ? [{ ref: ref(B.box), qtd: 1 }] : []),
+    ...(cafes && B.cafe250 ? [{ ref: ref(B.cafe250), qtd: cafes }] : []),
+    ...(drips && B.drip ? [{ ref: ref(B.drip), qtd: drips }] : []),
+    ...extras];
+  return { ...raw, modelo: 'padrao', cafes, drips, extras, semBox, linhas };
 }
 // configuração de um plano: a salva, senão a sugerida
-export const configDoPlano = (plano, D) => D.configs.get(String(plano?.id ?? '')) || configSugerida(plano, D);
+export const configDoPlano = (plano, D) => { const s = D.configs.get(String(plano?.id ?? '')); return s ? montarConfig(s, D) : configSugerida(plano, D); };
 
 // planos das assinaturas vivas (Betalabs), com quantas ativas e o valor
 export function planosAtivos(assinaturas = []) {
@@ -354,7 +377,7 @@ export function migrar(antigos = {}, { agora = '' } = {}) {
     { id: 'p-cafe250', dados: { nome: 'Café 250g (pacote)', tipo: 'Café', papel: 'cafe250', linhas: [...L(cafe, 250), ...L(achar(/pouch|standup/), 1), ...L(achar(/etiqueta.*descri/), 1)], vendidoComo: [] } },
     { id: 'p-drip1', dados: { nome: 'Drip Coffee (1 sachê de 10 g)', tipo: 'Drip', papel: 'drip1', linhas: [...L(cafe, 10), ...L(achar(/sache.*drip|drip.*sache/), 1), ...L(achar(/filtro/), 1)], vendidoComo: [] } },
     { id: 'p-drip100', dados: { nome: 'Drip Coffee 100g (caixa com 10)', tipo: 'Drip', papel: 'drip', linhas: [{ ref: 'p:drip1', qtd: 10 }, ...L(achar(/^cx drip|caixa drip/), 1)], vendidoComo: [] } },
-    { id: 'p-box', dados: { nome: 'Box do Clube (caixa e o que vai junto)', tipo: 'Box', papel: 'box', linhas: [...L(achar(/sedex|magnani/), 1), ...L(achar(/^cards?/), 1), ...L(achar(/papel/), 1), ...L(achar(/etiqueta de transporte/), 1), ...L(achar(/mimo/), 1)], vendidoComo: [] } },
+    { id: 'p-box', dados: { nome: NOME_BOX, tipo: 'Box', papel: 'box', linhas: [...L(achar(/sedex|magnani/), 1), ...L(achar(/^cards?/), 1), ...L(achar(/papel/), 1), ...L(achar(/etiqueta de transporte/), 1), ...L(achar(/mimo/), 1)], vendidoComo: [] } },
   ];
   for (const p of antigos.produtos || []) {
     if (!p?.nome) continue;
@@ -379,4 +402,13 @@ export function taxasParaAutomatico(T) {
   if (igual('pixPct', 0.99) && igual('pixR', 2.5)) { n.pixPct = ''; n.pixR = ''; }
   n.obs = 'Cartão, Pix, Mercado Livre e imposto em branco: saem do que foi cobrado no fluxo (Adriano, 09/12/2026). Boleto R$ 3,49 (extrato Pagar.me de dez/2026).';
   return n;
+}
+
+// a ficha da box do Clube passou a ser a box de envio padrão de todos os planos (09/12/2026): o nome acompanha
+export const NOME_BOX = 'Box de envio padrão (todos os planos)';
+export function renomearBox(D) {
+  const b = [...D.fichas.values()].find(f => f.papel === 'box' && f.nome === 'Box do Clube (caixa e o que vai junto)');
+  if (!b) return null;
+  const { id, ...dados } = b;
+  return { id: `p-${id}`, dados: { ...dados, nome: NOME_BOX } };
 }
