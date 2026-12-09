@@ -16,7 +16,7 @@
 // 4) Previstos que vieram do painel antigo saem da previsão (arquivarPainel), com Voltar em Revisar previstos > Excluídos.
 // Funções puras (sem tela e sem banco), para o app e para os testes no node. Nada muda na Betalabs.
 import { cent, addMonths, monthOf } from './calculo.js';
-import { grupoDe, lapide, semMes, limparRotulo } from './revisao.js';
+import { grupoDe, lapide, semMes, limparRotulo, regrasSemSerie, parteDaRegra, regrasComValor } from './revisao.js';
 
 export const SACHE_G = 10; // gramas de café num sachê de Drip (dá para mudar em Ajustes)
 const sa = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -195,4 +195,47 @@ export function arquivarPainel(docs, { hoje, agora, por = '', op = {} } = {}) {
     itens.push({ id, antes: d, depois });
   }
   return itens;
+}
+
+// ---------- ajuste do projetado de 09/12/2026 (uma vez) ----------
+// Adriano, 09/12/2026: "se vamos considerar apenas o clube como receita, precisamos considerar apenas as despesas do clube
+// mais as fixas"; "vamos retirar a entrada e saída da permuta, isso não vai mais acontecer nos próximos meses, vivo passa a
+// ser fixo de 45,00 por mês ..., anuncios é 200 do clube". Do mês que vem em diante saem da previsão a permuta com a Spark
+// (a mensalidade e a assinatura que entrava em troca) e a Leadteam/BNI (despesa de outra frente, entra quando acontece);
+// deste mês em diante a Vivo passa a R$ 45 e o orçamento de anúncios a R$ 200 (a parte do Clube). Usa os mesmos caminhos
+// de Revisar previstos (série encerrada, com Voltar em Excluídos; valor mudado). Devolve null se não há o que mudar.
+export function ajusteProjetado1209({ docs, R = {}, A = {}, S2 = {}, hoje, agora, por = '' }) {
+  const mes = monthOf(hoje), desde = addMonths(mes, 1), itens = [], exc = { ...(S2.excluidas || {}) }, feito = [];
+  let N = R, NA = A;
+  const prev = (regra, de) => [...docs].filter(([, d]) => d && d.status === 'previsto' && !d.excluido && !d.pulado && d.origem === 'regras' && d.regra === regra && String(d.data || '').slice(0, 7) >= de);
+  const sair = (regra, key, rec) => { for (const [id, d] of prev(regra, desde)) itens.push({ id, antes: d, depois: lapide(d, { agora, por, serie: key }) }); exc[key] = { desde, em: agora, por, regra, ...rec }; };
+  for (const [regra, rotulo] of [['sprk', 'Spark Produção de Vídeos (permuta encerrada)'], ['lead', 'Leadteam (BNI): despesa de outra frente']]) {
+    const f = (N.fixas || []).find(x => x.sufixo === regra), parte = parteDaRegra(N, regra), M = f && regrasSemSerie(N, regra, desde);
+    if (!M) continue;
+    N = M; sair(regra, `r|${regra}`, { rotulo, kind: 'fixa', tipo: f.tipo, parte }); feito.push(rotulo);
+  }
+  // a assinatura que entrava em troca da permuta: a única da Betalabs prevista na carteira por R$ 198
+  const troca = new Set([...docs].filter(([, d]) => d && d.status === 'previsto' && !d.excluido && d.origem === 'regras' && d.serieBL && d.conta === 'carteira' && cent(d.valor) === 19800 && String(d.data || '').slice(0, 7) >= desde).map(([, d]) => d.regra));
+  if (feito.length && troca.size === 1) {
+    const regra = [...troca][0], sid = regra.slice(1), o = NA[sid] || {};
+    NA = { ...NA, [sid]: { ...o, ate: mes, em: agora, por } };
+    sair(regra, `r|${regra}`, { rotulo: 'Assinatura da permuta com a Spark', kind: 'bl', tipo: 'entrada', ateAntes: o.ate ?? null, sid }); feito.push('assinatura da permuta');
+  }
+  const consumo = new Map(); for (const [, d] of docs) if (d?.orcamentoDe) consumo.set(d.orcamentoDe, (consumo.get(d.orcamentoDe) || 0) + cent(d.valor));
+  for (const [regra, valor, rotulo] of [['vivo', 45, 'Vivo a R$ 45'], ['fbor', 200, 'anúncios a R$ 200 (parte do Clube)']]) {
+    const M = regrasComValor(N, regra, valor); if (!M) continue;
+    N = M; feito.push(rotulo);
+    for (const [id, d] of prev(regra, mes)) {
+      if (d.fixo === true || d.manual) continue;
+      const novo = { ...d, alteradoEm: agora };
+      if (d.orcamento != null) { novo.orcamento = valor; novo.valor = Math.max(0, cent(valor) - (consumo.get(id) || 0)) / 100; } else novo.valor = valor;
+      itens.push({ id, antes: d, depois: novo });
+    }
+  }
+  if (!feito.length) return null;
+  const config = [];
+  if (N !== R) config.push({ id: 'regras', antes: R, depois: N });
+  if (NA !== A) config.push({ id: 'revisao-assinaturas', antes: A, depois: NA });
+  if (Object.keys(exc).length !== Object.keys(S2.excluidas || {}).length) config.push({ id: 'revisao-series', antes: S2, depois: { ...S2, excluidas: exc } });
+  return { itens, config, feito };
 }
