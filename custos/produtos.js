@@ -12,7 +12,7 @@
 //   todos os kits mudam). Preço pela regra do kit (regras-kit.js), igual ao Orçar kit.
 // - Drip da Drip Coffee Label: uma ficha por material (sachê impresso), mais a embalagem do pedido, e a margem em cada faixa
 //   da tabela do site (personalizado, arte pronta e com o seu texto, Kit de Natal).
-import { num, sa, custoFicha, custoDoNome, taxasDaVenda } from './modelo.js';
+import { num, sa, custoFicha, custoLinhas, custoDoNome, taxasDaVenda } from './modelo.js';
 import { categoriaDe, ehCaixa, precoDoKit } from '../regras-kit.js';
 
 const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
@@ -26,34 +26,53 @@ export const MATERIAIS = [
 ];
 export const NOME_MONTAGEM = 'Montagem padrão do kit de presente';
 export const NOME_PEDIDO_DRIP = 'Embalagem e envio do pedido de drip';
-// devolve as operações para gravar (insumos e fichas que ainda não existem). Só roda uma vez (meta.basesProdutos).
+export const SACHES_POR_CAIXA = 50; // "Os 50 drips vão em uma caixa, com o cartão de envio A6" (briefing do projeto da Drip)
+export const BASES_V = 2;
+const OBS_SACHE_V1 = 'Base dos drips personalizados, arte pronta e com o seu texto. Confira os lados impressos.';
+const OBS_SACHE = 'Base dos drips personalizados, arte pronta e com o seu texto. 2 lados impressos: a arte na frente e o fundo padrão no verso (projeto da Drip: fundo padrão do sachê é a base do verso; Pitágoras "frente e verso"). Confira.';
+const OBS_PEDIDO_V1 = 'Uma por pedido de drip (a caixa em que os sachês vão). Inclua os itens.';
+const OBS_PEDIDO = 'Um por pedido de drip. Os sachês vão em caixa de 50 (uma caixa a cada 50 sachês) com o cartão de envio A6 (briefing do projeto da Drip). Preencha o custo da caixa e do cartão em Insumos.';
+const OBS_PREMIUM = 'Estimativa a confirmar: o projeto da Drip anota R$ 3,00 por sachê pronto no Kraft Clássico e R$ 3,50 nos premium (com imposto), R$ 0,50 a mais; aqui = sachê 10x12 kraft + R$ 0,50.';
+// devolve as operações para gravar (insumos e fichas que ainda não existem, e o ajuste da v1 nas fichas que ninguém mexeu).
+// Roda uma vez por versão (meta.basesV).
 export function basesQueFaltam(D, { agora = '' } = {}) {
-  if (D.meta?.basesProdutos) return [];
+  if (num(D.meta?.basesV) >= BASES_V) return [];
   const ops = [], ins = [...D.insumos.values()], tem = p => !!fichaPorPapel(D, p);
   const achar = re => ins.find(i => re.test(sa(i.nome)));
   const L = (i, q) => (i ? [{ ref: `i:${i.id}`, qtd: q }] : []);
-  const novoIns = (id, nome, grupo, obs) => {
-    const ja = ins.find(i => sa(i.nome) === sa(nome)); if (ja) return ja;
-    const d = { nome, grupo, unidade: 'un', custo: '', perda: 0, origem: 'manual', obs, criadoEm: agora };
+  const novoIns = (id, nome, grupo, obs, custo = '') => {
+    const ja = ins.find(i => sa(i.nome) === sa(nome));
+    if (ja) { if (num(ja.custo) == null && custo !== '' && ja.obs === 'Falta o custo por sachê') { const d = { ...ja, custo, obs }; delete d.id; ops.push({ id: `i-${ja.id}`, dados: d }); Object.assign(ja, { custo, obs }); } return ja; }
+    const d = { nome, grupo, unidade: 'un', custo, perda: 0, origem: 'manual', obs, criadoEm: agora };
     ops.push({ id: `i-${id}`, dados: d }); const x = { id, ...d }; ins.push(x); return x;
   };
   const cafe = ins.find(i => i.principal) || ins.find(i => i.grupo === 'Café' && i.unidade === 'kg');
   const filtro = achar(/filtro/), impr = achar(/impress.*(drip|lado)|lado.*impress/);
   const kc = achar(/sache.*10 ?x ?12|sache.*kraft(?!.*premium)/) || achar(/sache.*drip|drip.*sache/);
-  const kp = achar(/sache.*kraft premium|sache.*10 ?x ?15.*kraft/) || novoIns('msache-kp', 'Sachê Drip Coffee 10x15 Kraft Premium', 'Embalagem', 'Falta o custo por sachê');
-  const bp = achar(/sache.*branco/) || novoIns('msache-bp', 'Sachê Drip Coffee 10x15 Branco Premium', 'Embalagem', 'Falta o custo por sachê');
+  const kcUn = kc ? num(kc.custo) : null, est = kcUn != null ? r2(kcUn + 0.5) : '';
+  const kp = achar(/sache.*kraft premium|sache.*10 ?x ?15.*kraft/) || novoIns('msache-kp', 'Sachê Drip Coffee 10x15 Kraft Premium', 'Embalagem', est === '' ? 'Falta o custo por sachê' : OBS_PREMIUM, est);
+  const bp = achar(/sache.*branco/) || novoIns('msache-bp', 'Sachê Drip Coffee 10x15 Branco Premium', 'Embalagem', est === '' ? 'Falta o custo por sachê' : OBS_PREMIUM, est);
+  // insumos da v1 sem custo: entra a estimativa
+  if (est !== '') for (const x of [kp, bp]) if (x && /^msache/.test(x.id)) novoIns(x.id, x.nome, x.grupo, OBS_PREMIUM, est);
+  const caixa = achar(/caixa.*envio.*drip|caixa.*50.*sache/) || novoIns('mcx-drip50', 'Caixa de envio dos drips (50 sachês)', 'Embalagem', 'Uma caixa a cada 50 sachês. Falta o custo.');
+  const cartao = achar(/cartao.*envio|cartao.*a6/) || novoIns('mcartao-a6', 'Cartão de envio A6', 'Impressão', 'Um por pedido de drip. Falta o custo.');
   const drip1 = fichaPorPapel(D, 'drip1'), cxDrip = achar(/^cx drip|caixa drip/);
   const ficha = (id, dados) => ops.push({ id: `p-${id}`, dados: { vendidoComo: [], criadoEm: agora, ...dados } });
-  // sachê impresso de cada material = café 10 g + filtro + sachê + 1 lado impresso (o Kraft Clássico usa o Drip de 1 sachê)
+  const ajustar = (f, dados) => { const d = { ...f, ...dados, atualizadoEm: agora }; delete d.id; ops.push({ id: `p-${f.id}`, dados: d }); };
+  // sachê impresso de cada material = café 10 g + filtro + sachê + 2 lados impressos (o Kraft Clássico usa o Drip de 1 sachê)
   const sache = (m, saco) => (m.papel === 'sache-kc' && drip1 ? [{ ref: `p:${drip1.id}`, qtd: 1 }] : [...L(cafe, 10), ...L(filtro, 1), ...L(saco, 1)]);
   for (const [m, saco] of [[MATERIAIS[0], kc], [MATERIAIS[1], kp], [MATERIAIS[2], bp]]) {
-    if (tem(m.papel)) continue;
-    ficha(m.papel, { nome: `Sachê ${m.nome} impresso (1 drip)`, tipo: 'Drip', papel: m.papel, linhas: [...sache(m, saco), ...L(impr, 1)], obs: 'Base dos drips personalizados, arte pronta e com o seu texto. Confira os lados impressos.' });
+    const f = fichaPorPapel(D, m.papel);
+    if (!f) ficha(m.papel, { nome: `Sachê ${m.nome} impresso (1 drip)`, tipo: 'Drip', papel: m.papel, linhas: [...sache(m, saco), ...L(impr, 2)], obs: OBS_SACHE });
+    else if (f.obs === OBS_SACHE_V1 && impr) ajustar(f, { obs: OBS_SACHE, linhas: (f.linhas || []).map(l => (l.ref === `i:${impr.id}` && Number(l.qtd) === 1 ? { ...l, qtd: 2 } : l)) });
   }
-  if (!tem('pedido-drip')) ficha('pedido-drip', { nome: NOME_PEDIDO_DRIP, tipo: 'Embalagem', papel: 'pedido-drip', linhas: [], obs: 'Uma por pedido de drip (a caixa em que os sachês vão). Inclua os itens.' });
+  const linhasPedido = [...L(caixa, 1), ...L(cartao, 1)];
+  const fp = fichaPorPapel(D, 'pedido-drip');
+  if (!fp) ficha('pedido-drip', { nome: NOME_PEDIDO_DRIP, tipo: 'Embalagem', papel: 'pedido-drip', linhas: linhasPedido, obs: OBS_PEDIDO });
+  else if (fp.obs === OBS_PEDIDO_V1 && !(fp.linhas || []).length) ajustar(fp, { linhas: linhasPedido, obs: OBS_PEDIDO });
   if (!tem('drip-pers')) ficha('drip-pers', { nome: 'Drip personalizado (caixa com 10)', tipo: 'Drip', papel: 'drip-pers', linhas: [{ ref: `p:${fichaPorPapel(D, 'sache-kc')?.id || 'sache-kc'}`, qtd: 10 }, ...L(cxDrip, 1)], obs: 'Usado no catálogo do kit.' });
-  if (!tem('kit')) ficha('montagem-kit', { nome: NOME_MONTAGEM, tipo: 'Kit', papel: 'kit', linhas: [...L(achar(/papel/), 1), ...L(achar(/^cards?/), 1)], obs: 'A mesma para todos os kits de presente: mudou aqui, todos os kits mudam. Confira os itens.' });
-  ops.push({ id: 'meta', dados: { ...(D.meta || {}), basesProdutos: agora || true } });
+  if (!tem('kit')) ficha('montagem-kit', { nome: NOME_MONTAGEM, tipo: 'Kit', papel: 'kit', linhas: [...L(achar(/papel/), 1), ...L(achar(/^cards?/), 1)], obs: 'A mesma para todos os kits de presente: mudou aqui, todos os kits mudam. Cartão com mensagem vai sem custo para o cliente (Adriano, 29/11). Confira os itens.' });
+  ops.push({ id: 'meta', dados: { ...(D.meta || {}), basesProdutos: D.meta?.basesProdutos || agora || true, basesV: BASES_V } });
   return ops;
 }
 
@@ -170,7 +189,11 @@ export function custosDrip(D, extra = {}) {
   const out = {};
   for (const m of MATERIAIS) { const f = fichaPorPapel(D, m.papel), c = f ? custoFicha(f, D, extra) : null; out[m.id] = { ficha: f, custo: c ? c.total : null, semCusto: c?.semCusto || [] }; }
   const p = fichaPorPapel(D, 'pedido-drip'), cp = p ? custoFicha(p, D, extra) : null;
-  return { materiais: out, pedido: { ficha: p, custo: cp ? cp.total : 0, vazio: !p || !(p.linhas || []).length } };
+  // a caixa entra uma vez a cada 50 sachês; o resto (cartão etc.) uma vez por pedido
+  const ehCx = l => String(l.ref).startsWith('i:') && /caixa/.test(sa(D.insumos.get(String(l.ref).slice(2))?.nome));
+  const cx = p ? custoLinhas((p.linhas || []).filter(ehCx), D, extra).total : 0, total = cp ? cp.total : 0;
+  const porQtd = q => r2(total - cx + cx * Math.max(1, Math.ceil((Number(q) || 0) / SACHES_POR_CAIXA)));
+  return { materiais: out, pedido: { ficha: p, custo: total, porQtd, semCusto: cp?.semCusto || [], vazio: !p || !(p.linhas || []).length } };
 }
 // margem em cada faixa: o pedido com a menor quantidade da faixa (custo da embalagem do pedido dividido pelos sachês),
 // pago no cartão (taxa e imposto). Nada aqui muda preço: o preço é o da tabela.
@@ -181,7 +204,7 @@ export function margensDrip(D, extra = {}, tabela = TABELA_DRIP, { forma = 'cart
       const cm = C.materiais[m.id];
       const faixas = (tabela[linha]?.faixas?.[m.id] || []).map(([q, preco]) => {
         if (cm.custo == null) return { q, preco, custo: null };
-        const custo = cm.custo + C.pedido.custo / q, receita = preco * q, T = taxasDaVenda(receita, forma, extra.T || {});
+        const custo = cm.custo + C.pedido.porQtd(q) / q, receita = preco * q, T = taxasDaVenda(receita, forma, extra.T || {});
         const sobra = (receita - custo * q - T.taxa - T.imposto) / q;
         return { q, preco, custo: r2(custo), taxas: r2((T.taxa + T.imposto) / q), sobra: r2(sobra), margem: preco ? sobra / preco : null };
       });
@@ -191,7 +214,7 @@ export function margensDrip(D, extra = {}, tabela = TABELA_DRIP, { forma = 'cart
   // Kit de Natal
   const kn = tabela.kitNatal || TABELA_DRIP.kitNatal, n = num(kn.saches) || 20;
   const pq = precoNaFaixa(tabela.pronta?.faixas?.['kraft-premium'], n);
-  let custo = C.pedido.custo, falta = false;
+  let custo = C.pedido.porQtd(n), falta = false;
   for (const [mat, q] of Object.entries(kn.material || {})) { const c = C.materiais[mat]?.custo; if (c == null) falta = true; else custo += c * q; }
   const preco = pq != null ? r2(pq * n) : null, T = preco ? taxasDaVenda(preco, forma, extra.T || {}) : { taxa: 0, imposto: 0 };
   const sobra = preco != null && !falta ? r2(preco - custo - T.taxa - T.imposto) : null;
