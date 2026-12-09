@@ -111,10 +111,13 @@ export function criarKits(ctx) {
       (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
   }
 
+  // custo de um produto: o que a tela Custos calcula pela ficha (cafés e drips: custoCalc), senão o custo de compra digitado
+  const custoDe = i => (Number(i?.custoCalc) > 0 ? Number(i.custoCalc) : Number(i?.custo) || 0);
+
   function linhas() {
     return itensOrdenados()
       .filter(i => !ehCaixa(i) && (k.qtd[i.id] || 0) > 0)
-      .map(i => ({ id: i.id, nome: i.nome, categoria: categoriaDe(i.categoria), foto: i.foto || '', qtd: k.qtd[i.id], preco: Number(i.preco) || 0, custo: Number(i.custo) || 0, temCusto: Number(i.custo) > 0 }));
+      .map(i => ({ id: i.id, nome: i.nome, categoria: categoriaDe(i.categoria), foto: i.foto || '', qtd: k.qtd[i.id], preco: Number(i.preco) || 0, custo: custoDe(i), temCusto: custoDe(i) > 0 }));
   }
 
   // percentuais do dia (só para a equipe): ficam guardados no aparelho para não digitar toda vez
@@ -128,7 +131,8 @@ export function criarKits(ctx) {
   function totais() {
     const ls = linhas();
     const cx = caixaAtual();
-    const cxPreco = Number(cx?.preco) || 0, cxCusto = Number(cx?.custo) || 0;
+    // a caixa leva a montagem padrão do kit (papel de seda, card…), calculada na tela Custos
+    const cxPreco = Number(cx?.preco) || 0, cxCusto = custoDe(cx) > 0 ? custoDe(cx) + (Number(cx?.custoMontagem) || 0) : 0;
     // Regra dos cafés (regras-kit.js): cafés abaixo do limite → +10% sobre o valor calculado
     const { base, cafes, acrescimo, preco } = precoDoKit(ls, cxPreco);
     const custo = arred(ls.reduce((s, l) => s + l.custo * l.qtd, 0) + cxCusto);
@@ -817,6 +821,8 @@ export function criarKits(ctx) {
       `<label><input type="radio" name="categoria" value="${esc(c)}" ${c === cat ? 'checked' : ''}><span>${esc(c)}</span></label>`).join('');
     formItem.preco.value = paraCampo(doc?.preco);
     formItem.custo.value = paraCampo(doc?.custo);
+    // café e drip: o custo sai da ficha na tela Custos (herda o café e a embalagem); o digitado aqui fica de reserva
+    formItem.custo.placeholder = Number(doc?.custoCalc) > 0 ? `Pela ficha em Custos: ${dinheiro(Number(doc.custoCalc))}` : 'Opcional';
     formItem.cliente.checked = doc ? marcadoCliente(doc) : true;
     renderFotoItem(); renderFotoPrincipal(); mostrarCampoCaixa();
     dlgItem.showModal();

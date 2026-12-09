@@ -251,6 +251,7 @@ const custos = criarCustos({
   gravarConfig: (id, d) => fluxo.gravarConfig(id, d),
   toast: (...a) => toast(...a),
   quem: () => quem(),
+  irPara: area => irPara(area),
 });
 
 // ---------------- Notas (anotações e pendências) ----------------

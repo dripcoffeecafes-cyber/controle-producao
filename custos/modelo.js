@@ -80,7 +80,7 @@ export const custoDeCompra = (ins, extra = {}) => (ins?.origem === 'fluxo' && ex
 
 // custo de uma lista de linhas: total, por grupo, por categoria do fluxo, gramas de café e as linhas abertas
 export function custoLinhas(linhas, D, extra = {}, prof = 0) {
-  const R = { total: 0, porGrupo: {}, porCategoria: {}, cafeG: 0, itens: [], faltam: [] };
+  const R = { total: 0, porGrupo: {}, porCategoria: {}, cafeG: 0, itens: [], faltam: [], semCusto: [] };
   if (prof > 6) return R; // ficha dentro de ficha dentro de ficha... (evita laço)
   for (const l of linhas || []) {
     const q = num(l.qtd) ?? 0, [tipo, ref] = String(l.ref || '').split(/:(.*)/s);
@@ -90,6 +90,7 @@ export function custoLinhas(linhas, D, extra = {}, prof = 0) {
       const v = custoUso(ins, extra) * q, g = ins.grupo || 'Outro', cat = CATEGORIA_DO_GRUPO[g] || 'insumos';
       R.total += v; R.porGrupo[g] = (R.porGrupo[g] || 0) + v; R.porCategoria[cat] = (R.porCategoria[cat] || 0) + v;
       if (g === 'Café' && ins.unidade === 'kg') R.cafeG += q;
+      if (q && !(ins.origem === 'fluxo' && extra.cafeKg) && num(ins.custo) == null && !R.semCusto.includes(ins.nome)) R.semCusto.push(ins.nome);
       R.itens.push({ ref: l.ref, nome: ins.nome, qtd: q, uso: (UNIDADES[ins.unidade] || UNIDADES.un).uso, valor: v });
     } else if (tipo === 'p') {
       const f = D.fichas.get(ref);
@@ -99,6 +100,7 @@ export function custoLinhas(linhas, D, extra = {}, prof = 0) {
       for (const [k, v] of Object.entries(s.porGrupo)) R.porGrupo[k] = (R.porGrupo[k] || 0) + v * q;
       for (const [k, v] of Object.entries(s.porCategoria)) R.porCategoria[k] = (R.porCategoria[k] || 0) + v * q;
       R.faltam.push(...s.faltam);
+      if (q) for (const n of s.semCusto) if (!R.semCusto.includes(n)) R.semCusto.push(n);
       R.itens.push({ ref: l.ref, nome: f.nome, qtd: q, uso: 'un', valor: s.total * q, ficha: true });
     }
   }
@@ -330,19 +332,49 @@ export function fichaDoItem(nome, D) {
   for (const f of D.fichas.values()) if (sa(f.nome) === t) return f;
   return null;
 }
-export function custoDaVenda(v, D, { planoDaAssinatura = new Map(), extra = {} } = {}) {
-  let custo = 0, sem = [], fonte = 'ficha';
+// Produto novo entra sozinho (Adriano, 09/12/2026: "precisamos estar preparados para o lançamento de novos produtos, isso
+// deve estar automatizado"): um café ou drip sem ficha própria usa a ficha-base do tipo dele, pelo nome. Todos os pacotes são
+// de 250 g; drip de 1 sachê, caixa com 10 ou caixa personalizada. Devolve a ficha ou null (aí vale o custo digitado).
+export function fichaPeloTipo(nome, D, { categoria = '' } = {}) {
+  const t = sa(nome); if (!t) return null;
+  const papel = p => [...D.fichas.values()].find(f => f.papel === p) || null;
+  if (/\bdrip/.test(t)) {
+    const caixa = /\b10 sache|\bcaixa\b|\bcx\b/.test(t);
+    if (/personaliz/.test(t) && caixa) return papel('drip-pers') || papel('drip');
+    // drip da Drip Coffee Label (personalizado, arte pronta, com o seu texto, Kit de Natal): vendido por sachê, pelo material
+    if (/personaliz|arte|seu texto|adaptav|natal|kraft|branco/.test(t)) return papel(/branco/.test(t) ? 'sache-bp' : /premium/.test(t) ? 'sache-kp' : 'sache-kc') || papel('drip1');
+    if (/\b1 sache|\bunidade\b|\bavuls/.test(t)) return papel('drip1');
+    return papel('drip');
+  }
+  const naoCafe = /xicara|caneca|coador|moedor|prensa|presca|caixa|kit|filtro|chaleira|balanca|garrafa/.test(t);
+  if (!naoCafe && (/\b250 ?g\b/.test(t) || (categoria === 'Cafés' && /cafe|microlote|blend/.test(t)))) return papel('cafe250');
+  return null;
+}
+// item vendido ou do catálogo: ficha ligada pelo nome, senão a ficha do tipo, senão o custo digitado no catálogo (revenda)
+export function custoDoNome(nome, D, extra = {}, { catalogo = [], categoria = '' } = {}) {
+  const lig = fichaDoItem(nome, D);
+  if (lig) return { custo: custoFicha(lig, D, extra).total, fonte: 'ficha', ficha: lig };
+  const it = catalogo.find(i => sa(i.nome) === sa(nome));
+  const tipo = fichaPeloTipo(nome, D, { categoria: categoria || it?.categoria || '' });
+  if (tipo) return { custo: custoFicha(tipo, D, extra).total, fonte: 'tipo', ficha: tipo };
+  const m = num(it?.custo);
+  if (m != null && m > 0) return { custo: m, fonte: 'catalogo', item: it };
+  return { custo: null, fonte: null };
+}
+export function custoDaVenda(v, D, { planoDaAssinatura = new Map(), extra = {}, catalogo = [] } = {}) {
+  let custo = 0, sem = [], fonte = 'ficha', estimado = [];
   const plano = v.assinatura ? planoDaAssinatura.get(String(v.assinatura)) : null;
   if (plano) custo = custoConfig(configDoPlano(plano, D), D, extra).total, fonte = 'assinatura';
   else for (const it of v.itens || []) {
-    const f = fichaDoItem(it.nome, D);
-    if (!f) { sem.push(it.nome); continue; }
-    custo += custoFicha(f, D, extra).total * (num(it.qtd) || 1);
+    const c = custoDoNome(it.nome, D, extra, { catalogo });
+    if (c.custo == null) { sem.push(it.nome); continue; }
+    if (c.fonte !== 'ficha') estimado.push(it.nome);
+    custo += c.custo * (num(it.qtd) || 1);
   }
   const forma = formaDe(v.forma, v.canal), T = taxasDaVenda(num(v.valor) || 0, forma, extra.T || taxasEfetivas(D.taxas, { impostoPct: extra.impostoAuto }));
   const valor = num(v.valor) || 0;
   return { custo: r2(custo), taxa: T.taxa, imposto: T.imposto, sobra: r2(valor - custo - T.taxa - T.imposto), margem: valor ? (valor - custo - T.taxa - T.imposto) / valor : null,
-    sem, completo: !sem.length, fonte, forma };
+    sem, estimado, completo: !sem.length, fonte, forma };
 }
 
 // ---------- primeira vez: traz os insumos e as fichas da tela antiga e monta as bases ----------
