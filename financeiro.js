@@ -1,5 +1,5 @@
 // Financeiro (Etapa 1 do app de gestão): o que ainda vai cair na conta, por dia e por fonte.
-// Quem grava os números é o coletor (repositório privado gestao-coletor), de hora em hora, só leitura
+// Quem grava os números é o coletor (repositório privado gestao-coletor), a cada 2 horas de dia, só leitura
 // no Pagar.me e no Mercado Pago. O app só lê o documento financeiro/recebiveis.
 // Só aparece para quem tem financeiro: true em membros/{uid} (o administrador liga em Ajustes > Equipe).
 
@@ -45,7 +45,7 @@ function haQuanto(isoHora) {
   if (h < 24) return `há ${h} h`;
   return `em ${t.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} às ${t.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
 }
-const velho = isoHora => (Date.now() - new Date(isoHora)) > 3 * 3600 * 1000; // de dia o coletor roda de hora em hora
+const velho = isoHora => (Date.now() - new Date(isoHora)) > 5 * 3600 * 1000; // de dia o coletor roda a cada 2 horas
 
 // Soma dos próximos N dias a partir de hoje (a coleta pode ter sido ontem: dias passados não contam)
 export function totais(dados, hoje = hojeISO()) {

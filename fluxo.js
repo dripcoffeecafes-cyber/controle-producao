@@ -24,12 +24,12 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hojeISO = () => iso(new Date());
 const NOMES_COL = ['lancamentos', 'contas', 'categorias', 'config', 'registro'];
-// Coleta atrasada: o coletor roda de hora em hora das 7h às 22h e uma vez às 3h (horário de Brasília; README do gestao-coletor).
-// De dia, mais de 3 horas sem coleta é atraso; de noite e de manhã cedo, mais de 7 (o intervalo normal chega a 5).
+// Coleta atrasada: o coletor roda a cada 2 horas das 7h às 21h e uma vez às 3h (horário de Brasília; README do gestao-coletor).
+// De dia, mais de 5 horas sem coleta é atraso (duas rodadas perdidas); de noite e de manhã cedo, mais de 9 (o intervalo normal chega a 6).
 export function coletaAtrasada(isoHora, agora = new Date()) {
   const t = new Date(isoHora); if (!isoHora || isNaN(t)) return false;
   const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(agora));
-  return (agora - t) / 3600000 > (h >= 10 && h <= 22 ? 3 : 7);
+  return (agora - t) / 3600000 > (h >= 10 && h <= 22 ? 5 : 9);
 }
 function haQuantoColeta(isoHora, agora = new Date()) {
   const t = new Date(isoHora), min = Math.round((agora - t) / 60000);
@@ -231,7 +231,7 @@ export function criarFluxo(ctx) {
   const erroGravar = e => (e?.code === 'permission-denied' ? 'Sem permissão para gravar no fluxo de caixa.' : 'Não consegui gravar. Confira a internet e tente de novo.');
 
   // ---------- conciliação automática (Pagar.me e Mercado Pago) ----------
-  // O coletor grava de hora em hora durante o dia o que cada conta tem a liberar e o que já liberou; quando chega uma leitura nova,
+  // O coletor grava a cada 2 horas durante o dia o que cada conta tem a liberar e o que já liberou; quando chega uma leitura nova,
   // o app concilia sozinho com o mesmo motor da importação: linha já conhecida é ignorada, previsto cujo dia chegou vira
   // realizado, linha nova vira lançamento (no futuro fica previsto) e o que foge do padrão vai para Pendentes.
   const FONTES = {
@@ -844,7 +844,7 @@ export function criarFluxo(ctx) {
             <li><span>Pagar.me (pelo coletor)</span><b>${auto.pagarmeRodouEm ? esc(quando(auto.pagarmeRodouEm)) : S.pg ? 'ao abrir' : 'aguardando'}</b></li>
             <li><span>Mercado Pago e Mercado Livre (pelo coletor)</span><b>${auto.mercadopagoRodouEm ? esc(quando(auto.mercadopagoRodouEm)) : S.mp ? 'ao abrir' : 'aguardando'}</b></li>
           </ul>
-          <p class="ge-nota">Pagar.me e Mercado Pago entram sozinhos: o coletor lê as duas contas de hora em hora durante o dia e o que é novo vira lançamento (o que libera no futuro fica previsto e vira realizado no dia). O saque do Mercado Pago para o Sicredi entra como transferência (pelo relatório de liberações do Mercado Pago ou pelo extrato do Sicredi, o que chegar primeiro), e a taxa de antecipação entra como despesa.${auto.pagarme ? ` Pagar.me na última rodada: ${auto.pagarme.lidas} linhas lidas, ${auto.pagarme.gravados} gravados.` : ''}${auto.mercadopago ? ` Mercado Pago: ${auto.mercadopago.lidas} linhas lidas, ${auto.mercadopago.gravados} gravados.` : ''}</p>${saldoMP(auto.mercadopago?.saldo)}`)}
+          <p class="ge-nota">Pagar.me e Mercado Pago entram sozinhos: o coletor lê as duas contas a cada 2 horas durante o dia e o que é novo vira lançamento (o que libera no futuro fica previsto e vira realizado no dia). O saque do Mercado Pago para o Sicredi entra como transferência (pelo relatório de liberações do Mercado Pago ou pelo extrato do Sicredi, o que chegar primeiro), e a taxa de antecipação entra como despesa.${auto.pagarme ? ` Pagar.me na última rodada: ${auto.pagarme.lidas} linhas lidas, ${auto.pagarme.gravados} gravados.` : ''}${auto.mercadopago ? ` Mercado Pago: ${auto.mercadopago.lidas} linhas lidas, ${auto.mercadopago.gravados} gravados.` : ''}</p>${saldoMP(auto.mercadopago?.saldo)}`)}
       </div>
       ${ultimo ? cartao('Última gravação', `<p class="ge-nota fx-nota-topo">${esc(ultimo.r.titulo)} · ${esc(quando(ultimo.r.em))}${ultimo.r.por ? ` · ${esc(ultimo.r.por)}` : ''}</p>
         <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx="desfazer">${S.armado === 'desfazer' ? `Confirmar: desfazer ${ultimo.r.n} ${ultimo.r.n === 1 ? 'alteração' : 'alterações'}` : 'Desfazer'}</button></div>`) : ''}`;

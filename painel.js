@@ -1,5 +1,5 @@
 // Painéis de gestão: Painel (visão geral), Vendas e Clientes.
-// Lê vendas/* e financeiro/recebiveis (gravados de hora em hora pelo coletor gestao-coletor).
+// Lê vendas/* e financeiro/recebiveis (gravados a cada coleta pelo coletor gestao-coletor).
 // Só aparece para quem tem financeiro: true no perfil. Só leitura: nada é gravado aqui. O cadastro de clientes vem só
 // da Betalabs (vendas/clientes_betalabs_pN, copiado pelo coletor); venda sem cliente da Betalabs é "Cliente não informado".
 import * as M from './vendas-modelo.js';
