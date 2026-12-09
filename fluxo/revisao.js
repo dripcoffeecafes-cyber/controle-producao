@@ -21,6 +21,7 @@ export const ORIGENS = {
   par: 'Parcelas',
   rel: 'A liberar na Pagar.me ou no Mercado Pago',
   fatura: 'Compra no cartão',
+  pgfatura: 'Pagamento da fatura do cartão',
   importado: 'Veio de extrato ou fatura',
   manual: 'Lançado à mão no app',
   painel: 'Veio do painel antigo',
@@ -49,10 +50,15 @@ export function grupoDe(id, d, { R = {}, rel = () => false, cartao = () => false
     const sug = kind === 'fixa' && (R.fixas || []).some(f => f.sufixo === r && f.sugerida);
     return { key: `r|${r}`, kind, regra: r, ...(sug ? { sugerida: true } : {}) };
   }
-  // soma das assinaturas por forma (cartão, Pix, boleto, depósito) que nasceu no painel antigo: o lançamento é o mesmo que
-  // as regras mantêm com o valor da Betalabs (mesmo código, AAAAMMDD-asct), só ficou com a origem antiga. É automático.
+  // Previsto que nasceu no painel antigo e hoje é mantido pelas regras: é o mesmo lançamento (mesmo código, AAAAMMDD-asct,
+  // -cafo, -ctbl...), só ficou com a origem antiga e às vezes sem o campo regra. Vale o fim do código: soma das assinaturas
+  // por forma, orçamento calculado (café, frete, DAS, taxas, anúncios) ou conta fixa das regras.
   const suf = d.regra || (/^\d{8}-([a-z0-9]+)$/.exec(String(id)) || [])[1];
-  if (AGREGADAS.has(suf) && !d.repete && !d.repeteDe && !d.parcelas?.de && d.origem !== 'integracao') return { key: `r|${suf}`, kind: 'agregada', regra: suf };
+  if (suf && !d.repete && !d.repeteDe && !d.parcelas?.de && d.origem !== 'integracao' && !importado(d)) {
+    if (AGREGADAS.has(suf)) return { key: `r|${suf}`, kind: 'agregada', regra: suf };
+    if (ORCAMENTOS.has(suf)) return { key: `r|${suf}`, kind: 'orc', regra: suf };
+    if (fixas.has(suf)) return { key: `r|${suf}`, kind: 'fixa', regra: suf };
+  }
   if (d.repeteDe) return { key: `rep|${d.repeteDe}`, kind: 'rep', base: d.repeteDe };
   if (d.repete) return { key: `rep|${id}`, kind: 'rep', base: id };
   if (d.parcelas?.de) return { key: `par|${d.parcelas.de}`, kind: 'par' };
@@ -60,6 +66,8 @@ export function grupoDe(id, d, { R = {}, rel = () => false, cartao = () => false
     const kind = d.fonte === 'betalabs-pedido' ? 'pedido' : d.fonte === 'betalabs-assinatura' ? 'assmes' : 'venda';
     return { key: `u|${id}`, kind };
   }
+  // pagamento da fatura: transferência para a conta do cartão; o valor é a soma das compras da fatura
+  if (d.tipo === 'transferencia' && cartao(d.contaDestino)) return { key: `u|${id}`, kind: 'pgfatura' };
   if (rel(d.conta) && importado(d)) return { key: `rel|${d.conta}|${String(d.data || '').slice(0, 7)}`, kind: 'rel' };
   if (cartao(d.conta) && d.tipo !== 'transferencia') return { key: `u|${id}`, kind: importado(d) ? 'fatura' : aMao(d) };
   return { key: `u|${id}`, kind: importado(d) ? 'importado' : aMao(d) };
@@ -73,7 +81,7 @@ const AVULSOS = new Set(['painel', 'manual', 'importado', 'fatura']);
 const MESES = /\b(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b(\/\d{2,4})?/g;
 export const semMes = t => limparRotulo(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/\b\d{1,2}\/\d{2,4}\b/g, ' ').replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, ' ').replace(MESES, ' ').replace(/\b20\d{2}\b/g, ' ')
-  .replace(/[^a-z0-9]+/g, ' ').trim();
+  .replace(/,?\s*parcela \d+ de \d+/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
 export const chaveSemelhante = (kind, l) => `s|${kind}|${l.tipo}|${l.conta}|${l.categoria}|${semMes(l.descricao || l.contraparte)}`;
 
 export function agrupar(lancs, op = {}) {
@@ -108,10 +116,12 @@ export function assinatura(g) {
   if (g.kind === 'orc' || g.kind === 'agregada' || g.kind === 'rel') return base.join('|'); // estimativas: o valor muda todo mês
   return [...base, [...g.valores].sort((a, b) => a - b).join(',')].join('|');
 }
-// O que vem sozinho das integrações (Betalabs, Pagar.me, Mercado Pago, venda direta) não pede conferência (Adriano,
-// 09/12/2026: "o que é via api eu não preciso conferir, isso só me dá trabalho desnecessario"). Continua na previsão e
-// aparece em "Todos"; só o que é lançado à mão, veio do painel antigo, de arquivo ou depende de regra dele fica para conferir.
-const VIA_API = new Set(['pedido', 'assmes', 'bl', 'agregada', 'rel', 'venda']);
+// O que vem sozinho não pede conferência (Adriano, 09/12/2026: "o que é via api eu não preciso conferir, isso só me dá
+// trabalho desnecessario"; e, nas despesas, "aqui devemos zerar o que é automatico"): integrações (Betalabs, Pagar.me,
+// Mercado Pago, venda direta), o que o sistema calcula (custo do Clube pela tela Custos, DAS, taxas, anúncios), a compra que
+// já está na fatura do cartão e o pagamento da fatura. Continua na previsão e aparece em "Todos"; fica para conferir só o
+// que é dele: lançado à mão, parcelas e dívidas do painel antigo ou de extrato, e conta fixa nova.
+const VIA_API = new Set(['pedido', 'assmes', 'bl', 'agregada', 'rel', 'venda', 'orc', 'fatura', 'pgfatura']);
 export const viaApi = g => VIA_API.has(g.kind);
 export function situacao(g, conferidos = {}) {
   if (viaApi(g)) return 'api';

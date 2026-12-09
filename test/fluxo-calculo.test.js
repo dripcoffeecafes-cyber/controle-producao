@@ -132,8 +132,8 @@ test('ajuste do projetado de 09/12: permuta e BNI saem do mês que vem em diante
 // Adriano, 09/12/2026: "o que é via api eu não preciso conferir, isso só me dá trabalho desnecessario".
 test('Revisar previstos: o que vem das integrações não pede conferência; o que é manual ou de regra pede', async () => {
   const { situacao, viaApi } = await import('../fluxo/revisao.js');
-  for (const kind of ['pedido', 'assmes', 'bl', 'agregada', 'rel', 'venda']) { assert.equal(viaApi({ kind }), true); assert.equal(situacao({ kind, key: 'k' }, {}), 'api'); }
-  for (const kind of ['fixa', 'offline', 'orc', 'rep', 'par', 'manual', 'painel', 'importado', 'fatura']) { assert.equal(viaApi({ kind }), false); assert.equal(situacao({ kind, key: 'k' }, {}), 'conferir'); }
+  for (const kind of ['pedido', 'assmes', 'bl', 'agregada', 'rel', 'venda', 'orc', 'fatura', 'pgfatura']) { assert.equal(viaApi({ kind }), true); assert.equal(situacao({ kind, key: 'k' }, {}), 'api'); }
+  for (const kind of ['fixa', 'offline', 'rep', 'par', 'manual', 'painel', 'importado']) { assert.equal(viaApi({ kind }), false); assert.equal(situacao({ kind, key: 'k' }, {}), 'conferir'); }
 });
 
 // Adriano, 09/12/2026: "todas as assinaturas hoje são gerenciadas pelo api da beta, então todos os lançamentos manuais
@@ -184,4 +184,25 @@ test('Revisar previstos: a soma das assinaturas no cartão que veio do painel an
   // o resto do painel antigo continua igual: COC e contas fixas antigas pedem conferência
   assert.equal(grupoDe('20270110-coc1', { origem: 'chat', tipo: 'entrada', conta: 'carteira' }, {}).kind, 'painel');
   assert.equal(grupoDe('20270105-ctbl', { origem: 'chat', tipo: 'saida', conta: 'sicredi' }, {}).kind, 'painel');
+});
+
+test('revisar previstos (v99): despesa automática não pede conferência', async () => {
+  const { grupoDe, viaApi, agrupar, situacao } = await import('../fluxo/revisao.js');
+  const { normLanc } = await import('../fluxo/calculo.js');
+  const R = { fixas: [{ sufixo: 'ctbl' }] }, op = { R, cartao: c => c.startsWith('cartao') };
+  // orçamento e conta fixa que nasceram no painel antigo: valem pelo fim do código
+  assert.deepEqual(grupoDe('20270102-cafo', { origem: 'chat', regra: 'cafo', tipo: 'saida', conta: 'sicredi' }, op), { key: 'r|cafo', kind: 'orc', regra: 'cafo' });
+  assert.equal(grupoDe('20261220-das1', { origem: 'chat', tipo: 'saida' }, op).kind, 'orc');
+  assert.deepEqual(grupoDe('20270105-ctbl', { origem: 'chat', tipo: 'saida', conta: 'sicredi' }, op), { key: 'r|ctbl', kind: 'fixa', regra: 'ctbl' });
+  // compra da fatura e pagamento da fatura são automáticos; parcela do painel antigo e dívida de extrato ficam para conferir
+  const fat = grupoDe('20261220-c009', { origem: 'extrato', extrato: { id: 'x' }, tipo: 'saida', conta: 'cartao-sicredi' }, op);
+  assert.equal(fat.kind, 'fatura'); assert.equal(viaApi(fat), true);
+  const pg = grupoDe('20261210-pgit', { origem: 'chat', tipo: 'transferencia', conta: 'carteira', contaDestino: 'cartao-itau' }, op);
+  assert.equal(pg.kind, 'pgfatura'); assert.equal(viaApi(pg), true);
+  assert.equal(viaApi({ kind: 'orc' }), true); assert.equal(situacao({ kind: 'fixa', key: 'r|ctbl' }, {}), 'conferir');
+  assert.equal(viaApi(grupoDe('20270110-ml44', { origem: 'chat', tipo: 'saida', conta: 'cartao-itau' }, op)), false);
+  assert.equal(viaApi(grupoDe('20270101-e010', { origem: 'extrato', extrato: { id: 'y' }, tipo: 'saida', conta: 'sicredi' }, op)), false);
+  // parcelas com texto depois do número da parcela viram um grupo só
+  const d = (id, data, n) => normLanc(id, { tipo: 'saida', valor: 119, data, status: 'previsto', conta: 'cartao-itau-black', categoria: 'retiradas', descricao: `Samsung, parcela ${n} de 21 (presente)`, origem: 'chat' });
+  assert.equal(agrupar([d('20270115-sam2', '2027-01-15', 17), d('20270215-sam2', '2027-02-15', 18)], op).length, 1);
 });
