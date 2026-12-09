@@ -49,6 +49,10 @@ export function grupoDe(id, d, { R = {}, rel = () => false, cartao = () => false
     const sug = kind === 'fixa' && (R.fixas || []).some(f => f.sufixo === r && f.sugerida);
     return { key: `r|${r}`, kind, regra: r, ...(sug ? { sugerida: true } : {}) };
   }
+  // soma das assinaturas por forma (cartão, Pix, boleto, depósito) que nasceu no painel antigo: o lançamento é o mesmo que
+  // as regras mantêm com o valor da Betalabs (mesmo código, AAAAMMDD-asct), só ficou com a origem antiga. É automático.
+  const suf = d.regra || (/^\d{8}-([a-z0-9]+)$/.exec(String(id)) || [])[1];
+  if (AGREGADAS.has(suf) && !d.repete && !d.repeteDe && !d.parcelas?.de && d.origem !== 'integracao') return { key: `r|${suf}`, kind: 'agregada', regra: suf };
   if (d.repeteDe) return { key: `rep|${d.repeteDe}`, kind: 'rep', base: d.repeteDe };
   if (d.repete) return { key: `rep|${id}`, kind: 'rep', base: id };
   if (d.parcelas?.de) return { key: `par|${d.parcelas.de}`, kind: 'par' };
