@@ -10,7 +10,7 @@
 import {
   addDays, monthOf, addMonths, validDate, cent, dm, mesNome, mesCurto, MES_CURTO, MES_LONGO, money, FORMAS,
   montarEstado, calcular, resultadoMes, aClassificar, marcarSocios, lerCopia, iso,
-  diaNoMes, planoRepeticoes, repeticoesVirtuais, normLanc,
+  diaNoMes, planoRepeticoes, repeticoesVirtuais, normLanc, vencendoAte, atrasadosDe,
 } from './fluxo/calculo.js';
 import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturasBetalabs, planoAssinaturasMes } from './fluxo/integra.js';
 import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
@@ -374,17 +374,41 @@ export function criarFluxo(ctx) {
     }
     return ult;
   }
+  // Até quando o saldo de cada conta foi conferido com a origem (v94, revisão de 09/12/2026: o saldo do Sicredi era o do último
+  // extrato importado e aparecia como o de hoje). Pagar.me: saldo disponível lido pelo coletor. Mercado Pago: saldo do relatório
+  // de liberações, no dia dele. Banco por arquivo: o dia do último lançamento ligado ao extrato (a mesma regra da importação).
+  function conferencia(c, M) {
+    const h = hoje();
+    if (c.id === 'pagarme') {
+      const f = S.receb?.fontes?.pagarme, sd = f?.saldo?.disponivel;
+      if (sd != null) { const la = Math.round(sd * 100), dif = (M.saldos.get(c.id) || 0) - la; return dif ? { ruim: true, txt: `na Pagar.me: ${money(la)} (diferença de ${money(Math.abs(dif))})` } : { txt: `confere com a Pagar.me${f.dadosDe ? `, ${quando(f.dadosDe)}` : ''}` }; }
+    }
+    if (c.id === 'mercado-pago') {
+      const x = cfg('auto')?.mercadopago?.saldo;
+      if (x && x.ate) return x.conta === x.fluxo ? { txt: `confere com o Mercado Pago até ${dm(x.ate)}` } : { ruim: true, txt: `em ${dm(x.ate)}, no Mercado Pago: ${money(x.conta)}; no fluxo: ${money(x.fluxo)}` };
+    }
+    if (c.tipo === 'cartao' || c.gestao === 'relatorio') return null;
+    let ate = '';
+    for (const [, d] of S.col.lancamentos) {
+      if (!d || d.status !== 'realizado' || (d.conta !== c.id && d.contaDestino !== c.id) || !(d.data > ate) || d.data > h) continue;
+      const eid = String(d.extrato?.id || ''), doMP = eid && (d.chaves || []).includes('mpl|' + eid.replace(/-[a-z]+$/, ''));
+      if ((/^\d{8,}/.test(eid) && !doMP) || (d.chaves || []).some(k => k.startsWith('ofx|'))) ate = d.data;
+    }
+    if (!ate) return null;
+    const dias = Math.round((Date.parse(h + 'T12:00:00Z') - Date.parse(ate + 'T12:00:00Z')) / 864e5);
+    return { ruim: dias > 3, txt: `conferido com o extrato até ${dm(ate)}${dias > 3 ? ` (há ${dias} dias: importe o extrato)` : ''}` };
+  }
   function blocoContas(M) {
     const ult = ultimoMovimento();
     const linhas = M.contas.map(c => {
-      const v = M.saldos.get(c.id) || 0, u = ult.get(c.id);
+      const v = M.saldos.get(c.id) || 0, u = ult.get(c.id), k = conferencia(c, M);
       const tipo = TIPO_CONTA[c.tipo] || 'Conta';
       return `<button type="button" class="fx-conta" data-fx-ir-conta="${esc(c.id)}">
         <span class="fx-conta-nome">${esc(c.nome)}<small>${esc(tipo)}</small></span>
         <strong class="${v < 0 ? 'fx-neg' : ''}">${esc(money(v))}</strong>
-        <small class="fx-conta-ult">${u ? `último lançamento ${esc(dm(u))}` : 'sem lançamentos'}</small></button>`;
+        <small class="fx-conta-ult${k?.ruim ? ' fx-neg' : ''}">${k ? esc(k.txt) : u ? `sem conferência automática; último lançamento ${esc(dm(u))}` : 'sem lançamentos'}</small></button>`;
     }).join('');
-    return `<section class="ge-cartao fx-contas-cartao"><header><div><h3>Saldo das contas</h3><p>O que já entrou e saiu até hoje. Toque numa conta para ver os lançamentos dela.</p></div></header>
+    return `<section class="ge-cartao fx-contas-cartao"><header><div><h3>Saldo das contas</h3><p>O que já entrou e saiu até hoje, com a data até onde cada conta foi conferida com o banco. Toque numa conta para ver os lançamentos dela.</p></div></header>
       <div class="fx-contas">${linhas}</div></section>`;
   }
   // meses para o fluxo mês a mês: os 5 anteriores, o atual e, com o previsto ligado, os 6 próximos
@@ -427,8 +451,11 @@ export function criarFluxo(ctx) {
     const { M } = modelo(), h = hoje(), ym = monthOf(h), so = S.soReal;
     const a = M.meses.get(ym) || { ent: 0, sai: 0, entP: 0, saiP: 0 }, R = dreMes(modelo().E, ym);
     const lim7 = addDays(h, 7);
-    const prox = so ? [] : M.pagar.concat(M.receber).filter(l => l.ref <= lim7).sort((x, y) => (x.ref < y.ref ? -1 : 1));
-    const atrasados = so ? [] : M.pagar.concat(M.receber).filter(l => l.atraso > 0);
+    // próximos 7 dias sem os atrasados (têm o cartão deles ao lado); das contas por relatório só o que vence no prazo (v94)
+    const vazio = { linhas: [], receber: 0, pagar: 0, n: 0 }, P7 = so ? vazio : vencendoAte(M, lim7), AT = so ? vazio : atrasadosDe(M);
+    const prox = P7.linhas, atrasados = AT.linhas;
+    recortes = new Map(prox.concat(atrasados).filter(l => l.parcial).map(l => [l.id, l]));
+    const totais = r => `A receber ${esc(money(r.receber))} · a pagar ${esc(money(r.pagar))}.`;
     const alerta = !so && M.abaixo ? `<p class="fin-aviso">${M.abaixo.agora ? 'O saldo de hoje está' : `O saldo previsto fica`} abaixo do caixa mínimo (${esc(money(M.reserva))})${M.abaixo.agora ? '' : ` em ${dm(M.abaixo.data)}`}: ${esc(money(M.abaixo.c))}.</p>` : '';
     const pgSaldo = S.receb?.fontes?.pagarme?.saldo?.disponivel;
     const conf = pgSaldo != null && M.saldos.has('pagarme') && M.saldos.get('pagarme') !== Math.round(pgSaldo * 100)
@@ -446,8 +473,8 @@ export function criarFluxo(ctx) {
       </div>
       ${blocoContas(M)}${conf}
       ${so ? '' : `<div class="ge-grade ge-topo fx-tiles-2">
-        <button type="button" class="ge-tile fx-tile-clique" data-fx-aba="agenda"><span>A receber em 30 dias</span><strong>${esc(money(M.rr.v30))}</strong><small class="ge-delta neutro">${M.rr.n30} ${M.rr.n30 === 1 ? 'lançamento' : 'lançamentos'}${M.rr.nVenc ? `, ${M.rr.nVenc} atrasado${M.rr.nVenc > 1 ? 's' : ''}` : ''}</small></button>
-        <button type="button" class="ge-tile fx-tile-clique" data-fx-aba="agenda"><span>A pagar em 30 dias</span><strong>${esc(money(M.rp.v30))}</strong><small class="ge-delta neutro">${M.rp.n30} ${M.rp.n30 === 1 ? 'lançamento' : 'lançamentos'}${M.rp.nVenc ? `, ${M.rp.nVenc} vencido${M.rp.nVenc > 1 ? 's' : ''}` : ''}</small></button>
+        <button type="button" class="ge-tile fx-tile-clique" data-fx-aba="agenda"><span>A receber em 30 dias</span><strong>${esc(money(M.rr.v30))}</strong><small class="ge-delta neutro">${M.rr.n30} ${M.rr.n30 === 1 ? 'lançamento' : 'lançamentos'}${AT.receber ? `, com ${esc(money(AT.receber))} atrasados` : ''}</small></button>
+        <button type="button" class="ge-tile fx-tile-clique" data-fx-aba="agenda"><span>A pagar em 30 dias</span><strong>${esc(money(M.rp.v30))}</strong><small class="ge-delta neutro">${M.rp.n30} ${M.rp.n30 === 1 ? 'lançamento' : 'lançamentos'}${AT.pagar ? `, com ${esc(money(AT.pagar))} vencidos` : ''}</small></button>
         <button type="button" class="ge-tile fx-tile-clique" data-fx-aba="pend"><span>Pendentes</span><strong>${pendentes().n}</strong><small class="ge-delta neutro">para classificar ou conferir</small></button>
       </div>`}
       ${cartao('Fluxo mês a mês', `<div class="ge-g fx-g" data-fx-g="meses"></div>${legenda([{ id: 'fx-ent', nome: 'Entra' }, { id: 'fx-sai', nome: 'Sai' }])}${tabelaMeses(ms)}`,
@@ -460,8 +487,8 @@ export function criarFluxo(ctx) {
       </div>
       <div class="ge-grade ge-2">${blocoGrupos(M, 'saida')}${blocoGrupos(M, 'entrada')}</div>
       ${so ? '' : `<div class="ge-grade ge-2">
-        ${cartao('Próximos 7 dias', prox.length ? `<ul class="fx-lista">${prox.slice(0, 10).map(linhaAgenda).join('')}</ul>${prox.length > 10 ? `<p class="ge-nota">Mais ${prox.length - 10} em A pagar e receber.</p>` : ''}` : '<p class="ge-vazio">Nada a pagar ou receber nos próximos 7 dias.</p>', { acao: '<button type="button" class="ge-link" data-fx-aba="agenda">Tudo →</button>' })}
-        ${cartao('Atrasados', atrasados.length ? `<ul class="fx-lista">${atrasados.slice(0, 10).map(linhaAgenda).join('')}</ul>${atrasados.length > 10 ? `<p class="ge-nota">Mais ${atrasados.length - 10} em A pagar e receber.</p>` : ''}` : '<p class="ge-vazio">Nada atrasado.</p>', { sub: 'Previstos com a data passada e sem baixa.', acao: '<button type="button" class="ge-link" data-fx-aba="agenda">Tudo →</button>' })}
+        ${cartao('Próximos 7 dias', prox.length ? `<ul class="fx-lista">${prox.slice(0, 10).map(linhaAgenda).join('')}</ul>${prox.length > 10 ? `<p class="ge-nota">Mais ${prox.length - 10} em A pagar e receber.</p>` : ''}` : '<p class="ge-vazio">Nada a pagar ou receber nos próximos 7 dias.</p>', { sub: `${totais(P7)} Sem os atrasados, que ficam ao lado.`, acao: '<button type="button" class="ge-link" data-fx-aba="agenda">Tudo →</button>' })}
+        ${cartao('Atrasados', atrasados.length ? `<ul class="fx-lista">${atrasados.slice(0, 10).map(linhaAgenda).join('')}</ul>${atrasados.length > 10 ? `<p class="ge-nota">Mais ${atrasados.length - 10} em A pagar e receber.</p>` : ''}` : '<p class="ge-vazio">Nada atrasado.</p>', { sub: `${atrasados.length ? totais(AT) + ' ' : ''}Previstos com a data passada e sem baixa. Contam no saldo previsto como se fossem entrar ou sair hoje: confira cada um.`, acao: '<button type="button" class="ge-link" data-fx-aba="agenda">Tudo →</button>' })}
       </div>`}
       <p class="ge-rodape">${auto.pagarmeRodouEm ? `Pagar.me conciliado sozinho pela última vez ${esc(quando(auto.pagarmeRodouEm))}. ` : ''}${M.semCat ? `${M.semCat} ${M.semCat === 1 ? 'lançamento está' : 'lançamentos estão'} sem categoria (veja Pendentes). ` : ''}Regime de caixa: o que conta é a data em que o dinheiro entra ou sai.</p>`;
   }
@@ -475,7 +502,7 @@ export function criarFluxo(ctx) {
   // ---------- A pagar e receber ----------
   function linhaAgenda(l) {
     const atraso = l.atraso > 0 ? `<span class="ge-selo fx-atraso">${l.tipo === 'entrada' ? 'atrasado' : 'vencido'} há ${l.atraso} d</span>` : '';
-    const meta = [nomeConta(l.conta), l.fatura ? `${l.itens.length} compras` : l.relatorio ? `${l.itens.length} lançamentos, baixa automática` : nomeCat(l.categoria)].filter(Boolean).join(' · ');
+    const meta = [nomeConta(l.conta), l.fatura ? `${l.itens.length} compras` : l.relatorio ? `${l.itens.length} ${l.itens.length === 1 ? "lançamento" : "lançamentos"}, baixa automática` : nomeCat(l.categoria)].filter(Boolean).join(' · ');
     const acao = l.relatorio ? '' : l.fatura ? (l.tipo === 'saida' ? `<button type="button" class="btn fx-mini" data-fx-fatura="${esc(l.id)}">${S.armado === l.id ? 'Confirmar?' : 'Fatura paga'}</button>` : '')
       : `<button type="button" class="btn fx-mini" data-fx-baixa="${esc(l.id)}">${l.tipo === 'entrada' ? 'Recebido' : 'Pago'}</button>`;
     return `<li class="fx-item"><button type="button" class="fx-item-corpo" ${l.fatura || l.relatorio ? `data-fx-grupo="${esc(l.id)}"` : `data-fx-abrir="${esc(l.id)}"`}>
@@ -488,7 +515,8 @@ export function criarFluxo(ctx) {
     return `<div class="ge-grade fx-2">${bloco('A receber', M.receber, M.rr)}${bloco('A pagar', M.pagar, M.rp)}</div>
       <p class="ge-rodape">Mostra o que vence até ${esc(dataLonga(M.fim))} (mude em "Planejado até"). Cartões: as compras com o mesmo vencimento viram uma fatura. Pagar.me e Mercado Pago: o que está a liberar aparece numa linha só e a baixa vem da conciliação. "Pago" e "Recebido" só registram aqui: o app nunca paga nem transfere.</p>`;
   }
-  function grupoPorId(id) { const { M } = modelo(); return M.pagar.concat(M.receber).find(l => l.id === id); }
+  let recortes = new Map(); // linhas de grupo cortadas pelo prazo na Visão geral (só os itens do recorte)
+  function grupoPorId(id) { const { M } = modelo(); return recortes.get(id) || M.pagar.concat(M.receber).find(l => l.id === id); }
 
   // ---------- Lançamentos ----------
   function htmlLanc() {
@@ -1389,9 +1417,9 @@ export function criarFluxo(ctx) {
   function caixa() {
     if (!carregado() || !S.col.contas?.size) return null;
     const { M } = modelo(), lim7 = addDays(hoje(), 7);
-    const soma = l => l.reduce((t, x) => t + (x.c || 0), 0) / 100;
-    return { saldo: M.saldoHoje / 100, pagar7: soma(M.pagar.filter(l => l.ref <= lim7)), receber7: soma(M.receber.filter(l => l.ref <= lim7)),
-      atrasados: M.pagar.concat(M.receber).filter(l => l.atraso > 0).length };
+    // só o que vence nos 7 dias, sem os atrasados (v94; antes a linha "Pagar.me: a liberar" entrava inteira, com meses de previsão)
+    const P7 = vencendoAte(M, lim7), AT = atrasadosDe(M);
+    return { saldo: M.saldoHoje / 100, pagar7: P7.pagar / 100, receber7: P7.receber / 100, atrasados: AT.n, atrasadosReceber: AT.receber / 100, atrasadosPagar: AT.pagar / 100 };
   }
   function lerValor(txt) {
     let s = String(txt ?? '').replace(/[^\d,.-]/g, '');

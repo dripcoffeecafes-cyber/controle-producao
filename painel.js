@@ -19,7 +19,7 @@ const jsonAttr = o => esc(JSON.stringify(o));
 export function criarPainel(ctx) {
   // ctx: { store: () => store, pode: () => boolean, irPara: area => void, hoje?: () => 'AAAA-MM-DD', toast?: texto => void, quem?: () => nome,
   //        abrirAssinatura?: (id, { voltar }) => void, lancarVenda?: () => void, editarVenda?: idDaVenda => void,
-  //        caixa?: () => ({ saldo, pagar7, receber7, atrasados }) | null }
+  //        caixa?: () => ({ saldo, pagar7, receber7, atrasados (quantos), atrasadosReceber, atrasadosPagar }) | null }
   const S = { docs: undefined, receb: undefined, erro: null, periodo: 'mes', canal: '', lanc: [], pedidos: [], versao: 0,
     vf: null, vord: { col: 'data', dir: 'desc' }, vlim: 100, vsel: '',
     cf: { busca: '', de: '', ate: '', tipo: [], uf: [], canal: [], totalMin: '', totalMax: '', pedidosMin: '', pedidosMax: '', compra: [], novo: [], voltou: [] }, cord: { col: 'total', dir: 'desc' }, clim: 100, csel: '' };
@@ -86,8 +86,8 @@ export function criarPainel(ctx) {
     if (!c) return '';
     const item = (val, rot, extra = '') => `<div class="ge-clicavel" role="button" tabindex="0" data-ir="fluxo" title="Abrir o Fluxo de caixa"><strong${extra}>${esc(realCompacto(val))}</strong><span>${esc(rot)}</span></div>`;
     return cartao('Caixa', `<div class="ge-mini ge-mini-4 ge-caixa">
-        ${item(c.saldo, 'saldo nas contas')}${item(c.receber7, 'a receber em 7 dias')}${item(c.pagar7, 'a pagar em 7 dias')}${item(c.atrasados, 'atrasados', Number(c.atrasados) > 0 ? ' class="ge-atrasado"' : '')}
-      </div>`, { sub: 'Contas da empresa e os próximos 7 dias', acao: ver('Fluxo de caixa', 'fluxo') });
+        ${item(c.saldo, 'saldo nas contas')}${item(c.receber7, 'a receber em 7 dias')}${item(c.pagar7, 'a pagar em 7 dias')}<div class="ge-clicavel" role="button" tabindex="0" data-ir="fluxo" title="Atrasados: ${esc(realCompacto(c.atrasadosReceber || 0))} a receber e ${esc(realCompacto(c.atrasadosPagar || 0))} a pagar. Abrir o Fluxo de caixa"><strong${Number(c.atrasados) > 0 ? ' class="ge-atrasado"' : ''}>${Number(c.atrasados) || 0}</strong><span>${Number(c.atrasados) === 1 ? 'atrasado' : 'atrasados'}</span></div>
+      </div>`, { sub: 'Contas da empresa e o que vence nos próximos 7 dias, sem os atrasados', acao: ver('Fluxo de caixa', 'fluxo') });
   }
   function htmlPainel() {
     const { vendas, p, doPer, antes } = base();
