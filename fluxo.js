@@ -16,7 +16,7 @@ import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturas
 import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, ranking, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
-import { custoDoClube, mediasDoCafe, sugerirFixas, arquivarPainel, ajusteProjetado1209 } from './fluxo/projetado.js';
+import { custoDoClube, mediasDoCafe, sugerirFixas, arquivarPainel, ajusteProjetado1209, ajusteProjetado1209b } from './fluxo/projetado.js';
 import { ORIGENS, grupoDe, agrupar, assinatura, situacao, lapide, reviver, mesesDoGrupo, regrasSemSerie, parteDaRegra, regrasDeVolta, regrasComValor, aplicarRevisaoAssinaturas, sidDe, mudaValorSerie, excluiSerie, soConferir, chaveSemelhante, viaApi } from './fluxo/revisao.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -1106,6 +1106,21 @@ export function criarFluxo(ctx) {
       return !!a;
     } catch { return false; }
   }
+  // segundo ajuste (ver ajusteProjetado1209b): só depois do primeiro e com as assinaturas da Betalabs carregadas
+  let ajusteBV = -1;
+  async function ajustarProjetadoB() {
+    const P = cfg('projetado');
+    if (ajusteBV === S.versao || !ctx.pode() || S.regrasRodando || !P.ajuste1209 || P.ajuste1209b || !S.col.contas.size) return false;
+    const temBL = !!assinaturasBL()?.lista?.length; if (!temBL) return false; // espera as assinaturas chegarem
+    ajusteBV = S.versao;
+    const agora = new Date().toISOString();
+    const a = ajusteProjetado1209b({ docs: S.col.lancamentos, R: cfg('regras'), S2: cfg('revisao-series'), hoje: hoje(), agora, por: quemSou(), temBL });
+    try {
+      await gravarConfig('projetado', { ...P, ajuste1209b: agora });
+      if (a) await gravarLote(`Ajuste do projetado: ${a.feito.join('; ')}`, 'revisao', a.itens, { config: a.config });
+      return !!a;
+    } catch { return false; }
+  }
 
   // ---------- vendas diretas entram sozinhas ----------
   // Venda direta: entrada realizada na conta onde o dinheiro caiu, uma vez só (chave int|...); o que foi lançado à mão é
@@ -1559,7 +1574,7 @@ export function criarFluxo(ctx) {
     }
     // uma rodada por vez: Pagar.me e Mercado Pago, depois vendas e pedidos, depois os previstos das regras
     if (algumPendente()) conciliarAuto().then(feito => { if (feito && visivel()) render(); });
-    else integracaoAuto().then(feito => feito ? (visivel() && render()) : refazerProjetado().then(r => r ? (visivel() && render()) : ajustarProjetado().then(j => j ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); }))));
+    else integracaoAuto().then(feito => feito ? (visivel() && render()) : refazerProjetado().then(r => r ? (visivel() && render()) : ajustarProjetado().then(j => j ? (visivel() && render()) : ajustarProjetadoB().then(k => k ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); })))));
     if (!motor().G && !S.soReal && S.horiz > noBanco()) carregarMotor().then(() => { if (visivel()) render(); }).catch(() => {});
     if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
     const corpo = { hoje: htmlHoje, agenda: htmlAgenda, rev: htmlRev, lanc: htmlLanc, mes: htmlMes, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;

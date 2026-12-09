@@ -135,3 +135,42 @@ test('Revisar previstos: o que vem das integrações não pede conferência; o q
   for (const kind of ['pedido', 'assmes', 'bl', 'agregada', 'rel', 'venda']) { assert.equal(viaApi({ kind }), true); assert.equal(situacao({ kind, key: 'k' }, {}), 'api'); }
   for (const kind of ['fixa', 'offline', 'orc', 'rep', 'par', 'manual', 'painel', 'importado', 'fatura']) { assert.equal(viaApi({ kind }), false); assert.equal(situacao({ kind, key: 'k' }, {}), 'conferir'); }
 });
+
+// Adriano, 09/12/2026: "todas as assinaturas hoje são gerenciadas pelo api da beta, então todos os lançamentos manuais
+// assinaturas previstas você pode apagar". A receita não pode sumir: encerrada a regra por fora, a Betalabs assume.
+test('assinatura paga por fora que está na Betalabs: encerrada a regra, o previsto passa a vir da Betalabs pelo mesmo valor', async () => {
+  const { readFileSync } = await import('node:fs');
+  const G = new Function(readFileSync(new URL('../fluxo/motor.js', import.meta.url), 'utf8') + '\nreturn RegrasBC;')();
+  const { ajusteProjetado1209b } = await import('../fluxo/projetado.js');
+  const B = { lista: [{ id: 118, cliente: 'Ricardo de Oliveira', plano: 'Duo', forma: 'pix', valorC: 13900 }], avisos: [] };
+  const R = { mesesAFrente: 2, series: {}, parametros: { orcamentoAnuncios: 200 }, fixas: [{ sufixo: 'sprk', tipo: 'saida', valor: 198, dia: 5, ate: '2026-12' }],
+    offline: [{ sufixo: 'pric', cliente: 'Ricardo de Oliveira', plano: 'Clube Duo', conta: 'sicredi', dia: 5, forma: 'pix', desde: '2026-11' }, { sufixo: 'coc1', cliente: 'COC Medicina', plano: 'Clube Business', conta: 'carteira', dia: 10, forma: 'dinheiro', desde: '2026-11' }] };
+  const planos = { precos: { 'Clube Duo': 139, 'Clube Business': 229 }, gramasCafe: { 'Clube Duo': 500, 'Clube Business': 1000 } };
+  const ids = p => [...p.desejado.keys()].filter(id => /-(pric|b118|coc1)$/.test(id)).sort();
+  const antes = G.planejar(new Map(), R, planos, '2026-12-09', B);
+  assert.deepEqual(ids(antes), ['20270105-pric', '20270110-coc1', '20270205-pric', '20270210-coc1']);
+  // o ajuste: a regra por fora que está na Betalabs para em dezembro; a COC (fora da Betalabs) fica; sobras da Spark e dos anúncios
+  const docs = new Map([
+    ['20270105-pric', { tipo: 'entrada', status: 'previsto', origem: 'regras', regra: 'pric', data: '2027-01-05', valor: 139 }],
+    ['20261205-pric', { tipo: 'entrada', status: 'previsto', origem: 'regras', regra: 'pric', data: '2026-12-05', valor: 139 }],
+    ['20270110-coc1', { tipo: 'entrada', status: 'previsto', origem: 'chat', data: '2027-01-10', valor: 229 }],
+    ['20261205-sprk', { tipo: 'saida', status: 'previsto', origem: 'chat', data: '2026-12-05', valor: 198 }],
+    ['20270105-sprk', { tipo: 'saida', status: 'previsto', origem: 'chat', data: '2027-01-05', valor: 198 }],
+    ['20261220-fbor', { tipo: 'saida', status: 'previsto', origem: 'chat', data: '2026-12-20', valor: 368.56, orcamento: 500 }],
+    ['20261203-fb', { tipo: 'saida', status: 'realizado', data: '2026-12-03', valor: 131.44, orcamentoDe: '20261220-fbor' }],
+  ]);
+  assert.equal(ajusteProjetado1209b({ docs, R: { ...R, fixas: [] }, hoje: '2026-12-09', agora: 'x', temBL: false, offline: ['pric'] })?.config.length ?? 0, 0); // sem a Betalabs carregada não mexe nas assinaturas
+  const a = ajusteProjetado1209b({ docs, R, S2: {}, hoje: '2026-12-09', agora: '2026-12-09T21:00:00Z', por: 'teste', temBL: true, offline: ['pric', 'pgab'] });
+  const dep = id => a.itens.find(x => x.id === id)?.depois;
+  assert.equal(dep('20270105-pric').valor, 0); assert.ok(dep('20270105-pric').excluido); assert.equal(dep('20261205-pric'), undefined);
+  assert.equal(dep('20270110-coc1'), undefined);
+  assert.equal(dep('20270105-sprk').valor, 0); assert.equal(dep('20261205-sprk'), undefined);
+  assert.equal(dep('20261220-fbor').orcamento, 200); assert.equal(dep('20261220-fbor').valor, 68.56);
+  const N = a.config.find(c => c.id === 'regras').depois;
+  assert.equal(N.offline.find(o => o.sufixo === 'pric').ate, '2026-12'); assert.equal(N.offline.find(o => o.sufixo === 'coc1').ate, undefined);
+  assert.ok(a.config.find(c => c.id === 'revisao-series').depois.excluidas['r|pric'].parte);
+  // depois do ajuste: a mesma assinatura, pelo mesmo valor, agora vinda da Betalabs; a COC continua
+  const depois = G.planejar(new Map(), N, planos, '2026-12-09', B);
+  assert.deepEqual(ids(depois), ['20270105-b118', '20270110-coc1', '20270205-b118', '20270210-coc1']);
+  assert.equal(depois.desejado.get('20270105-b118').valor, 139); assert.equal(depois.desejado.get('20270105-b118').conta, 'sicredi');
+});
