@@ -23,8 +23,8 @@ const DOCS = () => new Map([
 const ITENS = () => [
   { data: '2026-12-01', tipo: 'Transferência', id: '111', descricao: 'TED', saida: -50000, taxa: 0, liquido: -50000 },
   { data: '2026-12-01', tipo: 'Tarifa de transferência', id: '111-tarifa', descricao: 'Tarifa da TED', saida: -367, taxa: 0, liquido: -367 },
-  { data: '2026-12-03', tipo: 'Cobrança de tarifa', id: '222', descricao: 'Serviços de gateway (01/11/2026 a 30/11/2026)', saida: -6072, taxa: 0, liquido: -6072 },
-  { data: '2026-12-10', tipo: 'Transferência', id: '333', descricao: 'TED', saida: -136838, taxa: 0, liquido: -136838 },
+  { data: '2026-12-03', tipo: 'Cobrança de tarifa', id: '222', descricao: 'Serviços de gateway (01/11/2026 a 30/11/2026)', saida: -6110, taxa: 0, liquido: -6110 },
+  { data: '2026-12-10', tipo: 'Transferência', id: '333', descricao: 'TED', saida: -140050, taxa: 0, liquido: -140050 },
   { data: '2026-12-10', tipo: 'Tarifa de transferência', id: '333-tarifa', descricao: 'Tarifa da TED', saida: -367, taxa: 0, liquido: -367 },
 ];
 // como a conciliação automática do app roda uma leitura do coletor
@@ -44,12 +44,12 @@ test('saque novo vira transferência para o Sicredi com a tarifa; saque que já 
   assert.deepEqual(novos.map(d => [d.data, d.tipo, d.valor, d.status, d.descricao]).sort(), [
     ['2026-12-01', 'saida', 3.67, 'realizado', 'Tarifa da TED Pagar.me para o Sicredi'],
     ['2026-12-10', 'saida', 3.67, 'realizado', 'Tarifa da TED Pagar.me para o Sicredi'],
-    ['2026-12-10', 'transferencia', 1368.38, 'realizado', 'TED da Pagar.me para o Sicredi'],
+    ['2026-12-10', 'transferencia', 1400.5, 'realizado', 'TED da Pagar.me para o Sicredi'],
   ]);
   const t = novos.find(d => d.tipo === 'transferencia'); assert.equal(t.conta, 'pagarme'); assert.equal(t.contaDestino, 'sicredi');
   const g = limpo(docs.get('20261209-gtwy'));
-  assert.deepEqual([g.data, g.valor, g.status, g.descricao], ['2026-12-03', 60.72, 'realizado', 'Pagar.me, serviços de gateway (01/11/2026 a 30/11/2026)']);
-  assert.equal(saldoPg(docs), -(50000 + 367 + 6072 + 136838 + 367));
+  assert.deepEqual([g.data, g.valor, g.status, g.descricao], ['2026-12-03', 61.1, 'realizado', 'Pagar.me, serviços de gateway (01/11/2026 a 30/11/2026)']);
+  assert.equal(saldoPg(docs), -(50000 + 367 + 6110 + 140050 + 367));
 });
 
 test('ler a mesma coisa de novo não cria nem muda nada', () => {
@@ -60,7 +60,7 @@ test('ler a mesma coisa de novo não cria nem muda nada', () => {
 
 test('o extrato do Sicredi que chega depois reconhece o saque já lançado', () => {
   const docs = DOCS(); ler(docs);
-  const p = IMP.propor({ formato: 'ofx', banco: '748', movs: [{ id: '24999999999', data: '2026-12-11', tipo: 'entrada', c: 136838, memo: 'TED RECEBIDA' }] }, { docs, R: REGRAS, hoje: '2026-12-12', contas: CONTAS() });
+  const p = IMP.propor({ formato: 'ofx', banco: '748', movs: [{ id: '24999999999', data: '2026-12-11', tipo: 'entrada', c: 140050, memo: 'TED RECEBIDA' }] }, { docs, R: REGRAS, hoje: '2026-12-12', contas: CONTAS() });
   assert.equal(p.itens[0].acao, 'ignorar'); assert.match(p.itens[0].nota, /Já lançado/);
 });
 
@@ -68,7 +68,7 @@ test('sem estimativa por perto, a cobrança de tarifa vira despesa nova, uma vez
   const docs = DOCS(); docs.delete('20261209-gtwy');
   ler(docs);
   const c = [...docs.values()].filter(d => /gateway/.test(d.descricao || ''));
-  assert.equal(c.length, 1); assert.deepEqual([c[0].tipo, c[0].valor, c[0].categoria, c[0].data], ['saida', 60.72, 'taxas-pagamento', '2026-12-03']);
+  assert.equal(c.length, 1); assert.deepEqual([c[0].tipo, c[0].valor, c[0].categoria, c[0].data], ['saida', 61.1, 'taxas-pagamento', '2026-12-03']);
   assert.equal(ler(docs).itens.length, 0);
 });
 
@@ -88,4 +88,35 @@ test('acerto das taxas de novembro: só mexe no que ainda está com o valor erra
   assert.equal(docs.get('outro').valor, 12.56);
   assert.equal(ajustePagarmeNov26({ docs, agora: 'agora' }), null);
   assert.equal(ajustePagarmeNov26({ docs: new Map([['20261123-p004', { ...base, data: '2026-11-23', valor: 300 }]]), agora: 'a' }), null);
+});
+
+test('dois saques de mesmo valor em dias próximos viram dois lançamentos, na mesma leitura ou em leituras seguidas', () => {
+  const T = (id, data) => [{ data, tipo: 'Transferência', id, descricao: 'TED', saida: -50000, taxa: 0, liquido: -50000 }, { data, tipo: 'Tarifa de transferência', id: id + '-tarifa', descricao: 'Tarifa da TED', saida: -367, taxa: 0, liquido: -367 }];
+  const conta = docs => [[...docs.values()].filter(d => d.tipo === 'transferencia').length, [...docs.values()].filter(d => /Tarifa da TED/.test(d.descricao || '')).length];
+  // o de 01/12 já veio pelo banco; chegam juntos o dele e um igual de 03/12
+  const a = DOCS(); ler(a, [...T('111', '2026-12-01'), ...T('112', '2026-12-03')]);
+  assert.deepEqual(conta(a), [2, 2]);
+  // leituras seguidas, e dois saques iguais no mesmo dia
+  const b = DOCS(); ler(b, T('111', '2026-12-01')); ler(b, [...T('111', '2026-12-01'), ...T('113', '2026-12-01')]);
+  assert.deepEqual(conta(b), [2, 2]);
+  assert.equal(ler(b, [...T('111', '2026-12-01'), ...T('113', '2026-12-01')]).itens.length, 0);
+});
+
+test('duas cobranças na mesma leitura: só a de gateway dá baixa na estimativa, e uma só', () => {
+  const docs = DOCS();
+  const r = ler(docs, [
+    { data: '2026-12-02', tipo: 'Cobrança de tarifa', id: '201', descricao: 'Antifraude', saida: -900, taxa: 0, liquido: -900 },
+    { data: '2026-12-03', tipo: 'Cobrança de tarifa', id: '202', descricao: 'Serviços de gateway (01/11/2026 a 30/11/2026)', saida: -6110, taxa: 0, liquido: -6110 },
+    { data: '2026-12-04', tipo: 'Cobrança de tarifa', id: '203', descricao: 'Serviços de gateway (ajuste)', saida: -100, taxa: 0, liquido: -100 },
+  ]);
+  assert.deepEqual(limpo(r.analisar), []);
+  assert.equal(docs.get('20261209-gtwy').valor, 61.1);
+  assert.deepEqual([...docs.values()].filter(d => d.tipo === 'saida' && d.status === 'realizado').map(d => d.valor).sort((x, y) => x - y), [1, 9, 61.1]);
+});
+
+test('movimento anterior ao saldo inicial da conta não entra', () => {
+  const docs = new Map(), contas = CONTAS(); contas.get('pagarme').dataSaldo = '2026-12-02';
+  const arq = { formato: 'pagarme-movimentacoes', conta: 'pagarme', itens: ITENS() };
+  R.processar(arq, { docs, contas, R: REGRAS, planos: {}, legado: null, hoje: HOJE, agora: 'a', nome: 'x' });
+  assert.deepEqual([...docs.values()].map(d => d.data).sort(), ['2026-12-03', '2026-12-10', '2026-12-10']);
 });

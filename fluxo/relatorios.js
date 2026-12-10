@@ -163,11 +163,19 @@ const RelatoriosBC = (() => {
       return { conta, itens, avisos };
     }
     if (arq.formato === "pagarme-movimentacoes") {
+      // lançamento que já é de outra operação da Pagar.me não serve para esta (dois saques de mesmo valor em dias próximos,
+      // duas tarifas no mesmo dia); e cada lançamento cobre uma linha só
+      // (ctx.legado: linhas desta mesma leitura que o carimbo acabou de ligar a lançamentos já existentes)
+      const ligadas = (ctx.legado && ctx.legado.lancamentos) || {};
+      const deOutra = (d, id, doc) => { const e = String((d.extrato && d.extrato.id) || ""); return (e.indexOf("pagarme-") === 0 && e !== "pagarme-" + id && e !== "pagarme-" + id + "-tarifa") || (d.chaves || []).concat(ligadas[doc] || []).some((k) => k.indexOf("pgm|") === 0 && k !== "pgm|" + id && k !== "pgm|" + id + "-tarifa"); };
+      const usadosPg = new Set(), inicio = ((ctx.contas && ctx.contas.get && ctx.contas.get(conta)) || {}).dataSaldo || "";
       for (const m of arq.itens) {
+        if (inicio && m.data < inicio) continue; // anterior ao saldo inicial da conta: já está dentro dele
         if (m.tipo === "Transferência") {
           const v = -m.saida, tarifa = -m.taxa;
           const it = { mov: { data: m.data, valor: v, tarifa, id: m.id, descricao: m.descricao }, conta, acao: "novo", cands: [], nota: "" };
-          const transf = [...docs].find(([, d]) => d.tipo === "transferencia" && d.conta === "pagarme" && cent(d.valor) === v && Math.abs(diff(d.data, m.data)) <= 3);
+          const transf = [...docs].find(([id, d]) => d && !usadosPg.has(id) && !deOutra(d, m.id, id) && d.tipo === "transferencia" && d.conta === "pagarme" && cent(d.valor) === v && Math.abs(diff(d.data, m.data)) <= 3);
+          if (transf) usadosPg.add(transf[0]);
           const tar = daConta.find(([, d]) => d.tipo === "saida" && d.categoria === "taxas-pagamento" && cent(d.valor) === tarifa && d.data === m.data && /TED/i.test(d.descricao || ""));
           it.transferencia = transf ? transf[0] : null; it.tarifaDoc = tar ? tar[0] : null;
           if (transf && (tar || !tarifa)) { it.acao = "ignorar"; it.nota = "Já lançado: " + transf[1].descricao + "."; it.dup = true; }
@@ -179,16 +187,19 @@ const RelatoriosBC = (() => {
           const v = -m.saida; if (!(v > 0)) continue;
           const it = { mov: { data: m.data, valor: v, id: m.id, descricao: m.descricao, cobranca: true }, conta, acao: "novo", cands: [], nota: "" };
           const ja = daConta.find(([, d]) => d.tipo === "saida" && ((d.chaves || []).includes("pgm|" + m.id) || (d.extrato && d.extrato.id === "pagarme-" + m.id)));
-          const prev = daConta.filter(([id, d]) => /-gtwy$/.test(id) && d.tipo === "saida" && d.status === "previsto" && !d.pulado && !d.excluido && Math.abs(diff(d.data, m.data)) <= 20)
+          // só a cobrança de gateway consome a estimativa de gateway, e cada estimativa serve a uma cobrança
+          const prev = !/gateway/i.test(m.descricao || "") ? null : daConta.filter(([id, d]) => /-gtwy$/.test(id) && !usadosPg.has(id) && d.tipo === "saida" && d.status === "previsto" && !d.pulado && !d.excluido && Math.abs(diff(d.data, m.data)) <= 20)
             .sort((a, b) => Math.abs(diff(a[1].data, m.data)) - Math.abs(diff(b[1].data, m.data)))[0];
           if (ja) { it.acao = "ignorar"; it.nota = "Já lançado: " + ja[1].descricao + "."; it.dup = true; }
-          else if (prev) { it.acao = "conciliar"; it.previsto = prev[0]; }
+          else if (prev) { it.acao = "conciliar"; it.previsto = prev[0]; usadosPg.add(prev[0]); }
           itens.push(it);
         } else if (m.tipo === "Tarifa de transferência") {
           // tarifa do saque (TED), que o coletor manda em linha própria: entra mesmo quando o saque já veio pelo extrato do banco
           const v = -m.saida; if (!(v > 0)) continue;
           const it = { mov: { data: m.data, valor: v, id: m.id, descricao: m.descricao, cobranca: true, ted: true }, conta, acao: "novo", cands: [], nota: "" };
-          const ja = daConta.find(([, d]) => d.tipo === "saida" && ((d.extrato && d.extrato.id === "pagarme-" + m.id) || (cent(d.valor) === v && d.data === m.data && /TED/i.test(d.descricao || ""))));
+          const op = String(m.id).replace(/-tarifa$/, "");
+          const ja = daConta.find(([id, d]) => !usadosPg.has(id) && d.tipo === "saida" && ((d.extrato && d.extrato.id === "pagarme-" + m.id) || (!deOutra(d, op, id) && cent(d.valor) === v && d.data === m.data && /TED/i.test(d.descricao || ""))));
+          if (ja) usadosPg.add(ja[0]);
           if (ja) { it.acao = "ignorar"; it.nota = "Já lançado: " + ja[1].descricao + "."; it.dup = true; }
           itens.push(it);
         } else if (m.tipo === "Liquidação") {

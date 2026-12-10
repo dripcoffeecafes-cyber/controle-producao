@@ -158,7 +158,13 @@ const ChavesBC = (() => {
       } else if (f === "pagarme-movimentacoes") {
         const c = lista("pagarme").filter(([, d]) => tem(d, idNum(r.id)));
         if (c.length) alvo = c[0][0];
-        else if (/transfer/i.test(r.tipo)) { const t = lista("pagarme").filter(([, d]) => d.tipo === "transferencia" && d.conta === "pagarme" && cent(d.valor) === Math.abs(r.saida) && Math.abs(new Date(d.data) - new Date(r.data)) < 3 * 864e5); if (t.length) alvo = t[0][0]; }
+        else if (/^transfer/i.test(r.tipo)) {
+          // saque já lançado (pelo extrato do banco ou à mão) com o mesmo valor: liga, mas nunca a um lançamento que já é de
+          // outra operação da Pagar.me, e cada lançamento a um saque só (dois saques de mesmo valor em dias próximos)
+          const rid = idNum(r.id), deOutra = (d) => { const e = String((d.extrato && d.extrato.id) || ""); return (e.indexOf("pagarme-") === 0 && e !== "pagarme-" + rid) || (d.chaves || []).some((k) => k.indexOf("pgm|") === 0 && k !== "pgm|" + rid && k !== "pgm|" + rid + "-tarifa"); };
+          const t = lista("pagarme").filter(([id, d]) => !usados.has(id) && !deOutra(d) && d.tipo === "transferencia" && d.conta === "pagarme" && cent(d.valor) === Math.abs(r.saida) && Math.abs(new Date(d.data) - new Date(r.data)) <= 3 * 864e5);
+          if (t.length) { alvo = t[0][0]; usados.add(alvo); }
+        }
       } else if (f === "mp-liberacao" || f === "mp-conta" || f === "mp-vendas") {
         const curto = (v) => (v.length >= 6 ? v : ""), pid = curto(idNum(r.pagamentoId || r.id)), op = curto(idNum(r.operacao || "")); // número curto bateria por acaso dentro de outro id
         let c = lista("mercado-pago").filter(([, d]) => d.tipo === "entrada" && (tem(d, pid) || tem(d, op)));
