@@ -233,7 +233,7 @@ export function faturasDosCartoes(S, hoje) {
   const cartoes = S.contas.filter(c => c.ativa && c.tipo === 'cartao').sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, 'pt-BR'));
   const mapa = new Map(cartoes.map(c => [c.id, new Map()]));
   const fat = (conta, data) => { const m = mapa.get(conta); let f = m.get(data);
-    if (!f) m.set(data, (f = { id: 'fat:' + conta + '|' + data, conta, data, ym: monthOf(data), c: 0, n: 0, itens: [], aberto: 0, pagPrev: 0, pagReal: 0, aEntrar: 0, nAEntrar: 0 })); return f; };
+    if (!f) m.set(data, (f = { id: 'fat:' + conta + '|' + data, conta, data, ym: monthOf(data), c: 0, n: 0, itens: [], aberto: 0, pagPrev: 0, pagReal: 0, aEntrar: 0, nAEntrar: 0, nBanco: 0 })); return f; };
   for (const l of S.lancs) {
     if (l.tipo === 'transferencia') { if (mapa.has(l.contaDestino)) { const f = fat(l.contaDestino, l.data); if (l.status === 'previsto') f.pagPrev += l.c; else f.pagReal += l.c; } continue; }
     if (!mapa.has(l.conta)) continue;
@@ -242,6 +242,7 @@ export function faturasDosCartoes(S, hoje) {
     if (l.status === 'previsto') f.aberto++;
     // recorrente previsto pela regra (Adobe, Google, Vivo...) que o banco ainda não cobrou: a fatura aberta do banco não tem (v107)
     if (l.status === 'previsto' && l.raw.regra && l.tipo === 'saida') { f.aEntrar += l.c; f.nAEntrar++; }
+    if (l.raw.extrato || (Array.isArray(l.raw.chaves) && l.raw.chaves.some(k => /^it\|/.test(k)))) f.nBanco++; // veio da fatura do banco
   }
   const porCompra = (a, b) => { const x = a.raw.dataCompra || a.data, y = b.raw.dataCompra || b.data; return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : 1; };
   return cartoes.map(c => {
