@@ -232,7 +232,7 @@ export function criarAssinaturas(ctx) {
       </div>
       ${cartao('Situação de todas as assinaturas', `${segmentada(partes, { formato: v => qtdTxt(v) })}
         <ul class="ge-lista-canais ge-lista-clique ge-lista-st">${A.ORDEM_STATUS.filter(s => r.porStatus[s]).map(s => clique('status', s, `<i class="g-chave g-s-st-${s}"></i><span>${esc(A.nomeStatus(s))}</span><b>${r.porStatus[s].toLocaleString('pt-BR')}</b>`)).join('')}</ul>`,
-        { sub: `${qtdTxt(r.total)} na Betalabs. Toque num status para filtrar a lista.` })}
+        { sub: `${qtdTxt(r.total)}. Adesão que nunca teve o primeiro pagamento aprovado não entra aqui nem nas canceladas. Toque num status para filtrar a lista.` })}
       <div class="ge-grade ge-2-1">
         ${cartao('Novas e canceladas, mês a mês', `<div class="ge-g" data-g="movimento"></div>${legenda([{ id: 'clube', nome: 'Novas' }, { id: 'st-inactive', nome: 'Canceladas' }])}`, { sub: 'Últimos 12 meses. Cancelada conta no mês em que terminou. Toque num mês para ver as novas e as canceladas dele.' })}
         ${cartao('Tempo de vida', `<div class="ge-mini ge-mini-2"><div><strong>${esc(mesesTxt(r.vidaEncerradas))}</strong><span>média de quem já cancelou</span></div><div><strong>${esc(mesesTxt(r.vidaVivas))}</strong><span>média de quem está com a assinatura</span></div></div>
