@@ -16,7 +16,7 @@ import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturas
 import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, ranking, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
-import { custoDoClube, mediasDoCafe, sugerirFixas, arquivarPainel, ajusteProjetado1209, ajusteProjetado1209b, ajusteProjetado1209c } from './fluxo/projetado.js';
+import { custoDoClube, mediasDoCafe, sugerirFixas, arquivarPainel, ajusteProjetado1209, ajusteProjetado1209b, ajusteProjetado1209c, ajusteProjetado1210 } from './fluxo/projetado.js';
 import { ORIGENS, grupoDe, agrupar, assinatura, situacao, lapide, reviver, mesesDoGrupo, regrasSemSerie, parteDaRegra, regrasDeVolta, regrasComValor, aplicarRevisaoAssinaturas, sidDe, mudaValorSerie, excluiSerie, soConferir, chaveSemelhante, viaApi } from './fluxo/revisao.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -1166,6 +1166,22 @@ export function criarFluxo(ctx) {
     } catch { return false; }
   }
 
+  // Ajuste de 10/12/2026 (ver ajusteProjetado1210): Internet GL Fibra no dia 10 e a Spark do mês atual fora da previsão.
+  // Uma vez, depois dos ajustes anteriores; fica no registro, com Desfazer.
+  let ajusteEV = -1;
+  async function ajustarProjetadoE() {
+    const P = cfg('projetado');
+    if (ajusteEV === S.versao || !ctx.pode() || S.regrasRodando || !P.ajuste1209d || P.ajuste1210 || !S.col.contas.size) return false;
+    ajusteEV = S.versao;
+    const agora = new Date().toISOString();
+    const a = ajusteProjetado1210({ docs: S.col.lancamentos, R: cfg('regras'), S2: cfg('revisao-series'), hoje: hoje(), agora, por: quemSou() });
+    try {
+      await gravarConfig('projetado', { ...P, ajuste1210: agora });
+      if (a) await gravarLote(`Ajuste do projetado: ${a.feito.join('; ')}`, 'revisao', a.itens, { config: a.config });
+      return !!a;
+    } catch { return false; }
+  }
+
   // ---------- vendas diretas entram sozinhas ----------
   // Venda direta: entrada realizada na conta onde o dinheiro caiu, uma vez só (chave int|...); o que foi lançado à mão é
   // ligado, não duplicado; previsto lançado à mão nunca recebe baixa sozinho (vai para Pendentes). Fica no registro e pode
@@ -1618,7 +1634,7 @@ export function criarFluxo(ctx) {
     }
     // uma rodada por vez: Pagar.me e Mercado Pago, depois vendas e pedidos, depois os previstos das regras
     if (algumPendente()) conciliarAuto().then(feito => { if (feito && visivel()) render(); });
-    else integracaoAuto().then(feito => feito ? (visivel() && render()) : refazerProjetado().then(r => r ? (visivel() && render()) : ajustarProjetado().then(j => j ? (visivel() && render()) : ajustarProjetadoB().then(k => k ? (visivel() && render()) : ajustarProjetadoC().then(c => c ? (visivel() && render()) : ajustarProjetadoD().then(d => d ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); })))))));
+    else integracaoAuto().then(feito => feito ? (visivel() && render()) : refazerProjetado().then(r => r ? (visivel() && render()) : ajustarProjetado().then(j => j ? (visivel() && render()) : ajustarProjetadoB().then(k => k ? (visivel() && render()) : ajustarProjetadoC().then(c => c ? (visivel() && render()) : ajustarProjetadoD().then(d => d ? (visivel() && render()) : ajustarProjetadoE().then(e => e ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); }))))))));
     if (!motor().G && !S.soReal && S.horiz > noBanco()) carregarMotor().then(() => { if (visivel()) render(); }).catch(() => {});
     if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
     const corpo = { hoje: htmlHoje, agenda: htmlAgenda, rev: htmlRev, lanc: htmlLanc, mes: htmlMes, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;

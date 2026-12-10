@@ -228,3 +228,33 @@ test('projetado (v100): não cria orçamento de embalagens do Clube e tira o que
   assert.equal(p.mudancas.some(m => /ali1|n001/.test(m.id)), false); // parcela já comprada e compra realizada ficam como estão
   assert.equal(p.desejado.get('20270102-cafo').orcamento, 57.9); // café segue só o Clube: 2 × 500 g × R$ 115,79 o kg, metade em cada boleto
 });
+
+// Adriano, 09/12/2026: "o vencimento é dia 10 sempre" (Internet GL Fibra) e "Porque a spark ainda aparece".
+test('ajuste de 10/12 (v101): internet vai para o dia 10 e a Spark do mês atual sai; pago e já excluído ficam', async () => {
+  const { readFileSync } = await import('node:fs');
+  const G = new Function(readFileSync(new URL('../fluxo/motor.js', import.meta.url), 'utf8') + '\nreturn RegrasBC;')();
+  const { ajusteProjetado1210 } = await import('../fluxo/projetado.js');
+  const intr = { contraparte: 'GL Fibra', categoria: 'utilidades', dia: 5, tipo: 'saida', descricao: 'Internet, plano mensal', forma: 'boleto', sufixo: 'intr', conta: 'sicredi', desde: '2026-11', valor: 154.9 };
+  const R = { mesesAFrente: 2, series: {}, parametros: {}, fixas: [intr, { sufixo: 'sprk', tipo: 'saida', valor: 198, dia: 5, desde: '2026-11', ate: '2026-12', conta: 'carteira', categoria: 'marketing', descricao: 'Spark' }] };
+  const S2 = { excluidas: { 'r|sprk': { desde: '2027-01', regra: 'sprk', rotulo: 'Spark', kind: 'fixa', parte: { x: 1 } } } };
+  const p = (data, valor, mais = {}) => ({ tipo: 'saida', status: 'previsto', origem: 'chat', data, valor, ...mais });
+  const docs = new Map([
+    ['20261105-intr', p('2026-11-05', 154.9, { status: 'realizado' })],
+    ['20261205-intr', p('2026-12-05', 154.9, { conta: 'sicredi', categoria: 'utilidades' })], ['20270105-intr', p('2027-01-05', 154.9, { conta: 'sicredi', categoria: 'utilidades' })],
+    ['20261205-sprk', p('2026-12-05', 198)], ['20270105-sprk', p('2027-01-05', 0, { fixo: true, excluido: { valor: 198 } })],
+  ]);
+  const a = ajusteProjetado1210({ docs, R, S2, hoje: '2026-12-10', agora: 'x', por: 'teste' });
+  const dep = id => a.itens.find(x => x.id === id);
+  assert.equal(dep('20261205-intr').depois, null); assert.equal(dep('20270105-intr').depois, null); assert.equal(dep('20261105-intr'), undefined);
+  assert.equal(dep('20261210-intr').depois.data, '2026-12-10'); assert.equal(dep('20261210-intr').depois.valor, 154.9); assert.equal(dep('20270110-intr').depois.data, '2027-01-10');
+  assert.ok(dep('20261205-sprk').depois.excluido); assert.equal(dep('20261205-sprk').depois.valor, 0); assert.equal(dep('20270105-sprk'), undefined);
+  const N = a.config.find(c => c.id === 'regras').depois;
+  assert.equal(N.fixas.find(f => f.sufixo === 'intr').dia, 10); assert.equal(N.fixas.find(f => f.sufixo === 'sprk').ate, '2026-11');
+  const E = a.config.find(c => c.id === 'revisao-series').depois.excluidas['r|sprk'];
+  assert.equal(E.desde, '2026-12'); assert.deepEqual(E.parte, { x: 1 });
+  // depois do ajuste, as regras não mexem em dezembro nem janeiro: só criam o mês seguinte da internet, já no dia 10; a Spark não volta
+  const depois = new Map(docs); for (const i of a.itens) { if (i.depois) depois.set(i.id, i.depois); else depois.delete(i.id); }
+  const pl = G.planejar(depois, N, {}, '2026-12-10', null);
+  assert.deepEqual(pl.mudancas.filter(m => /-(intr|sprk)$/.test(m.id)).map(m => m.op + ' ' + m.id), ['criar 20270210-intr']);
+  assert.equal(ajusteProjetado1210({ docs: depois, R: N, S2: { excluidas: { 'r|sprk': E } }, hoje: '2026-12-10', agora: 'y' }), null); // rodar de novo não muda nada
+});
