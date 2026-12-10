@@ -16,6 +16,8 @@ import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturas
 import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
+import { conferirNoApp, juntar, htmlConferencia } from './fluxo/conferencia.js';
+import * as ASSIN from './assinaturas-modelo.js';
 import { custoDoClube, mediasDoCafe, sugerirFixas, arquivarPainel, ajusteProjetado1209, ajusteProjetado1209b, ajusteProjetado1209c, ajusteProjetado1210 } from './fluxo/projetado.js';
 import { ORIGENS, grupoDe, agrupar, assinatura, situacao, lapide, reviver, mesesDoGrupo, regrasSemSerie, parteDaRegra, regrasDeVolta, regrasComValor, aplicarRevisaoAssinaturas, sidDe, mudaValorSerie, excluiSerie, soConferir, chaveSemelhante, viaApi } from './fluxo/revisao.js';
 
@@ -147,19 +149,21 @@ export function criarFluxo(ctx) {
     rv: { tipo: 'entrada', per: 12, sit: 'conferir', origem: '', conta: '', busca: '', armado: '', abertos: new Set(), desde: {} } };
   const hoje = () => (ctx.hoje ? ctx.hoje() : hojeISO());
   const visivel = () => area && !area.hidden;
-  let memo = null;
+  let memo = null, memoConf = null;
 
   function conectar() {
-    S.col = {}; S.pg = undefined; S.mp = undefined; S.receb = null; S.erro = null; S.imp = null; memo = null;
+    S.col = {}; S.pg = undefined; S.mp = undefined; S.receb = null; S.confDoc = null; S.erro = null; S.imp = null; memo = null; memoConf = null;
     S.vendas = undefined; S.diretas = undefined;
     const s = ctx.store();
     if (!ctx.pode() || !s?.onFluxo) return [];
     let tMudou = 0;
-    const re = () => { memo = null; S.versao++; if (visivel()) render(); clearTimeout(tMudou); tMudou = setTimeout(() => ctx.aoMudar?.(), 400); };
+    const re = () => { memo = null; memoConf = null; S.versao++; if (visivel()) render(); clearTimeout(tMudou); tMudou = setTimeout(() => ctx.aoMudar?.(), 400); };
     const fins = NOMES_COL.map(n => s.onFluxo(n, m => { S.col[n] = m; re(); }, err => { S.erro = err; re(); }));
     if (s.onFluxoPagarme) fins.push(s.onFluxoPagarme(d => { S.pg = d; re(); }, () => { S.pg = null; re(); }));
     if (s.onFluxoMercadoPago) fins.push(s.onFluxoMercadoPago(d => { S.mp = d; re(); }, () => { S.mp = null; re(); }));
     if (s.onFinanceiro) fins.push(s.onFinanceiro(d => { S.receb = d; re(); }, () => {}));
+    // conferência diária do coletor (financeiro/conferencia): o app só lê
+    if (s.onConferencia) fins.push(s.onConferencia(d => { S.confDoc = d; re(); }, () => {}));
     // as outras frentes: Betalabs (assinaturas e pedidos) e vendas diretas entram no fluxo sozinhas (a Produção é um controle à parte)
     if (s.onVendas) fins.push(s.onVendas(d => { S.vendas = d; re(); }, () => { S.vendas = null; re(); }));
     if (s.onColecao) fins.push(s.onColecao('vendasDiretas', l => { S.diretas = l; re(); }, () => { S.diretas = null; re(); }));
@@ -413,6 +417,23 @@ export function criarFluxo(ctx) {
     const dias = Math.round((Date.parse(h + 'T12:00:00Z') - Date.parse(ate + 'T12:00:00Z')) / 864e5);
     return { ruim: dias > 3, txt: `conferido com o extrato até ${dm(ate)}${dias > 3 ? ` (há ${dias} dias: importe o extrato)` : ''}` };
   }
+  // Conferência automática: a do coletor (3h) junto com a da tela (agora). Ver fluxo/conferencia.js.
+  function conferenciaJunta() {
+    if (memoConf) return memoConf;
+    let vivos = [];
+    if (!carregado()) return juntar(S.confDoc, [], hoje());
+    try {
+      const v = S.vendas || null; let ativasTela = null, ativasFonte = null;
+      if (v && v.assinaturas_betalabs?.resumo?.porStatus) {
+        ativasFonte = v.assinaturas_betalabs.resumo.porStatus.active || 0;
+        ativasTela = ASSIN.resumo(ASSIN.montar(ASSIN.lerAssinaturas(v), ASSIN.pedidosDeAssinatura(v), hoje()), hoje()).ativas;
+      }
+      const pronto = S.auto !== 'rodando' && !Object.keys(FONTES).some(pendenteAuto);
+      const V = modelo().V, docs = V.size ? new Map([...S.col.lancamentos, ...V]) : S.col.lancamentos; // os mesmos lançamentos da tela
+      vivos = conferirNoApp({ contas: S.col.contas, categorias: S.col.categorias, docs, config: Object.fromEntries(S.col.config || []), receb: S.receb, mp: S.mp, ativasTela, ativasFonte, hoje: hoje(), pronto });
+    } catch (e) { vivos = []; }
+    return (memoConf = juntar(S.confDoc, vivos, hoje()));
+  }
   function blocoContas(M) {
     const ult = ultimoMovimento(), CS = new Map(cartoes().map(c => [c.conta, c])), ym = monthOf(hoje());
     const linhas = M.contas.map(c => {
@@ -488,16 +509,13 @@ export function criarFluxo(ctx) {
     recortes = new Map(P7.linhas.concat(AT.linhas).filter(l => l.parcial).map(l => [l.id, l]));
     const totais = r => `A receber ${esc(money(r.receber))} · a pagar ${esc(money(r.pagar))}.`;
     const alerta = avisoCaixa(M);
-    const pgSaldo = S.receb?.fontes?.pagarme?.saldo?.disponivel;
-    const conf = pgSaldo != null && M.saldos.has('pagarme') && M.saldos.get('pagarme') !== Math.round(pgSaldo * 100)
-      ? `<p class="ge-nota fx-alerta">Pagar.me: no fluxo ${esc(money(M.saldos.get('pagarme')))}, no Pagar.me ${esc(money(Math.round(pgSaldo * 100)))}. A diferença aparece quando há saque ou ajuste que ainda não entrou: confira em Pendentes.</p>` : '';
     // faturas de cartão em aberto neste mês
     const CS = cartoes(), fatMes = CS.map(C => faturaDoMes(C, ym)), fatAberto = fatMes.reduce((t, f) => t + f.aberto, 0), nFat = fatMes.reduce((t, f) => t + f.abertas, 0);
     const proxFat = fatMes.flatMap(f => f.fs.filter(x => !x.paga)).sort((a, b) => (a.data < b.data ? -1 : 1))[0];
     const caixas = M.contas.filter(c => c.tipo === 'caixa');
     const auto = cfg('auto');
     return `
-      ${alerta}
+      ${alerta}${htmlConferencia(conferenciaJunta(), esc)}
       <div class="ge-grade ge-topo">
         <div class="ge-hero"><span>Disponível hoje · banco, Pagar.me e Mercado Pago</span><strong>${esc(money(G.disponivel))}</strong><small class="ge-delta">já realizado até ${esc(dm(h))}${G.carteira ? `. Com a carteira, todas as contas somam ${esc(money(G.total))}` : ''}</small></div>
         ${caixas.length ? tileIr(caixas.length === 1 ? caixas[0].nome : 'Carteira', `<span class="${G.carteira < 0 ? 'fx-neg' : ''}">${esc(money(G.carteira))}</span>`, '<small class="ge-delta neutro">fora do banco; fica separada do disponível</small>', `data-fx-ir-conta="${esc(caixas[0].id)}"`, 'Ver os lançamentos da carteira') : ''}
@@ -505,7 +523,7 @@ export function criarFluxo(ctx) {
         ${tileIr('Atrasados', String(AT.n), `<small class="ge-delta neutro">${AT.n ? `a receber ${esc(money(AT.receber))} · a pagar ${esc(money(AT.pagar))}` : 'nada com a data passada'}</small>`, 'data-fx-aba="agenda"', 'Ver o que está atrasado')}
       </div>
       <div class="ge-grade ge-2 fx-dois-meses">${quadroMes(resumoDoMes(E, M, ym), 'Este mês')}${quadroMes(resumoDoMes(E, M, prox), 'Próximo mês')}</div>
-      ${blocoContas(M)}${conf}
+      ${blocoContas(M)}
       <div class="ge-grade ge-2">
         ${cartao('Próximos 7 dias', P7.linhas.length ? `<ul class="fx-lista">${P7.linhas.slice(0, 10).map(linhaAgenda).join('')}</ul>${P7.linhas.length > 10 ? `<p class="ge-nota">Mais ${P7.linhas.length - 10} em A pagar e receber.</p>` : ''}` : '<p class="ge-vazio">Nada a pagar ou receber nos próximos 7 dias.</p>', { sub: `${totais(P7)} Sem os atrasados, que ficam ao lado.`, acao: '<button type="button" class="ge-link" data-fx-aba="agenda">Tudo →</button>' })}
         ${cartao('Atrasados', AT.linhas.length ? `<ul class="fx-lista">${AT.linhas.slice(0, 10).map(linhaAgenda).join('')}</ul>${AT.linhas.length > 10 ? `<p class="ge-nota">Mais ${AT.linhas.length - 10} em A pagar e receber.</p>` : ''}` : '<p class="ge-vazio">Nada atrasado.</p>', { sub: `${AT.linhas.length ? totais(AT) + ' ' : ''}Previstos com a data passada e sem baixa. Contam no saldo previsto como se fossem entrar ou sair hoje: confira cada um.`, acao: '<button type="button" class="ge-link" data-fx-aba="agenda">Tudo →</button>' })}
@@ -1042,7 +1060,7 @@ export function criarFluxo(ctx) {
       }
       const ordem = x => { const i = x.arq ? R.ORDEM.indexOf(x.arq.formato) : 99; return i < 0 ? 98 : i; };
       lidos.sort((a, b) => ordem(a) - ordem(b) || String(a.arq?.venc || '').localeCompare(String(b.arq?.venc || ''))); // faturas: a mais antiga primeiro
-      const docs = new Map(S.col.lancamentos), agora = new Date().toISOString(), porId = new Map(), res = [], analisar = []; let extratoAte = null, contaOfx = '';
+      const docs = new Map(S.col.lancamentos), agora = new Date().toISOString(), porId = new Map(), res = [], analisar = [], fontesImp = []; let extratoAte = null, contaOfx = '';
       for (const x of lidos) {
         if (!x.arq) { res.push({ rotulo: x.nome, nota: `Não importado: ${x.falha || 'formato que o fluxo ainda não lê'}.`, ruim: true }); continue; }
         let r;
@@ -1051,6 +1069,7 @@ export function criarFluxo(ctx) {
         for (const it of r.itens) { const ja = porId.get(it.id); if (ja) ja.depois = it.depois; else porId.set(it.id, { id: it.id, antes: it.antes, depois: it.depois }); }
         if (r.extratoAte) { extratoAte = r.extratoAte; contaOfx = x.arq.conta; }
         analisar.push(...r.analisar);
+        if (r.imp?.fonte && !r.imp.erro) fontesImp.push(r.imp.fonte);
         const i = r.imp, p = [`${i.lidas} ${i.lidas === 1 ? 'linha' : 'linhas'}`, `${i.jaExistiam} já ${i.jaExistiam === 1 ? 'estava' : 'estavam'} no fluxo`, `${i.novas} ${i.novas === 1 ? 'nova' : 'novas'}`];
         let ruim = !!i.erro; if (i.erro) p.push(i.erro);
         else if (i.saldoArquivo != null) { if (i.saldoArquivo === i.saldoPainel) p.push(`saldo confere: ${money(i.saldoArquivo)}`); else { p.push(`saldo no fluxo ${money(i.saldoPainel)}, no arquivo ${money(i.saldoArquivo)}`); ruim = true; } }
@@ -1061,7 +1080,7 @@ export function criarFluxo(ctx) {
       const cri = itens.filter(x => !x.antes).length, bx = itens.filter(x => x.antes && x.antes.status === 'previsto' && x.depois.status === 'realizado').length, aj = itens.length - cri - bx;
       const partes = []; if (cri) partes.push(`${cri} ${cri === 1 ? 'lançamento novo' : 'lançamentos novos'}`); if (bx) partes.push(`${bx} ${bx === 1 ? 'previsto baixado' : 'previstos baixados'}`); if (aj) partes.push(`${aj} ${aj === 1 ? 'ajustado' : 'ajustados'}`);
       const resumo = (itens.length ? `${partes.join(', ')}.` : 'Nada novo: tudo o que está nesses arquivos já estava no fluxo.') + (analisar.length ? ` ${analisar.length} ${analisar.length === 1 ? 'item vai' : 'itens vão'} para Pendentes, para conferir.` : '');
-      S.imp = { res, itens, analisar, extratoAte, contaOfx, resumo, feito: '', versao: S.versao, arquivos: lidos.filter(x => x.arq).length };
+      S.imp = { res, itens, analisar, fontes: fontesImp, extratoAte, contaOfx, resumo, feito: '', versao: S.versao, arquivos: lidos.filter(x => x.arq).length };
     } catch (e) {
       if (erro) erro.textContent = e?.message === 'motor' ? 'A importação não carregou. Confira a internet e recarregue.' : `A leitura falhou (${String(e?.message || e).slice(0, 80)}).`;
     }
@@ -1074,6 +1093,16 @@ export function criarFluxo(ctx) {
         const cs = I.contaOfx ? S.col.contas.get(I.contaOfx) : null;
         await gravarLote(`Importação de ${I.arquivos} ${I.arquivos === 1 ? 'arquivo' : 'arquivos'}`, 'importacao', I.itens, { analisar: I.analisar.slice(0, 60), ...(cs ? { conta: I.contaOfx, extratoAteAntes: cs.extratoAte || '' } : {}) });
         if (cs && I.extratoAte && I.extratoAte > (cs.extratoAte || '')) await ctx.store().gravarFluxo('contas', [{ id: I.contaOfx, dados: { ...cs, extratoAte: I.extratoAte } }]);
+      }
+      // o número pronto do banco (saldo final do extrato, total impresso da fatura) fica guardado para a conferência automática,
+      // mesmo quando o arquivo não trouxe nada novo
+      if ((I.fontes || []).length) {
+        const F = cfg('fontes'), saldos = { ...(F.saldos || {}) }, faturas = { ...(F.faturas || {}) }, em = new Date().toISOString();
+        for (const f of I.fontes) {
+          if (f.tipo === 'saldo') { const a = saldos[f.conta]; if (!a || !(a.data > f.data)) saldos[f.conta] = { valor: f.valor, data: f.data, arquivo: f.arquivo, em }; }
+          else if (f.tipo === 'fatura') faturas[`${f.conta}|${f.venc}`] = { total: f.total, impresso: f.impresso, linhas: f.linhas, situacao: f.situacao, vencArquivo: f.vencArquivo, arquivo: f.arquivo, em };
+        }
+        await gravarConfig('fontes', { ...F, saldos, faturas });
       }
       I.feito = `${I.itens.length ? `${I.itens.length} ${I.itens.length === 1 ? 'lançamento gravado' : 'lançamentos gravados'}.` : 'Nada para gravar.'}${I.analisar.length ? ' O que precisa de conferência está em Pendentes.' : ''}${I.itens.length ? ' Para voltar atrás, use Desfazer.' : ''}`;
       render();
@@ -1876,5 +1905,5 @@ export function criarFluxo(ctx) {
   const irAba = aba => { S.aba = aba; S.armado = null; };
   // prévia: a cópia de exemplo entra também quando a primeira tela aberta é a DRE
   const garantirDados = () => { if (carregado() && !S.col.contas.size && window.__PREVIA?.fluxoCopia && !S.copiaAuto && !S.ocupado) { S.copiaAuto = true; copiaPrevia(); } };
-  return { conectar, render, pendentes: () => pendentes().n, abrirForm, lancarVenda: () => abrirForm(null, { venda: true }), editarVenda, caixa, lancamentos, dados, gravarConfig, irAba, garantirDados };
+  return { conectar, render, conferencia: conferenciaJunta, pendentes: () => pendentes().n, abrirForm, lancarVenda: () => abrirForm(null, { venda: true }), editarVenda, caixa, lancamentos, dados, gravarConfig, irAba, garantirDados };
 }
