@@ -977,3 +977,17 @@ button.ge-hero.ge-clicavel { width: 100%; text-align: left; font: inherit; curso
   .fx-tab-mes td.fx-cat { padding-left: 10px; }
   #areaFluxo .ge-tile strong { font-size: 21px; }
 }
+
+/* Conferência automática contra as fontes (v108): uma linha quando tudo bate; caixa vermelha quando algum número não bate */
+.fx-conf { border-radius: var(--radius-sm); padding: 10px 14px; margin: 0 0 14px; font-size: 13.5px; background: var(--surface-2); }
+.fx-conf > p { margin: 0; }
+.fx-conf-ok { border-left: 3px solid var(--sobe); }
+.fx-conf-ruim { border-left: 3px solid var(--desce); }
+.fx-conf-ruim > p b { color: var(--desce); }
+.fx-conf-lista { margin: 8px 0 0; padding-left: 18px; }
+.fx-conf-lista li { margin: 0 0 8px; }
+.fx-conf small { color: var(--ink-2); }
+.fx-conf-det { margin-top: 6px; }
+.fx-conf-det > summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; }
+.fx-conf-det ul { margin: 6px 0 0; padding-left: 18px; }
+.fx-conf-det li { margin: 0 0 4px; }

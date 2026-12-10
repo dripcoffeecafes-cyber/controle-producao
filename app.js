@@ -280,7 +280,7 @@ function abrirPedidoPorId(id) { const p = acharPedido(id); if (!p) { toast('Não
 const editarVenda = id => (String(id).startsWith('pd-') ? abrirPedidoPorId(String(id).slice(3)) : fluxo.editarVenda(String(id).replace(/^vd-/, '')));
 const painel = criarPainel({ store: () => estado.store, pode: podeFinanceiro, irPara: a => irPara(a), toast: (...a) => toast(...a), quem: () => quem(),
   abrirAssinatura: (id, op) => assinaturas.abrir(id, op),
-  lancarVenda: () => fluxo.lancarVenda(), editarVenda, caixa: () => fluxo.caixa(),
+  lancarVenda: () => fluxo.lancarVenda(), editarVenda, caixa: () => fluxo.caixa(), conferencia: () => fluxo.conferencia(),
   aoDados: () => { if (estado.area === 'relatorios') relatorios.render(); if (estado.area === 'assinaturas') assinaturas.render(); if (estado.area === 'custos') custos.redesenhar(); } });
 // Assinaturas: gestão do Clube com os mesmos dados ligados do painel (assinaturas da Betalabs, só leitura)
 const assinaturas = criarAssinaturas({

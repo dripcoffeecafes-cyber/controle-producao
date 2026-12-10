@@ -8,6 +8,7 @@ import { totais as totaisRecebiveis } from './financeiro.js';
 import * as U from './gestao-ui.js';
 import * as C from './clientes-modelo.js';
 import * as A from './assinaturas-modelo.js';
+import { htmlConferencia } from './fluxo/conferencia.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = x => `${x >= 0 ? '+' : '−'}${Math.abs(Math.round(x * 100))}%`;
@@ -89,6 +90,12 @@ export function criarPainel(ctx) {
         ${item(c.saldo, 'saldo nas contas')}${item(c.receber7, 'a receber em 7 dias')}${item(c.pagar7, 'a pagar em 7 dias')}<div class="ge-clicavel" role="button" tabindex="0" data-ir="fluxo" title="Atrasados: ${esc(realCompacto(c.atrasadosReceber || 0))} a receber e ${esc(realCompacto(c.atrasadosPagar || 0))} a pagar. Abrir o Fluxo de caixa"><strong${Number(c.atrasados) > 0 ? ' class="ge-atrasado"' : ''}>${Number(c.atrasados) || 0}</strong><span>${Number(c.atrasados) === 1 ? 'atrasado' : 'atrasados'}</span></div>
       </div>`, { sub: 'Contas da empresa e o que vence nos próximos 7 dias, sem os atrasados', acao: ver('Fluxo de caixa', 'fluxo') });
   }
+  // conferência automática contra as fontes (a mesma do Fluxo): aqui só aparece quando algum número não bate
+  function htmlConf() {
+    let J = null;
+    try { J = ctx.conferencia?.() || null; } catch { J = null; }
+    return J && J.difere ? htmlConferencia(J, esc) : '';
+  }
   function htmlPainel() {
     const { vendas, p, doPer, antes } = base();
     const r = M.resumo(doPer), rc = M.resumo(antes);
@@ -101,6 +108,7 @@ export function criarPainel(ctx) {
     const clientesCom = o => `data-clientes="${jsonAttr(o)}"`;
     return `
       ${filtros(false, true)}
+      ${htmlConf()}
       <div class="ge-grade ge-topo">
         <button type="button" class="ge-hero ge-clicavel" ${vendasDo()} title="Ver as vendas do período"><span>Faturamento · ${esc(p.rotulo)}</span><strong>${esc(real(r.valor))}</strong>${delta(r.valor, rc.valor, p.rotuloComp)}</button>
         ${tileClique('Pedidos', r.pedidos.toLocaleString('pt-BR'), delta(r.pedidos, rc.pedidos, p.rotuloComp), vendasDo(), 'Ver os pedidos do período')}
