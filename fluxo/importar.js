@@ -152,16 +152,42 @@ const ImportarBC = (() => {
       const conta = arq.conta || cfgI.faturaSicredi || "cartao-sicredi";
       if (!arq.venc) return { erro: "Não achei a data de vencimento na planilha da fatura." };
       const prevs = []; for (const [id, d] of docs) if (d.conta === conta && d.tipo !== "transferencia" && d.orcamento == null) prevs.push({ id, d, c: cent(d.valor) });
+      const ehParcela = (d, p) => new RegExp("parcela " + p[0] + " de " + p[1] + "\\b", "i").test(d.descricao || "");
+      const deArquivo = (d) => (d.chaves || []).some((k) => /^(it|cs)\|/.test(k));
+      // Itaú: os cartões dividem as regras de classificação (a regra escrita para o cartão principal vale para o outro), e a
+      // planilha cola a cidade no nome da loja e usa "*" ("Ebn *Adobecuritibabr", "Google Google*one 05msao Paulobr"): a regra
+      // também é testada com o "*" como espaço e sem exigir fim de palavra depois do nome
+      const classItau = (c, tipo, memo) => classificar(R, c, tipo, memo) || classificar({ classificacao: (R.classificacao || []).map((r) => Object.assign({}, r, { padrao: String(r.padrao || "").replace(/\\b(?=\||\)|$)/g, "") })) }, c, tipo, String(memo).replace(/\*/g, " "));
+      const regraDe = (tipo, memo) => !arq.itau ? classificar(R, conta, tipo, memo) : classItau(conta, tipo, memo) || (conta !== "cartao-itau" ? classItau("cartao-itau", tipo, memo) : null);
+      // a mesma compra com mais de uma parcela na mesma fatura (parcelas antecipadas, compra cancelada ou contestada):
+      // a fatura já traz tudo o que havia para cobrar, então nada é projetado para os meses seguintes
+      const grupo = (m) => [m.tipo, m.dataCompra, semAc(m.memo), m.parcela[1]].join("|");
+      const noGrupo = new Map(); for (const m of arq.movs) if (m.parcela) { const g = grupo(m); if (!noGrupo.has(g)) noGrupo.set(g, new Set()); noGrupo.get(g).add(m.parcela[0]); }
       for (const m of arq.movs) {
         const it = { mov: Object.assign({ data: arq.venc }, m), conta, acao: "novo", alvo: null, cands: [], nota: "" };
-        const ja = prevs.find((p) => !usados.has(p.id) && p.d.data === arq.venc && p.c === m.c && (!p.d.dataCompra || p.d.dataCompra === m.dataCompra));
+        if (m.parcela && noGrupo.get(grupo(m)).size > 1) it.semProjecao = true;
+        // mesmo tipo sempre: o estorno de uma compra tem o mesmo valor e a mesma data dela, e não é "já lançado"
+        const ja = prevs.find((p) => !usados.has(p.id) && p.d.tipo === m.tipo && p.d.data === arq.venc && p.c === m.c && (p.d.dataCompra ? p.d.dataCompra === m.dataCompra : !m.parcela || ehParcela(p.d, m.parcela)));
         if (ja) { usados.add(ja.id); it.acao = "ignorar"; it.alvo = ja.id; it.nota = "Já lançado: " + ja.d.descricao + "."; it.dup = true; itens.push(it); continue; }
         // parcela que o fluxo estimou com o valor da primeira: a fatura traz o valor certo (às vezes centavos diferente)
-        const est = m.parcela && prevs.find((p) => !usados.has(p.id) && p.d.data === arq.venc && p.d.dataCompra === m.dataCompra && p.d.tipo === m.tipo && Math.abs(p.c - m.c) <= 100 && /Parcela estimada/.test(p.d.obs || "") && new RegExp("parcela " + m.parcela[0] + " de " + m.parcela[1] + "\\b").test(p.d.descricao || ""));
+        const est = m.parcela && prevs.find((p) => !usados.has(p.id) && p.d.status === "previsto" && !deArquivo(p.d) && p.d.data === arq.venc && (p.d.dataCompra ? p.d.dataCompra === m.dataCompra : true) && p.d.tipo === m.tipo && Math.abs(p.c - m.c) <= 100 && ehParcela(p.d, m.parcela));
         if (est) { usados.add(est.id); it.acao = "ajustar"; it.alvo = est.id; it.nota = "Parcela estimada; a fatura traz o valor certo."; itens.push(it); continue; }
-        const quase = prevs.filter((p) => !usados.has(p.id) && p.d.data === arq.venc && p.c === m.c);
+        // parcela prevista para um mês seguinte que veio nesta fatura (antecipada): o previsto muda para esta fatura, com o valor dela
+        const adi = m.parcela && prevs.find((p) => !usados.has(p.id) && p.d.status === "previsto" && !deArquivo(p.d) && p.d.data > arq.venc && (p.d.dataCompra ? p.d.dataCompra === m.dataCompra : true) && p.d.tipo === m.tipo && Math.abs(p.c - m.c) <= 100 && ehParcela(p.d, m.parcela));
+        if (adi) { usados.add(adi.id); it.acao = "ajustar"; it.alvo = adi.id; it.antecipada = true; it.nota = "Parcela prevista para " + adi.d.data.slice(5, 7) + "/" + adi.d.data.slice(0, 4) + " que veio nesta fatura."; itens.push(it); continue; }
+        const quase = prevs.filter((p) => !usados.has(p.id) && p.d.tipo === m.tipo && p.d.data === arq.venc && p.c === m.c);
         if (quase.length) { it.cands = quase.map((p) => p.id); it.acao = "revisar"; it.nota = "Mesmo valor nesta fatura, com outra data de compra: confira."; }
-        it.regra = classificar(R, conta, m.tipo, m.memo);
+        // linhas que acompanham uma compra seguem a classificação dela: o IOF da compra em dólar, o cancelamento e qualquer
+        // outro crédito da loja (estorno)
+        const iof = /^IOF\s+Internacional\s*-\s*(.+)$/i.exec(m.memo), can = /^Canc(?:elamento)?\s+(?:Parcial\s+)?(?:De\s+Compra|(?:De\s+)?Parcela(?:\s+Sem\s+Juros)?)\s*-\s*(.+)$/i.exec(m.memo);
+        if (iof || can) {
+          const de = (iof || can)[1], r0 = regraDe("saida", de) || {}, nome = r0.descricao || de.slice(0, 60);
+          it.regra = iof ? Object.assign({}, r0, { descricao: "IOF internacional, " + nome }) : { categoria: r0.categoria, contraparte: r0.contraparte, descricao: "Estorno, " + nome };
+        } else {
+          it.regra = regraDe(m.tipo, m.memo);
+          if (!it.regra && arq.itau && m.tipo === "entrada") { const r0 = regraDe("saida", m.memo); if (r0) it.regra = { categoria: r0.categoria, contraparte: r0.contraparte, descricao: "Estorno, " + r0.descricao }; }
+        }
+        if (it.regra) for (const k of Object.keys(it.regra)) if (it.regra[k] == null || it.regra[k] === "") delete it.regra[k];
         itens.push(it);
       }
       return { conta, itens, venc: arq.venc };
@@ -177,6 +203,7 @@ const ImportarBC = (() => {
     const dm = (t) => t.slice(8) + "/" + t.slice(5, 7);
     const forma = (memo) => /PIX/.test(semAc(memo)) ? "pix" : /BOLETO/.test(semAc(memo)) ? "boleto" : /^TED|DOC/.test(semAc(memo)) ? "transferencia" : "";
     const marca = { id: "", arquivo, em: agora };
+    const futuras = new Set(); // previstos que já cobrem uma parcela futura de alguma linha desta fatura
     for (const it of prop.itens) {
       const m = it.mov;
       if (it.acao === "ignorar") continue;
@@ -197,9 +224,11 @@ const ImportarBC = (() => {
         if (taxa > 0) { const id = novoId(m.data, "i"); out.push({ id, antes: null, depois: { tipo: "saida", data: m.data, valor: taxa / 100, descricao: "Taxa Safe2Pay do repasse de vendas Pix de " + dm(m.data), categoria: "taxas-pagamento", conta: prop.conta, status: "realizado", forma: "outro", contraparte: "Safe2Pay", obs: "Safe2Pay: repasse de vendas Pix. Diferença entre o bruto das vendas e o valor creditado.", origem: "extrato", criadoEm: agora, extrato: Object.assign({}, marca, { id: (m.id || "") + "-taxa" }) } }); }
         continue;
       }
-      if (it.acao === "ajustar" && it.alvo) { // parcela estimada: fica com o valor da fatura
-        const a = docs.get(it.alvo);
-        out.push({ id: it.alvo, antes: a, depois: Object.assign({}, a, { valor: m.c / 100, alteradoEm: agora, obs: ((a.obs || "").replace(/ ?Parcela estimada com o valor da primeira; ajustar quando a fatura mostrar o valor certo\./, "") + " Valor da fatura (" + arquivo + ").").trim() }) });
+      if (it.acao === "ajustar" && it.alvo) { // parcela estimada: fica com o valor da fatura (e vem para esta fatura, se era de um mês seguinte)
+        const a = docs.get(it.alvo), limpa = (a.obs || "").replace(/ ?Parcela estimada com o valor da (primeira|1ª)(; ajustar quando a fatura mostrar o valor certo)?\./, "");
+        const d = Object.assign({}, a, { valor: m.c / 100, alteradoEm: agora, obs: (limpa + " Valor da fatura (" + arquivo + ").").trim() });
+        if (it.antecipada) { d.data = m.data; d.obs = (limpa + " Estava prevista para " + dm(a.data) + "/" + a.data.slice(0, 4) + " e veio na fatura de " + dm(m.data) + " (" + arquivo + ").").trim(); if (!d.dataCompra && m.dataCompra) d.dataCompra = m.dataCompra; }
+        out.push({ id: it.alvo, antes: a, depois: d });
         continue;
       }
       if (it.acao === "conciliar-com" && it.escolhido) { // revisão confirmada pelo dono
@@ -230,11 +259,16 @@ const ImportarBC = (() => {
       if (m.parcela && m.parcela[1] > 1) base.descricao = (r.descricao || m.memo.slice(0, 60)) + ", parcela " + m.parcela[0] + " de " + m.parcela[1];
       const id = novoId(m.data, fat ? "c" : "i");
       out.push({ id, antes: null, depois: base });
-      if (fat && m.parcela && m.parcela[0] < m.parcela[1]) {
+      // parcelas dos meses seguintes, estimadas com o valor desta. Não projeta quando a fatura já traz várias parcelas da mesma
+      // compra (semProjecao), nem a parcela que o fluxo já tem: cada previsto existente cobre uma linha só (duas compras iguais
+      // no mesmo dia continuam sendo duas)
+      if (fat && m.parcela && m.parcela[0] < m.parcela[1] && !it.semProjecao) {
         for (let k = m.parcela[0] + 1; k <= m.parcela[1]; k++) {
-          const dk = addM(fat, k - m.parcela[0]);
-          const dup = [...docs.values()].some((x) => x.conta === prop.conta && x.data === dk && x.dataCompra === m.dataCompra && (cent(x.valor) === m.c || Math.abs(cent(x.valor) - m.c) <= 100 && new RegExp("parcela " + k + " de " + m.parcela[1] + "\\b").test(x.descricao || "")));
-          if (dup) continue;
+          const dk = addM(fat, k - m.parcela[0]), re = new RegExp("parcela " + k + " de " + m.parcela[1] + "\\b", "i");
+          const ja = [...docs].find(([xid, x]) => !futuras.has(xid) && x.conta === prop.conta && x.tipo === base.tipo && (
+            (re.test(x.descricao || "") && Math.abs(cent(x.valor) - m.c) <= 100 && (x.dataCompra ? x.dataCompra === m.dataCompra : String(x.data).slice(0, 7) === dk.slice(0, 7)))
+            || (x.data === dk && x.dataCompra === m.dataCompra && cent(x.valor) === m.c)));
+          if (ja) { futuras.add(ja[0]); continue; }
           out.push({ id: novoId(dk, "c"), antes: null, depois: Object.assign({}, base, { data: dk, descricao: (r.descricao || m.memo.slice(0, 60)) + ", parcela " + k + " de " + m.parcela[1], obs: base.obs + " Parcela estimada com o valor da primeira; ajustar quando a fatura mostrar o valor certo.", orcamentoDe: undefined }) });
         }
       }

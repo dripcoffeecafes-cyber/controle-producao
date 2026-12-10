@@ -21,7 +21,7 @@ const RotinaBC = (() => {
     if (zip) { if (!linhas && node) { try { linhas = REL.lerXlsx(bytes); } catch (e) { linhas = null; } } if (linhas) arq = REL.lerLinhas(linhas) || CH.lerItau(linhas) || CH.lerMpConta(linhas); }
     else { arq = IMP.ler(nome, txt); if (!arq) { const l = REL.linhasCsv(txt); if (l) arq = REL.lerLinhas(l); } }
     if (arq && arq.formato === "fatura") { arq.conta = "cartao-sicredi"; arq.resumo = CH.resumoFaturaSicredi(txt); }
-    if (arq && arq.formato === "fatura-itau" && contas) for (const [id, c] of contas) if (c && c.final && c.final === arq.final) arq.conta = id;
+    if (arq && arq.formato === "fatura-itau" && contas) arq.conta = CH.contaItau(arq, contas);
     return arq;
   }
 
@@ -60,10 +60,15 @@ const RotinaBC = (() => {
     aplica(CH.realizarVistas(arq, f.vistas, { docs, hoje, agora })); const baixadas = escrever.length;
     if (fmt === "ofx" || fmt === "fatura" || fmt === "fatura-itau") {
       const ehFatura = fmt !== "ofx";
-      if (ehFatura) { imp.vencimentoArquivo = arq.venc; const vp = CH.vencNoPainel(f.vistas, docs); if (vp && arq.venc && Math.abs(new Date(vp) - new Date(arq.venc)) < 12 * 864e5) novo.venc = vp; imp.vencimento = novo.venc; }
+      if (ehFatura) { imp.vencimentoArquivo = arq.venc; const vp = CH.vencNoPainel(f.vistas, docs); if (vp && arq.venc && Math.abs(new Date(vp) - new Date(arq.venc)) < 12 * 864e5) novo.venc = vp;
+        // fatura do Itaú sem nenhuma linha conhecida: vale o dia em que o painel já guarda as parcelas previstas dessa fatura
+        // (vencimento em fim de semana passa para o dia útil seguinte no arquivo: 10/01/2027 veio como 11/01/2027)
+        else if (!vp && fmt === "fatura-itau" && arq.venc) { const vd = CH.vencPrevisto(docs, arq.conta, arq.venc); if (vd) novo.venc = vd; }
+        imp.vencimento = novo.venc; }
       // com a chave de cada linha, linha desconhecida é nova mesmo com data anterior à última conciliação
       const contasP = new Map([...contas].map(([k, v]) => [k, Object.assign({}, v, { extratoAte: "" })]));
-      prop = IMP.propor(Object.assign({}, novo, { formato: ehFatura ? "fatura" : "ofx" }), { docs, R, hoje, contas: contasP });
+      prop = fmt === "fatura-itau" && !arq.conta ? { erro: "Não reconheci de qual cartão do Itaú é esta fatura (" + (arq.cartao || "final " + arq.final) + "). Nada foi importado dela." }
+        : IMP.propor(Object.assign({}, novo, { formato: ehFatura ? "fatura" : "ofx", itau: fmt === "fatura-itau" }), { docs, R, hoje, contas: contasP });
       if (prop.erro) imp.erro = prop.erro;
       else {
         const some = ehFatura ? CH.sumidos(arq, docs, legado, novo.venc) : [];
@@ -91,13 +96,13 @@ const RotinaBC = (() => {
         } else {
           imp.sumiram = some.map((s) => [s.id, s.d.dataCompra || "", s.d.valor, s.d.descricao].join(" | "));
           for (const s of some) analisar.push((NOMES[fmt]) + ": a compra " + s.id + " (" + s.d.descricao + ", " + brl(cent(s.d.valor)) + ") não aparece mais no arquivo.");
-          const rs = arq.resumo || {}, encId = "fatura-" + (arq.venc || "").slice(0, 7) + "-encargos";
+          const rs = arq.resumo || (fmt === "fatura-itau" && (arq.situacao === "paga" || arq.situacao === "fechada") ? { fechada: true, total: arq.total, encargos: 0 } : {}), encId = "fatura-" + (arq.venc || "").slice(0, 7) + "-encargos";
           const novoC = () => { let id = "", n = 1; do { id = novo.venc.replace(/-/g, "") + "-c" + String(n++).padStart(3, "0"); } while (docs.has(id)); return id; };
           if (rs.fechada && rs.encargos > 0 && ![...docs.values()].some((d) => d.extrato && d.extrato.id === encId)) {
             const enc = [{ id: novoC(), antes: null, depois: { tipo: "saida", data: novo.venc, valor: rs.encargos / 100, conta: arq.conta, categoria: "tarifas-bancarias", contraparte: "Sicredi", descricao: "Encargos da fatura do cartão Sicredi", forma: "cartao-credito", status: "previsto", origem: "extrato", criadoEm: agora, obs: "Fatura fechada de " + arq.venc.split("-").reverse().join("/") + ": (+) Encargos no resumo (" + nome + ").", extrato: { arquivo: nome, em: agora, id: encId } } }];
             aplica(enc); w = w.concat(enc);
           }
-          const tot = CH.totalFatura(docs, arq.conta, novo.venc), ref = rs.total != null ? rs.total : arq.parcial;
+          const tot = CH.totalFatura(docs, arq.conta, novo.venc), ref = rs.total != null ? rs.total : fmt === "fatura-itau" ? arq.total : arq.parcial;
           imp.totalPainel = tot; imp.totalArquivo = ref != null ? ref : null;
           // fatura fechada: o pagamento (conta que paga -> cartão) fica previsto com o total, se ainda não existir
           const cc = contas.get(arq.conta) || {};
@@ -105,6 +110,17 @@ const RotinaBC = (() => {
             const pg = [...docs].filter(([, d]) => d.tipo === "transferencia" && d.contaDestino === arq.conta && Math.abs(new Date(d.data) - new Date(novo.venc)) <= 6 * 864e5);
             if (!pg.length) { const id = novo.venc.replace(/-/g, "") + "-pg" + (arq.conta === "cartao-sicredi" ? "cs" : arq.conta === "cartao-itau" ? "it" : "bk"); if (!docs.has(id)) { const t = [{ id, antes: null, depois: { tipo: "transferencia", data: novo.venc, valor: rs.total / 100, conta: cc.pagaPor, contaDestino: arq.conta, descricao: "Pagamento da fatura do cartão, vencimento " + arq.venc.slice(8) + "/" + arq.venc.slice(5, 7), forma: "debito-automatico", status: "previsto", origem: "extrato", criadoEm: agora, obs: "Criado pela importação da fatura fechada (" + nome + "): total da fatura." } }]; aplica(t); w = w.concat(t); } }
             else if (pg.length === 1 && pg[0][1].status === "previsto" && cent(pg[0][1].valor) !== rs.total) { const a = pg[0][1]; aplica([{ id: pg[0][0], antes: originais.get(pg[0][0]) || null, depois: Object.assign({}, a, { valor: rs.total / 100, alteradoEm: agora, obs: ((a.obs ? a.obs + " " : "") + "Valor ajustado para o total da fatura fechada (" + brl(rs.total) + ").").trim() }) }]); }
+          }
+          // fatura paga do Itaú (o arquivo diz "Fatura Paga"): as compras dessa fatura e o pagamento dela passam para realizado
+          if (fmt === "fatura-itau" && arq.situacao === "paga" && novo.venc <= hoje) {
+            const pagas = [];
+            for (const [id, d] of docs) {
+              if (!d || d.status !== "previsto") continue;
+              const compra = d.conta === arq.conta && d.data === novo.venc && d.tipo !== "transferencia" && d.orcamento == null && !d.regra;
+              const pagto = d.tipo === "transferencia" && d.contaDestino === arq.conta && Math.abs(new Date(d.data) - new Date(novo.venc)) <= 6 * 864e5;
+              if (compra || pagto) pagas.push({ id, antes: originais.get(id) || null, depois: Object.assign({}, d, { status: "realizado", alteradoEm: agora }) });
+            }
+            aplica(pagas);
           }
         }
       }
