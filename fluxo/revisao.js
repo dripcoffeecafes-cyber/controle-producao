@@ -51,13 +51,15 @@ export function grupoDe(id, d, { R = {}, rel = () => false, cartao = () => false
     return { key: `r|${r}`, kind, regra: r, ...(sug ? { sugerida: true } : {}) };
   }
   // Previsto que nasceu no painel antigo e hoje é mantido pelas regras: é o mesmo lançamento (mesmo código, AAAAMMDD-asct,
-  // -cafo, -ctbl...), só ficou com a origem antiga e às vezes sem o campo regra. Vale o fim do código: soma das assinaturas
-  // por forma, orçamento calculado (café, frete, DAS, taxas, anúncios) ou conta fixa das regras.
+  // -cafo, -ctbl, -coc1...), só ficou com a origem antiga e às vezes sem o campo regra. Vale o fim do código: soma das
+  // assinaturas por forma, orçamento calculado (café, frete, DAS, taxas, anúncios), conta fixa ou assinatura paga por fora.
   const suf = d.regra || (/^\d{8}-([a-z0-9]+)$/.exec(String(id)) || [])[1];
   if (suf && !d.repete && !d.repeteDe && !d.parcelas?.de && d.origem !== 'integracao' && !importado(d)) {
     if (AGREGADAS.has(suf)) return { key: `r|${suf}`, kind: 'agregada', regra: suf };
     if (ORCAMENTOS.has(suf)) return { key: `r|${suf}`, kind: 'orc', regra: suf };
     if (fixas.has(suf)) return { key: `r|${suf}`, kind: 'fixa', regra: suf };
+    // assinatura paga por fora (COC Medicina): os meses lançados antes da regra existir e os que a regra gera são a mesma série
+    if (offline.has(suf)) return { key: `r|${suf}`, kind: 'offline', regra: suf };
   }
   if (d.repeteDe) return { key: `rep|${d.repeteDe}`, kind: 'rep', base: d.repeteDe };
   if (d.repete) return { key: `rep|${id}`, kind: 'rep', base: id };
