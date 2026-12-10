@@ -986,7 +986,7 @@ button.ge-hero.ge-clicavel { width: 100%; text-align: left; font: inherit; curso
 .fx-conf-ruim > p b { color: var(--desce); }
 .fx-conf-lista { margin: 8px 0 0; padding-left: 18px; }
 .fx-conf-lista li { margin: 0 0 8px; }
-.fx-conf small { color: var(--ink-2); }
+.fx-conf small { color: var(--ink-2); font-size: 12.5px; }
 .fx-conf-det { margin-top: 6px; }
 .fx-conf-det > summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; }
 .fx-conf-det ul { margin: 6px 0 0; padding-left: 18px; }

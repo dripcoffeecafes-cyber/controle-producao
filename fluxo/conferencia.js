@@ -80,6 +80,8 @@ export function juntar(doc, vivos = [], hoje = '') {
   return { itens, ok: n('ok'), difere: n('difere'), semFonte: n('sem-fonte'), feitaEm, atrasada };
 }
 
+// onde está o número pronto, em palavras de quem usa
+const naFonte = i => (i.id === 'saldo:pagarme' ? 'na Pagar.me' : i.id === 'saldo:mercado-pago' ? 'no Mercado Pago' : i.grupo === 'saldo' ? 'no banco' : i.grupo === 'fatura' ? 'na fatura do banco' : i.grupo === 'assinaturas' ? 'na Betalabs' : 'na fonte');
 const valor = (it, v) => (v == null ? '–' : it.unidade === 'n' ? String(v) : money(v));
 const quandoFoi = iso => { if (!iso) return ''; const d = new Date(iso), h = new Date(); const mesmoDia = d.toDateString() === h.toDateString(); return `${mesmoDia ? 'hoje' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`; };
 
@@ -94,14 +96,14 @@ export function htmlConferencia(J, esc, { vazio = false } = {}) {
   const linhaRuim = i => {
     const sis = i.tela ?? i.coletor ?? i.app, pistas = (i.pistas || []).map(p => `${dm(p.data)} ${p.descricao}${p.status === 'previsto' ? ' (previsto)' : ''}`).join('; ');
     const extra = (i.lista || []).map(x => `${x.data ? dm(x.data) + ' ' : ''}${x.valor ? money(x.valor) : ''} (${(x.ids || []).join(' e ')})`).join('; ') || (i.foraDoBanco || []).map(x => `${x.descricao} ${money(x.valor)}`).join('; ');
-    return `<li><b>${esc(i.nome)}</b>${i.fonte != null && i.grupo !== 'duplicados' ? `: no sistema ${esc(valor(i, sis))}, na fonte ${esc(valor(i, i.fonte))}${i.data && i.grupo === 'saldo' ? ` (em ${esc(dm(i.data))})` : ''}. Diferença: ${esc(valor(i, Math.abs(sis - i.fonte)))}.` : '.'}
+    return `<li><b>${esc(i.nome)}</b>${i.fonte != null && i.grupo !== 'duplicados' ? `: no sistema ${esc(valor(i, sis))}, ${naFonte(i)} ${esc(valor(i, i.fonte))}${i.data && i.grupo === 'saldo' ? ` (em ${esc(dm(i.data))})` : ''}. Diferença: ${esc(valor(i, Math.abs(sis - i.fonte)))}.` : '.'}
       ${i.causa ? `<br><small>Causa provável: ${esc(i.causa)}</small>` : ''}${pistas ? `<br><small>Olhar: ${esc(pistas)}</small>` : ''}${extra ? `<br><small>${esc(extra)}</small>` : ''}</li>`;
   };
   const detalhes = `${bons.length ? `<details class="fx-conf-det"><summary>${bons.length === 1 ? '1 item confere' : `${bons.length} itens conferem`}</summary><ul>${bons.map(linhaBoa).join('')}</ul></details>` : ''}
-    ${sem.length ? `<details class="fx-conf-det"><summary>${sem.length === 1 ? '1 item ainda sem número da fonte' : `${sem.length} itens ainda sem número da fonte`}</summary><ul>${sem.map(linhaSem).join('')}</ul></details>` : ''}`;
+    ${sem.length ? `<details class="fx-conf-det"><summary>${sem.length === 1 ? '1 item que ainda não dá para conferir (falta o arquivo do banco)' : `${sem.length} itens que ainda não dá para conferir (falta o arquivo do banco)`}</summary><ul>${sem.map(linhaSem).join('')}</ul></details>` : ''}`;
   if (!ruins.length) {
-    return `<section class="fx-conf fx-conf-ok" aria-label="Conferência automática"><p><b>Conferência automática: ${bons.length ? 'tudo o que tem número da fonte bate.' : 'nada para comparar ainda.'}</b> ${esc(quando)}${atraso}</p>${detalhes}</section>`;
+    return `<section class="fx-conf fx-conf-ok" aria-label="Conferência automática"><p><b>Conferência automática: ${bons.length ? 'tudo confere com o banco, a Pagar.me, o Mercado Pago e a Betalabs.' : 'nada para comparar ainda.'}</b> ${esc(quando)}${atraso}</p>${detalhes}</section>`;
   }
-  return `<section class="fx-conf fx-conf-ruim" aria-label="Conferência automática"><p><b>Conferência automática: ${ruins.length === 1 ? '1 número não bate com a fonte' : `${ruins.length} números não batem com a fonte`}.</b> ${esc(quando)}${atraso}</p>
+  return `<section class="fx-conf fx-conf-ruim" aria-label="Conferência automática"><p><b>Conferência automática: ${ruins.length === 1 ? '1 número não bate' : `${ruins.length} números não batem`}.</b> ${esc(quando)}${atraso}</p>
     <ul class="fx-conf-lista">${ruins.map(linhaRuim).join('')}</ul>${detalhes}</section>`;
 }

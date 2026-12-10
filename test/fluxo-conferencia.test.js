@@ -91,10 +91,10 @@ test('juntar: vale o mais novo; a causa vem de quem achou a diferença', () => {
 
 test('aviso na tela: uma linha quando tudo bate, lista com a causa quando não bate, e nada perigoso no HTML', () => {
   const ruim = htmlConferencia(juntar(DOC(), [], HOJE), esc);
-  assert.match(ruim, /1 número não bate com a fonte/); assert.match(ruim, /Causa provável: Saque/); assert.match(ruim, /1 item ainda sem número da fonte/);
+  assert.match(ruim, /1 número não bate\./); assert.match(ruim, /Causa provável: Saque/); assert.match(ruim, /1 item que ainda não dá para conferir/);
   const d = DOC(); d.itens[1] = { ...d.itens[1], estado: 'ok', app: 0, dif: 0, causa: '' };
   const bom = htmlConferencia(juntar(d, [], HOJE), esc);
-  assert.match(bom, /tudo o que tem número da fonte bate/); assert.doesNotMatch(bom, /não bate com a fonte/);
+  assert.match(bom, /tudo confere com o banco/); assert.doesNotMatch(bom, /não bate\./);
   const x = DOC(); x.itens[1].nome = '<img src=x onerror=alert(1)>';
   assert.doesNotMatch(htmlConferencia(juntar(x, [], HOJE), esc), /<img/);
   assert.equal(htmlConferencia(juntar(null, [], HOJE), esc), '');
