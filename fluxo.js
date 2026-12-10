@@ -476,12 +476,18 @@ export function criarFluxo(ctx) {
       <p class="ge-nota">No fim do mês: ${esc(money(G.disponivel))} disponível${G.carteira ? ` e ${esc(money(G.carteira))} na carteira` : ''}.${X.faturasP > 0 ? ` Das saídas que faltam, <button type="button" class="ge-link fx-link-texto" data-fx-aba="cart">${esc(money(X.faturasP))} são faturas de cartão</button>.` : ''}</p>`;
     return cartao(titulo, corpo, { sub: `${esc(mesNome(ym))}. Toque num número para ver os lançamentos dele.`, acao: `<button type="button" class="ge-link" data-fx-ir-mes="${ym}">Abrir o mês →</button>` });
   }
+  // saldo de todas as contas abaixo do caixa mínimo (ou negativo, quando não há mínimo definido), hoje ou no previsto
+  function avisoCaixa(M) {
+    if (!M.abaixo) return '';
+    const onde = M.abaixo.agora ? 'Somando todas as contas, o saldo de hoje está' : 'Somando todas as contas, o saldo previsto fica';
+    return `<p class="fin-aviso">${onde} ${M.reserva ? `abaixo do caixa mínimo (${esc(money(M.reserva))})` : 'negativo'}${M.abaixo.agora ? '' : ` em ${dm(M.abaixo.data)}`}: ${esc(money(M.abaixo.c))}.</p>`;
+  }
   function htmlHoje() {
     const { M, E } = modelo(), h = hoje(), ym = monthOf(h), prox = addMonths(ym, 1);
     const G = saldosPorGrupo(E, M), P7 = vencendoAte(M, addDays(h, 7)), AT = atrasadosDe(M);
     recortes = new Map(P7.linhas.concat(AT.linhas).filter(l => l.parcial).map(l => [l.id, l]));
     const totais = r => `A receber ${esc(money(r.receber))} · a pagar ${esc(money(r.pagar))}.`;
-    const alerta = M.abaixo ? `<p class="fin-aviso">${M.abaixo.agora ? 'O saldo de hoje está' : `O saldo previsto fica`} abaixo do caixa mínimo (${esc(money(M.reserva))})${M.abaixo.agora ? '' : ` em ${dm(M.abaixo.data)}`}: ${esc(money(M.abaixo.c))}.</p>` : '';
+    const alerta = avisoCaixa(M);
     const pgSaldo = S.receb?.fontes?.pagarme?.saldo?.disponivel;
     const conf = pgSaldo != null && M.saldos.has('pagarme') && M.saldos.get('pagarme') !== Math.round(pgSaldo * 100)
       ? `<p class="ge-nota fx-alerta">Pagar.me: no fluxo ${esc(money(M.saldos.get('pagarme')))}, no Pagar.me ${esc(money(Math.round(pgSaldo * 100)))}. A diferença aparece quando há saque ou ajuste que ainda não entrou: confira em Pendentes.</p>` : '';
@@ -514,7 +520,7 @@ export function criarFluxo(ctx) {
     const { M } = modelo(), so = soReal(), ms = mesesPainel(M), ult = ms[ms.length - 1];
     // o menor saldo dentro dos meses do quadro (o mesmo período de tudo nesta tela)
     let menor = null; for (const q of M.serie) if (q.fut && q.data <= fimDoMes(ult.ym) && (!menor || q.c < menor.c)) menor = q;
-    const alerta = !so && M.abaixo ? `<p class="fin-aviso">${M.abaixo.agora ? 'O saldo de hoje está' : `O saldo previsto fica`} abaixo do caixa mínimo (${esc(money(M.reserva))})${M.abaixo.agora ? '' : ` em ${dm(M.abaixo.data)}`}: ${esc(money(M.abaixo.c))}.</p>` : '';
+    const alerta = so ? '' : avisoCaixa(M);
     const topo = so ? '' : `<div class="ge-grade ge-topo">
         <div class="ge-hero"><span>Saldo previsto no fim de ${esc(mesCurto(ult.ym))} · todas as contas</span><strong>${ult.saldoFim == null ? '–' : esc(money(ult.saldoFim))}</strong><small class="ge-delta">hoje: ${esc(money(M.saldoHoje))}</small></div>
         ${menor ? tile('Menor saldo previsto', `<span class="${menor.c < 0 ? 'fx-neg' : ''}">${esc(money(menor.c))}</span>`, `<small class="ge-delta neutro">em ${esc(dataLonga(menor.data))}</small>`) : ''}
