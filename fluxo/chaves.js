@@ -11,24 +11,48 @@ const ChavesBC = (() => {
   const idNum = (v) => String(v == null ? "" : v).replace(/\.0+$/, "").trim();
 
   // ----- leitores novos (recebem as linhas já lidas do xlsx: matriz de células) -----
-  // fatura aberta do Itaú (xlsx do app): cabeçalho "Data | Lançamento | Parcelamento | Valor"
+  // fatura do Itaú (xlsx do app ou do site, aberta, fechada ou paga): cabeçalho "Data | Lançamento | Parcelamento | Valor".
+  // Modelo oficial: as faturas de dezembro/2026 (paga) e janeiro/2027 (aberta) dos finais 3521 e 5022 (Adriano, 10/12/2026).
+  // `situacao` vem do título ("Fatura Paga - Dezembro/2026"); `finais` = todos os números de cartão das linhas (o físico e os
+  // virtuais caem na mesma fatura, e o físico pode ter sido trocado: o Black era 4622 e passou a 5022); `total` = soma das
+  // linhas sem os pagamentos (é o valor da fatura; na paga o campo "Valor" do topo pode vir zerado).
   function lerItau(linhas) {
     const hi = linhas.findIndex((l) => (l || []).some((c) => String(c || "").trim() === "Lançamento") && (l || []).some((c) => String(c || "").trim() === "Parcelamento"));
     if (hi < 0) return null;
     const h = linhas[hi].map((c) => String(c || "").trim()), ix = (n) => h.indexOf(n);
-    let venc = "", parcial = null, final = "";
+    let venc = "", parcial = null, final = "", situacao = "", cartao = "";
     for (const l of linhas.slice(0, hi)) for (let i = 0; i < (l || []).length; i++) {
       const c = String(l[i] == null ? "" : l[i]);
-      if (/final\s*\d{2,4}/i.test(c)) { final = (/final\s*(\d{2,4})/i.exec(c) || [])[1] || ""; const ds = l.map(dataCel).filter(Boolean); if (ds.length) venc = ds[ds.length - 1]; const nums = l.filter((x) => (typeof x === "number" && !dataCel(x)) || /^\d+[.,]\d{2}$/.test(String(x || ""))); if (nums.length) parcial = valor(nums[0]); }
+      const st = /^\s*Fatura\s+(Paga|Aberta|Fechada)\b/i.exec(c); if (st) situacao = st[1].toLowerCase();
+      if (/final\s*\d{2,4}/i.test(c)) { cartao = c.trim(); final = (/final\s*(\d{2,4})/i.exec(c) || [])[1] || ""; const ds = l.map(dataCel).filter(Boolean); if (ds.length) venc = ds[ds.length - 1]; const nums = l.filter((x) => (typeof x === "number" && !dataCel(x)) || /^\d+[.,]\d{2}$/.test(String(x || ""))); if (nums.length) parcial = valor(nums[0]); }
     }
-    const movs = [];
+    const movs = [], finais = new Set(final ? [final] : []), iNum = ix("Número do cartão");
     for (const l of linhas.slice(hi + 1)) {
       const dc = dataCel(l[ix("Data")]); if (!dc) continue;
       const v = valor(l[ix("Valor")]); if (!v) continue;
       const memo = String(l[ix("Lançamento")] || "").replace(/\s+/g, " ").trim(), p = /(\d+)\s*de\s*(\d+)/i.exec(String(l[ix("Parcelamento")] || ""));
-      movs.push({ dataCompra: dc, memo, parcela: p ? [Number(p[1]), Number(p[2])] : null, c: Math.abs(v), tipo: v > 0 ? "saida" : "entrada", pagamento: /^pagamento/i.test(memo), final });
+      const nc = iNum >= 0 ? (/(\d{4})\s*$/.exec(String(l[iNum] || "")) || [])[1] : ""; if (nc) finais.add(nc);
+      movs.push({ dataCompra: dc, memo, parcela: p ? [Number(p[1]), Number(p[2])] : null, c: Math.abs(v), tipo: v > 0 ? "saida" : "entrada", pagamento: /^pagamento/i.test(memo), final: nc || final });
     }
-    return { formato: "fatura-itau", conta: "cartao-itau", venc, parcial, final, movs };
+    const total = movs.reduce((s, m) => s + (m.pagamento ? 0 : m.tipo === "saida" ? m.c : -m.c), 0);
+    return { formato: "fatura-itau", conta: "cartao-itau", venc, parcial, final, finais: [...finais], cartao, situacao, total, movs };
+  }
+  // De qual cartão do painel é a fatura do Itaú: pelo final do topo; senão pelo nome do cartão (Black, Visa, Mastercard...);
+  // senão pelos números de cartão das linhas. Sem resposta única, devolve "" (a importação para e avisa, em vez de jogar a
+  // fatura de um cartão dentro do outro, como aconteceu com o final 5022 em 10/12/2026).
+  function contaItau(arq, contas) {
+    const semAc = (t) => String(t || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const cs = [...(contas || [])].filter(([id, c]) => c && c.tipo === "cartao" && (/ITAU/.test(semAc(c.banco)) || /^cartao-itau/.test(id)));
+    if (!cs.length) return arq.conta || "cartao-itau";
+    const fin = (c) => [c.final].concat(c.finais || []).filter(Boolean).map(String);
+    let m = cs.filter(([, c]) => fin(c).includes(String(arq.final)));
+    if (m.length === 1) return m[0][0];
+    const MARCAS = ["BLACK", "INFINITE", "VISA", "MASTERCARD", "PLATINUM", "GOLD", "SIGNATURE"], nome = semAc(arq.cartao);
+    const pts = cs.map(([id, c]) => [id, MARCAS.filter((w) => nome.includes(w) && semAc(c.nome).includes(w)).length]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
+    if (pts.length && (pts.length === 1 || pts[0][1] > pts[1][1])) return pts[0][0];
+    m = cs.filter(([, c]) => fin(c).some((f) => (arq.finais || []).includes(f)));
+    if (m.length === 1) return m[0][0];
+    return cs.length === 1 ? cs[0][0] : "";
   }
   // extrato de conta do Mercado Pago (xlsx): RELEASE_DATE | TRANSACTION_TYPE | REFERENCE_ID | TRANSACTION_NET_AMOUNT | PARTIAL_BALANCE
   function lerMpConta(linhas) {
@@ -299,6 +323,12 @@ const ChavesBC = (() => {
     const n = new Map(); for (const v of vistas) { const d = docs.get(v.id); if (d && d.data) n.set(d.data, (n.get(d.data) || 0) + 1); }
     let m = "", q = 0; for (const [d, c] of n) if (c > q) { m = d; q = c; } return m;
   }
+  // dia em que o painel guarda a fatura quando nenhuma linha dela é conhecida: o dia mais usado pelas compras desse cartão
+  // a até 6 dias do vencimento do arquivo (parcelas previstas, compras lançadas antes)
+  function vencPrevisto(docs, conta, venc) {
+    const n = new Map(); for (const [, d] of docs) if (d && d.conta === conta && d.tipo !== "transferencia" && d.data && Math.abs(new Date(d.data) - new Date(venc)) <= 6 * 864e5) n.set(d.data, (n.get(d.data) || 0) + 1);
+    let m = "", q = 0; for (const [d, c] of n) if (c > q || (c === q && d === venc)) { m = d; q = c; } return m;
+  }
   // lançamentos desta fatura cujas linhas não estão mais no arquivo (valor em dólar reajustado, compra cancelada): nunca apaga, só avisa
   function sumidos(arq, docs, legado, venc) {
     const noArq = new Set(chavesDe(arq).map((x) => x.k)), pre = arq.formato === "fatura" ? "cs|" : "it|", out = [];
@@ -354,6 +384,6 @@ const ChavesBC = (() => {
     return out.sort((a, b) => a.nota - b.nota).slice(0, 2);
   }
 
-  return { lerItau, lerMpConta, resumoFaturaSicredi, chavesDe, conhecidas, filtrar, carimbar, proporConta, montarConta, proporPagarme, realizarVistas, vencNoPainel, sumidos, totalFatura, brData, valor, parecidos, previstosParecidos };
+  return { lerItau, contaItau, lerMpConta, resumoFaturaSicredi, chavesDe, conhecidas, filtrar, carimbar, proporConta, montarConta, proporPagarme, realizarVistas, vencNoPainel, vencPrevisto, sumidos, totalFatura, brData, valor, parecidos, previstosParecidos };
 })();
 if (typeof module !== "undefined") module.exports = { ChavesBC };
