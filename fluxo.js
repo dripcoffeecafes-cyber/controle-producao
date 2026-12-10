@@ -16,7 +16,7 @@ import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturas
 import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
-import { conferirNoApp, juntar, htmlConferencia } from './fluxo/conferencia.js';
+import { conferirNoApp, juntar, htmlConferencia, ajustePagarmeNov26 } from './fluxo/conferencia.js';
 import * as ASSIN from './assinaturas-modelo.js';
 import { custoDoClube, mediasDoCafe, sugerirFixas, arquivarPainel, ajusteProjetado1209, ajusteProjetado1209b, ajusteProjetado1209c, ajusteProjetado1210 } from './fluxo/projetado.js';
 import { ORIGENS, grupoDe, agrupar, assinatura, situacao, lapide, reviver, mesesDoGrupo, regrasSemSerie, parteDaRegra, regrasDeVolta, regrasComValor, aplicarRevisaoAssinaturas, sidDe, mudaValorSerie, excluiSerie, soConferir, chaveSemelhante, viaApi } from './fluxo/revisao.js';
@@ -252,7 +252,12 @@ export function criarFluxo(ctx) {
   // realizado, linha nova vira lançamento (no futuro fica previsto) e o que foge do padrão vai para Pendentes.
   const FONTES = {
     pagarme: { nome: 'Pagar.me', conta: 'pagarme', dado: () => S.pg,
-      arquivos: d => (d.itens?.length ? [{ formato: 'pagarme-recebiveis', conta: 'pagarme', itens: d.itens }] : []) },
+      // saques (TED) para o banco, com a tarifa, e cobranças de tarifa: o coletor lê do histórico de saldo da Pagar.me
+      // (v109; antes o saque só entrava quando o extrato do Sicredi era importado)
+      arquivos: d => [
+        ...(d.itens?.length ? [{ formato: 'pagarme-recebiveis', conta: 'pagarme', itens: d.itens }] : []),
+        ...(d.movimentos?.ok && d.movimentos.itens?.length ? [{ formato: 'pagarme-movimentacoes', conta: 'pagarme', itens: d.movimentos.itens }] : []),
+      ] },
     mercadopago: { nome: 'Mercado Pago', conta: 'mercado-pago', dado: () => S.mp,
       // venda com dia de liberação já passado e ainda retida (entrega, mediação) não conta como liberada: espera a liberação
       arquivos: d => [
@@ -1031,7 +1036,7 @@ export function criarFluxo(ctx) {
             <li><span>Pagar.me (pelo coletor)</span><b>${auto.pagarmeRodouEm ? esc(quando(auto.pagarmeRodouEm)) : S.pg ? 'ao abrir' : 'aguardando'}</b></li>
             <li><span>Mercado Pago e Mercado Livre (pelo coletor)</span><b>${auto.mercadopagoRodouEm ? esc(quando(auto.mercadopagoRodouEm)) : S.mp ? 'ao abrir' : 'aguardando'}</b></li>
           </ul>
-          <p class="ge-nota">Pagar.me e Mercado Pago entram sozinhos: o coletor lê as duas contas a cada 2 horas durante o dia e o que é novo vira lançamento (o que libera no futuro fica previsto e vira realizado no dia). O saque do Mercado Pago para o Sicredi entra como transferência (pelo relatório de liberações do Mercado Pago ou pelo extrato do Sicredi, o que chegar primeiro), e a taxa de antecipação entra como despesa.${auto.pagarme ? ` Pagar.me na última rodada: ${auto.pagarme.lidas} linhas lidas, ${auto.pagarme.gravados} gravados.` : ''}${auto.mercadopago ? ` Mercado Pago: ${auto.mercadopago.lidas} linhas lidas, ${auto.mercadopago.gravados} gravados.` : ''}</p>${saldoMP(auto.mercadopago?.saldo)}`)}
+          <p class="ge-nota">Pagar.me e Mercado Pago entram sozinhos: o coletor lê as duas contas a cada 2 horas durante o dia e o que é novo vira lançamento (o que libera no futuro fica previsto e vira realizado no dia). O saque do Mercado Pago para o Sicredi entra como transferência (pelo relatório de liberações do Mercado Pago ou pelo extrato do Sicredi, o que chegar primeiro), e a taxa de antecipação entra como despesa. O saque da Pagar.me para o Sicredi, a tarifa dele e a cobrança mensal de gateway também entram sozinhos, lidos da própria Pagar.me.${S.pg && S.pg.movimentos && S.pg.movimentos.ok === false ? ' <b>Na última leitura a Pagar.me não informou os saques e tarifas:</b> até ela voltar a informar, o saque só entra pelo extrato do Sicredi.' : ''}${auto.pagarme ? ` Pagar.me na última rodada: ${auto.pagarme.lidas} linhas lidas, ${auto.pagarme.gravados} gravados.` : ''}${auto.mercadopago ? ` Mercado Pago: ${auto.mercadopago.lidas} linhas lidas, ${auto.mercadopago.gravados} gravados.` : ''}</p>${saldoMP(auto.mercadopago?.saldo)}`)}
       </div>
       ${ultimo ? cartao('Última gravação', `<p class="ge-nota fx-nota-topo">${esc(ultimo.r.titulo)} · ${esc(quando(ultimo.r.em))}${ultimo.r.por ? ` · ${esc(ultimo.r.por)}` : ''}</p>
         <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx="desfazer">${S.armado === 'desfazer' ? `Confirmar: desfazer ${ultimo.r.n} ${ultimo.r.n === 1 ? 'alteração' : 'alterações'}` : 'Desfazer'}</button></div>`) : ''}`;
@@ -1337,6 +1342,21 @@ export function criarFluxo(ctx) {
     try {
       await gravarConfig('projetado', { ...P, ajuste1210: agora });
       if (a) await gravarLote(`Ajuste do projetado: ${a.feito.join('; ')}`, 'revisao', a.itens, { config: a.config });
+      return !!a;
+    } catch { return false; }
+  }
+
+  // Acerto das taxas da Pagar.me de novembro (ver ajustePagarmeNov26): uma vez; fica no registro, com Desfazer.
+  let ajusteFV = -1;
+  async function ajustarPagarmeNov() {
+    const P = cfg('projetado');
+    if (ajusteFV === S.versao || !ctx.pode() || S.regrasRodando || P.ajustePagarmeNov26 || !carregado() || !S.col.contas.size) return false;
+    ajusteFV = S.versao;
+    const agora = new Date().toISOString();
+    const a = ajustePagarmeNov26({ docs: S.col.lancamentos, agora });
+    try {
+      await gravarConfig('projetado', { ...P, ajustePagarmeNov26: agora });
+      if (a) await gravarLote(`Acerto: ${a.feito.join('; ')}`, 'revisao', a.itens);
       return !!a;
     } catch { return false; }
   }
@@ -1796,7 +1816,7 @@ export function criarFluxo(ctx) {
     // automáticas em cima dos dados de exemplo das integrações
     if (window.__PREVIA?.fluxoSemRotinas) { /* nada a rodar */ }
     else if (algumPendente()) conciliarAuto().then(feito => { if (feito && visivel()) render(); });
-    else integracaoAuto().then(feito => feito ? (visivel() && render()) : refazerProjetado().then(r => r ? (visivel() && render()) : ajustarProjetado().then(j => j ? (visivel() && render()) : ajustarProjetadoB().then(k => k ? (visivel() && render()) : ajustarProjetadoC().then(c => c ? (visivel() && render()) : ajustarProjetadoD().then(d => d ? (visivel() && render()) : ajustarProjetadoE().then(e => e ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); }))))))));
+    else integracaoAuto().then(feito => feito ? (visivel() && render()) : refazerProjetado().then(r => r ? (visivel() && render()) : ajustarProjetado().then(j => j ? (visivel() && render()) : ajustarProjetadoB().then(k => k ? (visivel() && render()) : ajustarProjetadoC().then(c => c ? (visivel() && render()) : ajustarProjetadoD().then(d => d ? (visivel() && render()) : ajustarProjetadoE().then(e => e ? (visivel() && render()) : ajustarPagarmeNov().then(g => g ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); })))))))));
     if (!motor().G && !soReal() && S.horiz > noBanco()) carregarMotor().then(() => { if (visivel()) render(); }).catch(() => {});
     if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
     const corpo = { hoje: htmlHoje, mes: htmlMes, cart: htmlCart, agenda: htmlAgenda, proj: htmlProj, rev: htmlRev, lanc: htmlLanc, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;

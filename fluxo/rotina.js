@@ -141,7 +141,7 @@ const RotinaBC = (() => {
       const r = CH.proporPagarme(novo, arq, { docs, hoje, agora, precos, arquivo: nome });
       w = r.out; aplica(w); analisar.push(...r.analisar); prop = { itens: [] };
     } else {
-      prop = REL.propor(novo, { docs, R, hoje, contas });
+      prop = REL.propor(novo, { docs, R, hoje, contas, legado });
       if (prop.erro) imp.erro = prop.erro;
       else {
         prop.itens.forEach((it, i) => {

@@ -118,3 +118,23 @@ export function htmlConferencia(J, esc, { vazio = false } = {}) {
   return `<section class="fx-conf fx-conf-ruim" aria-label="Conferência automática"><p><b>Conferência automática: ${ruins.length === 1 ? '1 número não bate' : `${ruins.length} números não batem`}.</b> ${esc(quando)}${atraso}</p>
     <ul class="fx-conf-lista">${ruins.map(linhaRuim).join('')}</ul>${detalhes}</section>`;
 }
+
+// ---------- acerto das taxas da Pagar.me de novembro/2026 (uma vez, v109) ----------
+// Achado pela conferência em 10/12/2026, com os números da própria Pagar.me: a liquidação de 23/11 teve R$ 274,17 de taxas
+// (o fluxo tinha R$ 276,75, lançado à mão a partir da planilha) e as duas cobranças estornadas em 10 e 11/11 saíram a zero
+// (o fluxo tinha R$ 1,19 e R$ 1,39 de "taxa retida", que a Pagar.me não cobrou). Prova: de 09/11 a 10/12 o que a Pagar.me
+// liquidou, menos as tarifas, é exatamente o que ela transferiu para o Sicredi; com o fluxo sobravam R$ 5,16 a menos.
+// As duas taxas ficam fora da conta (pulado), com as chaves, para a leitura automática não trazê-las de volta.
+// Só mexe no lançamento que ainda está com o valor errado; fica no registro, com Desfazer.
+export function ajustePagarmeNov26({ docs, agora }) {
+  const itens = [], c = v => Math.round(Number(v) * 100);
+  const serve = (id, cents) => { const d = docs.get(id); return d && d.conta === 'pagarme' && d.tipo === 'saida' && d.status === 'realizado' && !d.pulado && c(d.valor) === cents ? d : null; };
+  const nota = 'Conferência de 10/12/2026 com os números da Pagar.me: ';
+  const taxa = serve('20261123-p004', 27675);
+  if (taxa) itens.push({ id: '20261123-p004', antes: taxa, depois: { ...taxa, valor: 274.17, alteradoEm: agora, obs: `${taxa.obs ? taxa.obs + ' ' : ''}${nota}taxas da liquidação de 23/11 = R$ 274,17 (estava R$ 276,75).`.trim() } });
+  for (const [id, cents] of [['20261125-p001', 119], ['20261126-p001', 139]]) {
+    const d = serve(id, cents);
+    if (d) itens.push({ id, antes: d, depois: { ...d, pulado: true, alteradoEm: agora, obs: `${d.obs ? d.obs + ' ' : ''}${nota}a Pagar.me não reteve esta taxa (cobrança e estorno saíram a zero). Fora da conta.`.trim() } });
+  }
+  return itens.length ? { itens, feito: ['taxas da Pagar.me de novembro iguais às da Pagar.me (R$ 5,16 a menos de despesa)'] } : null;
+}
