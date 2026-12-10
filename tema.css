@@ -925,3 +925,55 @@ button.ge-hero.ge-clicavel { width: 100%; text-align: left; font: inherit; curso
 .cu-det-ficha td { font-weight: 600; background: color-mix(in srgb, var(--ink) 3%, transparent); }
 .cu-det-ficha td i { font-style: normal; }
 .cu-margem b { color: var(--ink); }
+
+/* ---------- Fluxo reorganizado (v104): Resumo, Mês, Cartões, A pagar e receber por mês ---------- */
+.fx-abas .ge-segmento { flex-wrap: wrap; }
+.fx-num-ir { border: 0; background: none; padding: 2px 0; font: inherit; font-variant-numeric: tabular-nums; color: inherit; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.fx-num-ir:hover, .fx-num-ir:focus-visible { text-decoration-color: currentColor; }
+.fx-link-texto { display: inline; padding: 0; font-size: inherit; text-decoration: underline; text-underline-offset: 3px; white-space: normal; text-align: left; }
+.fx-dois-meses { margin-top: 12px; }
+.fx-tab-quadro td:first-child, .fx-tab-mes td:first-child { font-weight: 500; }
+.fx-linha-total td { border-top: 1px solid var(--line); font-weight: 600; }
+.fx-linha-sobra td { border-top: 2px solid var(--ink); }
+.fx-linha-secao th { padding-top: 18px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink); }
+.fx-linha-grupo td { font-weight: 600; background: var(--surface-2); }
+.fx-linha-grupo td:first-child { padding-left: 8px; }
+.fx-tab-mes td.fx-cat { font-weight: 400; padding-left: 20px; color: var(--ink-2); }
+.fx-saldos-mes { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line-suave); }
+.fx-saldos-mes div { display: flex; flex-direction: column; gap: 2px; }
+.fx-saldos-mes dt { font-size: 12px; color: var(--ink-2); }
+.fx-saldos-mes dd { margin: 0; font-size: 18px; font-variant-numeric: tabular-nums; }
+.fx-cartao-credito { margin-top: 12px; }
+.fx-tiles-cart { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 8px; }
+.fx-tiles-cart .ge-tile { background: var(--surface-2); border-color: transparent; }
+.fx-tiles-cart .ge-tile strong { font-size: 22px; }
+.fx-fatura > summary span small { font-weight: 400; color: var(--ink-2); }
+.fx-fatura > summary span { flex: 1; }
+.fx-fatura > summary b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fx-compras { margin: 0 0 10px 12px; border-left: 2px solid var(--line-suave); padding-left: 10px; }
+.fx-ag-mes { margin-top: 12px; padding: 0; }
+.fx-ag-mes > summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 18px; padding: 14px 18px; cursor: pointer; list-style: none; }
+.fx-ag-mes > summary::-webkit-details-marker { display: none; }
+.fx-ag-mes > summary::before { content: '›'; color: var(--ink-2); width: 12px; transition: transform .15s; }
+.fx-ag-mes[open] > summary::before { transform: rotate(90deg); }
+.fx-ag-nome { flex: 1; font-weight: 650; font-size: 16px; text-transform: capitalize; }
+.fx-ag-nome small { margin-left: 8px; font-weight: 400; font-size: 12px; color: var(--ink-2); text-transform: none; }
+.fx-ag-nome .ge-selo { text-transform: none; }
+.fx-ag-tot { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--ink-2); }
+.fx-ag-tot b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.fx-ag-tot b.fx-neg { color: var(--desce); }
+.fx-ag-mes > .ge-grade, .fx-ag-mes > .ge-nota { padding: 0 18px 14px; margin: 0; }
+.fx-ag-col h4 { display: flex; justify-content: space-between; margin: 0 0 4px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-2); font-weight: 600; }
+.fx-ag-col h4 b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.fx-ag-atr { border-color: var(--desce); }
+#areaFluxo .ge-hero strong { font-size: clamp(28px, 3.1vw, 40px); white-space: nowrap; overflow-wrap: normal; }
+.fx-ag-nome { text-transform: none; }
+.fx-ag-nome::first-letter { text-transform: uppercase; }
+@media (max-width: 560px) {
+  .fx-tab-quadro, .fx-tab-mes, .fx-tab-cart { font-size: 12.5px; }
+  .fx-tab-quadro td, .fx-tab-quadro th, .fx-tab-mes td, .fx-tab-mes th, .fx-tab-cart td, .fx-tab-cart th { padding-right: 6px; }
+  .fx-tab-cart th { white-space: normal; }
+  .fx-tab-mes td.fx-cat { padding-left: 10px; }
+  #areaFluxo .ge-tile strong { font-size: 21px; }
+}

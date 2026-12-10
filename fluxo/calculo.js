@@ -207,7 +207,8 @@ function recorte(M, passa, sufixo, rotulo) {
     for (const i of itens) { if (i.tipo === 'entrada') ent += i.c; else sai += i.c; if (i.data < data) data = i.data; if (i.ref < ref) ref = i.ref; if (i.atraso > atraso) atraso = i.atraso; }
     const liq = ent - sai; if (!liq) continue;
     linhas.push({ ...l, id: l.id + sufixo, parcial: true, itens, ent, sai, tipo: liq > 0 ? 'entrada' : 'saida', c: Math.abs(liq), data, ref, atraso,
-      descricao: rotulo ? l.descricao.split(':')[0] + ': ' + rotulo : l.descricao });
+      // o nome segue o sinal do recorte (o grupo inteiro pode ser a receber e o recorte de um mês ser só taxa a descontar)
+      descricao: l.descricao.split(':')[0] + ': ' + (rotulo || (l.soPrevisao ? (liq > 0 ? 'previsto do Clube, ainda não vendido' : 'taxas previstas') : (liq > 0 ? 'a liberar' : 'a descontar'))) });
   }
   linhas.sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : a.data < b.data ? -1 : a.data > b.data ? 1 : a.id < b.id ? -1 : 1));
   const tot = tipo => linhas.reduce((t, l) => t + (l.tipo === tipo ? l.c : 0), 0);
@@ -217,6 +218,93 @@ function recorte(M, passa, sufixo, rotulo) {
 export const vencendoAte = (M, lim) => recorte(M, l => !(l.atraso > 0) && l.ref <= lim, '#prazo', '');
 // previsto com a data passada e sem baixa (na conta por relatório: passou do dia e ainda não liberou)
 export const atrasadosDe = M => recorte(M, l => l.atraso > 0, '#atraso', 'passou da data, aguardando');
+
+// o que cai num mês (pela data em que conta: previsto vencido conta em hoje), sem os atrasados; a linha de grupo das contas
+// por relatório entra só com os itens daquele mês (v104: A pagar e receber separado por mês)
+export const noMes = (M, ym) => recorte(M, l => !(l.atraso > 0) && monthOf(l.ref) === ym, '#m' + ym, '');
+
+// ---------- cartões: a fatura de cada mês (v104) ----------
+// O cartão não tem "saldo": a compra conta no dia da fatura e o pagamento zera a conta, então a tela de saldos mostrava
+// R$ 0,00 (Adriano, 10/12/2026: "os cartões na tela mostram saldo zero, mas qual é a fatura daquele mês, e quais as dos
+// próximos meses"). Aqui cada cartão vira uma lista de faturas: as compras (e estornos) com o mesmo vencimento, pagas ou não,
+// e o pagamento ligado a ela (a transferência para o cartão naquele dia).
+// Devolve [{ conta, nome, pagaPor, faturas: [{ id, data, ym, c, n, itens, paga, vencida, pagPrev, pagReal, dif }], aVencer, nAVencer }].
+export function faturasDosCartoes(S, hoje) {
+  const cartoes = S.contas.filter(c => c.ativa && c.tipo === 'cartao').sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const mapa = new Map(cartoes.map(c => [c.id, new Map()]));
+  const fat = (conta, data) => { const m = mapa.get(conta); let f = m.get(data);
+    if (!f) m.set(data, (f = { id: 'fat:' + conta + '|' + data, conta, data, ym: monthOf(data), c: 0, n: 0, itens: [], aberto: 0, pagPrev: 0, pagReal: 0 })); return f; };
+  for (const l of S.lancs) {
+    if (l.tipo === 'transferencia') { if (mapa.has(l.contaDestino)) { const f = fat(l.contaDestino, l.data); if (l.status === 'previsto') f.pagPrev += l.c; else f.pagReal += l.c; } continue; }
+    if (!mapa.has(l.conta)) continue;
+    const f = fat(l.conta, l.data);
+    f.itens.push(l); f.n++; f.c += l.tipo === 'saida' ? l.c : -l.c;
+    if (l.status === 'previsto') f.aberto++;
+  }
+  const porCompra = (a, b) => { const x = a.raw.dataCompra || a.data, y = b.raw.dataCompra || b.data; return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : 1; };
+  return cartoes.map(c => {
+    const faturas = [...mapa.get(c.id).values()].filter(f => f.n).sort((a, b) => (a.data < b.data ? -1 : 1));
+    let aVencer = 0, nAVencer = 0;
+    for (const f of faturas) {
+      f.itens.sort(porCompra);
+      f.paga = f.aberto === 0; f.vencida = !f.paga && f.data < hoje;
+      // pagamento previsto diferente das compras lançadas: a conta do cartão não fecha em zero depois de paga
+      f.dif = !f.paga && f.pagPrev ? f.pagPrev - f.c : 0;
+      if (!f.paga) { aVencer += f.c; nAVencer++; }
+    }
+    return { conta: c.id, nome: c.nome, pagaPor: c.pagaPor, dia: Number(c.raw.diaVencimento) || 0, final: String(c.raw.final || ''), faturas, aVencer, nAVencer };
+  });
+}
+
+// ---------- saldo por tipo de conta, hoje e no fim de um mês (v104) ----------
+// "Saldo hoje" somava banco, Pagar.me, Mercado Pago e a carteira (dinheiro e o que os sócios pagam pela empresa) num número só.
+// Aqui o saldo sai em três partes: disponível (banco, Pagar.me, Mercado Pago, investimento), carteira (conta do tipo caixa) e
+// cartões. No previsto, a compra no cartão sai da conta que paga a fatura (pagaPor) no dia do vencimento, e o pagamento
+// previsto da fatura não conta de novo. A soma das partes é o mesmo saldo de todas as contas do cálculo principal.
+export const grupoDaConta = c => (c.tipo === 'cartao' ? 'cartoes' : c.tipo === 'caixa' ? 'carteira' : 'disponivel');
+export function saldosPorGrupo(S, M, ate = '') {
+  const por = new Map(M.contas.map(c => [c.id, M.saldos.get(c.id) || 0]));
+  const soma = (id, v) => { if (por.has(id)) por.set(id, por.get(id) + v); };
+  const cartao = id => M.cMap.get(id)?.tipo === 'cartao';
+  const vale = (id, ref) => { const c = M.cMap.get(id); return !!c && ref >= c.dataSaldo; };
+  if (ate && ate > M.hoje) for (const l of S.lancs) {
+    const futuro = l.status === 'previsto' || l.ref > M.hoje;
+    if (!futuro || l.ref > ate) continue;
+    if (l.tipo === 'transferencia') {
+      if (l.status === 'previsto' && cartao(l.contaDestino)) continue; // pagamento previsto de fatura: já conta pelas compras
+      if (vale(l.conta, l.ref)) soma(l.conta, -l.c);
+      if (vale(l.contaDestino, l.ref)) soma(l.contaDestino, l.c);
+      continue;
+    }
+    if (!vale(l.conta, l.ref)) continue;
+    const quem = l.status === 'previsto' && cartao(l.conta) && M.cMap.has(M.cMap.get(l.conta).pagaPor) ? M.cMap.get(l.conta).pagaPor : l.conta;
+    soma(quem, l.tipo === 'entrada' ? l.c : -l.c);
+  }
+  const r = { disponivel: 0, carteira: 0, cartoes: 0, total: 0, por };
+  for (const c of M.contas) { const v = por.get(c.id) || 0; r[grupoDaConta(c)] += v; r.total += v; }
+  return r;
+}
+
+// ---------- um mês inteiro, com o realizado separado do previsto (v104) ----------
+// { ym, passado, atual, futuro, ini, fim, ent, sai, entP, saiP, faturasP }: ini = saldo de todas as contas no último dia do mês
+// anterior; fim = no último dia deste mês (com o previsto, quando o mês não acabou); faturasP = quanto do saiP é fatura de cartão.
+export function resumoDoMes(S, M, ym) {
+  const a = M.meses.get(ym) || novoMes(), atual = monthOf(M.hoje);
+  const i = M.mensal.findIndex(p => p.ym === ym), p = i >= 0 ? M.mensal[i] : null;
+  const fim = p ? p.c : null, ini = p ? p.c - (a.ent + a.entP - a.sai - a.saiP) - transfDoMes(S, M, ym) : null;
+  let faturasP = 0;
+  for (const l of S.lancs) if (l.status === 'previsto' && l.tipo !== 'transferencia' && monthOf(l.ref) === ym && M.cMap.get(l.conta)?.tipo === 'cartao') faturasP += l.tipo === 'saida' ? l.c : -l.c;
+  return { ym, passado: ym < atual, atual: ym === atual, futuro: ym > atual, ini, fim, ent: a.ent, sai: a.sai, entP: a.entP, saiP: a.saiP, faturasP };
+}
+// efeito das transferências no saldo de todas as contas num mês: zero entre duas contas ativas; diferente de zero só quando
+// um dos lados é conta desativada, de fora ou ainda sem saldo de abertura (para o saldo inicial do mês fechar com o final)
+function transfDoMes(S, M, ym) {
+  let t = 0;
+  for (const l of S.lancs) if (l.tipo === 'transferencia' && monthOf(l.ref) === ym) t += l.e;
+  // entradas e saídas em conta que não vale (fora das ativas ou antes do saldo de abertura) entram nos totais do mês, mas não no saldo
+  for (const l of S.lancs) if (l.tipo !== 'transferencia' && monthOf(l.ref) === ym && l.e === 0) t += l.tipo === 'entrada' ? -l.c : l.c;
+  return t;
+}
 
 // ---------- repetições: lançamento que repete todo mês ou todo ano, sem data para acabar ----------
 // O lançamento-base guarda repete = { freq: 'mensal' | 'anual', desde: 'AAAA-MM', dia, valor, ate?: 'AAAA-MM' }.
@@ -338,7 +426,9 @@ export function lerCopia(copia, legado = null) {
   for (const [id, d] of Object.entries(col.contas || {})) if (d && d.exemplo !== true) contas[id] = limpar(d);
   for (const [id, d] of Object.entries(col.categorias || {})) if (d && d.exemplo !== true) categorias[id] = limpar(d);
   const config = {};
-  for (const id of ['geral', 'regras', 'planos', 'pendencias', 'manual']) if (col.config?.[id]) config[id] = limpar(col.config[id]);
+  // a cópia de segurança diária do sistema novo (copia-fluxo-v1, usada na prévia) traz toda a configuração; a do painel antigo, só estas
+  const ids = copia.formato === 'copia-fluxo-v1' ? Object.keys(col.config || {}).filter(id => id !== 'migracao') : ['geral', 'regras', 'planos', 'pendencias', 'manual'];
+  for (const id of ids) if (col.config?.[id]) config[id] = limpar(col.config[id]);
   const n = Object.keys(lancamentos).length;
   if (!Object.keys(contas).length || !Object.keys(categorias).length) return { erro: 'A cópia não tem contas ou categorias.' };
   return { feitaEm: copia.feitaEm || '', lancamentos, contas, categorias, config, exemplo, resumo: { lancamentos: n, contas: Object.keys(contas).length, categorias: Object.keys(categorias).length } };
