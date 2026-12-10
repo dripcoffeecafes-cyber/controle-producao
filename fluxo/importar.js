@@ -12,6 +12,12 @@ const ImportarBC = (() => {
   const PARADAS = new Set(["PAGAMENTO", "RECEBIMENTO", "LIQUIDACAO", "BOLETO", "SICREDI", "LTDA", "PIX_DEB", "PIX_CRE", "PIX_CRED", "COMERCIO", "SERVICOS", "INDUSTRIAL", "VENDA", "ASSINATURA", "PREVISTO", "MENSALIDADE", "CLUBE", "PARCELA", "ORCAMENTO"]);
   const nomeBate = (memo, d) => { const a = palavras(memo); for (const w of palavras((d.contraparte || "") + " " + (d.descricao || ""))) if (a.has(w)) return true; return false; };
 
+  const LOJAS_ITAU = [
+    { re: /OPENAI/, categoria: "sistemas", contraparte: "OpenAI", descricao: "OpenAI (ChatGPT), assinatura" },
+    { re: /SAMSUNG/, categoria: "equipamentos", contraparte: "Samsung", descricao: "Samsung (equipamentos)" },
+    { re: /MAGALU/, categoria: "equipamentos", contraparte: "Magalu", descricao: "Magalu (equipamentos)" },
+  ];
+
   // ----- leitura dos arquivos -----
   function lerOFX(txt) {
     const tag = (bloco, t) => { const m = new RegExp("<" + t + ">([^<\\r\\n]*)", "i").exec(bloco); return m ? m[1].trim() : ""; };
@@ -158,7 +164,10 @@ const ImportarBC = (() => {
       // planilha cola a cidade no nome da loja e usa "*" ("Ebn *Adobecuritibabr", "Google Google*one 05msao Paulobr"): a regra
       // também é testada com o "*" como espaço e sem exigir fim de palavra depois do nome
       const classItau = (c, tipo, memo) => classificar(R, c, tipo, memo) || classificar({ classificacao: (R.classificacao || []).map((r) => Object.assign({}, r, { padrao: String(r.padrao || "").replace(/\\b(?=\||\)|$)/g, "") })) }, c, tipo, String(memo).replace(/\*/g, " "));
-      const regraDe = (tipo, memo) => !arq.itau ? classificar(R, conta, tipo, memo) : classItau(conta, tipo, memo) || (conta !== "cartao-itau" ? classItau("cartao-itau", tipo, memo) : null);
+      // lojas que o dono classificou ao mandar o modelo (Adriano, 10/12/2026: "OPenAi é assinatura do GPT, Sansung e Magalu são
+      // equipamentos"); valem depois das regras de config/regras, que continuam mandando
+      const padraoItau = (tipo, memo) => { if (tipo !== "saida") return null; const M = semAc(memo); for (const r of LOJAS_ITAU) if (r.re.test(M)) return { categoria: r.categoria, contraparte: r.contraparte, descricao: r.descricao }; return null; };
+      const regraDe = (tipo, memo) => !arq.itau ? classificar(R, conta, tipo, memo) : classItau(conta, tipo, memo) || (conta !== "cartao-itau" ? classItau("cartao-itau", tipo, memo) : null) || padraoItau(tipo, memo);
       // a mesma compra com mais de uma parcela na mesma fatura (parcelas antecipadas, compra cancelada ou contestada):
       // a fatura já traz tudo o que havia para cobrar, então nada é projetado para os meses seguintes
       const grupo = (m) => [m.tipo, m.dataCompra, semAc(m.memo), m.parcela[1]].join("|");
@@ -189,6 +198,22 @@ const ImportarBC = (() => {
         }
         if (it.regra) for (const k of Object.keys(it.regra)) if (it.regra[k] == null || it.regra[k] === "") delete it.regra[k];
         itens.push(it);
+      }
+      // crédito de contestação ("Credito Prov Contestacao"): é o estorno de um pedido cancelado. Liga ao pedido desta fatura
+      // cujo total (parcelas que vieram + as que já foram cobradas antes, pelo valor da parcela) bate com o crédito, e fica na
+      // categoria dele (Adriano, 10/12/2026: "foram pedidos cancelados então o estorne deve bater com esses valores")
+      if (arq.itau) {
+        const ped = new Map();
+        for (const it of itens) { const m = it.mov; if (!m.parcela || m.tipo !== "saida" || !it.semProjecao) continue; const g = grupo(m); if (!ped.has(g)) ped.set(g, { soma: 0, n: m.parcela[1], ks: new Set(), c: m.c, regra: it.regra, memo: m.memo }); const x = ped.get(g); x.soma += m.c; x.ks.add(m.parcela[0]); x.c = Math.min(x.c, m.c); if (it.regra) x.regra = it.regra; }
+        const livres = [...ped.values()];
+        for (const it of itens) {
+          if (it.acao !== "novo" || it.mov.tipo !== "entrada" || !/CONTESTACAO/.test(semAc(it.mov.memo))) continue;
+          const i = livres.findIndex((x) => { const faltam = x.n - x.ks.size; return Math.abs(x.soma + faltam * x.c - it.mov.c) <= Math.max(100, faltam * 100); });
+          if (i < 0) { it.regra = { descricao: "Crédito de contestação (pedido cancelado)" }; continue; }
+          const x = livres.splice(i, 1)[0], r0 = x.regra || {}, nome = r0.descricao || x.memo.slice(0, 60);
+          it.regra = { descricao: "Estorno (pedido cancelado), " + nome }; if (r0.categoria) it.regra.categoria = r0.categoria; if (r0.contraparte) it.regra.contraparte = r0.contraparte;
+          it.nota = "Crédito de contestação que fecha com o pedido " + nome + ".";
+        }
       }
       return { conta, itens, venc: arq.venc };
     }

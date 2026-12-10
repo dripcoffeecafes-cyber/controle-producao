@@ -105,3 +105,16 @@ test('classificação: nome colado na cidade, IOF e estorno seguem a regra da lo
   assert.equal(por(5).tipo, 'entrada'); assert.equal(por(5).categoria, 'insumos'); assert.equal(por(5).descricao, 'Estorno, Loja Boa');
   assert.equal(por(9).categoria, 'a-classificar-saida');
 });
+
+test('crédito de contestação liga ao pedido cancelado cujo total bate, mesmo com a 1ª parcela cobrada na fatura anterior', () => {
+  const docs = new Map();
+  const { r } = importar({ titulo: 'Fatura Paga - Dezembro/2026', cartao: BLACK, valor: 0, venc: '2026-12-15', linhas: [
+    ['2026-11-11', 'Credito Prov Contestacao', '', -300.02],
+    ['2026-11-04', 'Mlp*magalu-loja Xcidadebra', 'Parcela 3 de 3', 100], ['2026-11-04', 'Mlp*magalu-loja Xcidadebra', 'Parcela 2 de 3', 100],
+    ['2026-11-20', 'Openaiopenai.comus', '', 50], ['2026-11-20', 'Iof Internacional - Openaiopenai.comus', '', 1.75]] }, docs, CONTAS(), '2026-12-10');
+  const por = v => [...docs.values()].find(d => d.valor === v);
+  assert.equal(por(300.02).tipo, 'entrada'); assert.equal(por(300.02).categoria, 'equipamentos');
+  assert.match(por(300.02).descricao, /^Estorno \(pedido cancelado\), Magalu/);
+  assert.equal(por(100).categoria, 'equipamentos'); assert.equal(por(50).categoria, 'sistemas'); assert.equal(por(1.75).categoria, 'sistemas');
+  assert.equal(r.analisar.filter(a => /^A classificar/.test(a)).length, 0);
+});
