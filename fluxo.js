@@ -580,7 +580,7 @@ export function criarFluxo(ctx) {
       // a última paga, para comparar, e as em aberto (até 12 meses à frente); as mais distantes viram uma linha
       const pagas = C.faturas.filter(f => f.paga), lim = addMonths(atual, 12);
       const lista = pagas.slice(-1).concat(C.faturas.filter(f => !f.paga && f.ym <= lim)), longe = C.faturas.filter(f => !f.paga && f.ym > lim);
-      const abertaNoBanco = (C.faturas.find(f => !f.paga) || {}).id; // só a primeira fatura em aberto existe no banco; as seguintes são parcelas projetadas (v110)
+      const abertaNoBanco = (C.faturas.find(f => !f.paga) || {}).id; // só a primeira fatura em aberto existe no banco; as seguintes são parcelas projetadas (v111)
       const linhas = lista.map(f => {
         const aberto = S.fatAberta === f.id, noPagar = !f.paga && f.c > 0 && f.ym <= atual && M.pagar.some(l => l.id === f.id);
         const dif = f.dif ? `<p class="ge-nota fx-alerta">O pagamento previsto desta fatura (${esc(money(f.pagPrev))}) é diferente da soma das compras lançadas (${esc(money(f.c))}): ${f.dif > 0 ? 'faltam compras' : 'sobram compras'} de ${esc(money(Math.abs(f.dif)))}. Importe a fatura do banco para acertar.</p>` : '';
