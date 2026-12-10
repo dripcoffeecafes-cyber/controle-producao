@@ -173,6 +173,24 @@ const RelatoriosBC = (() => {
           if (transf && (tar || !tarifa)) { it.acao = "ignorar"; it.nota = "Já lançado: " + transf[1].descricao + "."; it.dup = true; }
           else if (transf && transf[1].status === "previsto") { it.acao = "conciliar"; }
           itens.push(it);
+        } else if (m.tipo === "Cobrança de tarifa") {
+          // tarifa que a Pagar.me desconta do saldo (serviços de gateway do mês anterior): dá baixa na estimativa do mês
+          // (série -gtwy), com o valor e o dia reais; sem estimativa por perto, vira despesa nova
+          const v = -m.saida; if (!(v > 0)) continue;
+          const it = { mov: { data: m.data, valor: v, id: m.id, descricao: m.descricao, cobranca: true }, conta, acao: "novo", cands: [], nota: "" };
+          const ja = daConta.find(([, d]) => d.tipo === "saida" && ((d.chaves || []).includes("pgm|" + m.id) || (d.extrato && d.extrato.id === "pagarme-" + m.id)));
+          const prev = daConta.filter(([id, d]) => /-gtwy$/.test(id) && d.tipo === "saida" && d.status === "previsto" && !d.pulado && !d.excluido && Math.abs(diff(d.data, m.data)) <= 20)
+            .sort((a, b) => Math.abs(diff(a[1].data, m.data)) - Math.abs(diff(b[1].data, m.data)))[0];
+          if (ja) { it.acao = "ignorar"; it.nota = "Já lançado: " + ja[1].descricao + "."; it.dup = true; }
+          else if (prev) { it.acao = "conciliar"; it.previsto = prev[0]; }
+          itens.push(it);
+        } else if (m.tipo === "Tarifa de transferência") {
+          // tarifa do saque (TED), que o coletor manda em linha própria: entra mesmo quando o saque já veio pelo extrato do banco
+          const v = -m.saida; if (!(v > 0)) continue;
+          const it = { mov: { data: m.data, valor: v, id: m.id, descricao: m.descricao, cobranca: true, ted: true }, conta, acao: "novo", cands: [], nota: "" };
+          const ja = daConta.find(([, d]) => d.tipo === "saida" && ((d.extrato && d.extrato.id === "pagarme-" + m.id) || (cent(d.valor) === v && d.data === m.data && /TED/i.test(d.descricao || ""))));
+          if (ja) { it.acao = "ignorar"; it.nota = "Já lançado: " + ja[1].descricao + "."; it.dup = true; }
+          itens.push(it);
         } else if (m.tipo === "Liquidação") {
           const liq = daConta.filter(([, d]) => d.data === m.data && d.tipo !== "transferencia").reduce((s, [, d]) => s + (d.tipo === "entrada" ? cent(d.valor) : -cent(d.valor)), 0);
           avisos.push("Liquidação " + dm(m.data) + " " + m.descricao + ": líquido " + brl(m.liquido) + (liq ? " (painel no dia: " + brl(liq) + ")" : " (nada no painel neste dia: use o relatório de recebíveis)"));
@@ -234,9 +252,16 @@ const RelatoriosBC = (() => {
         out.push({ id: idE, antes: null, depois: e });
         if (m.taxas) out.push({ id: proximoP(docs, m.data, ids), antes: null, depois: Object.assign({}, base, { tipo: "saida", categoria: "taxas-pagamento", contraparte: "Pagar.me", forma: "outro", valor: reais(m.taxas), descricao: "Taxas Pagar.me da liquidação de " + dm(m.data), obs: "Operação e antecipação das cobranças liquidadas em " + dm(m.data) + " (" + arquivo + ")." }) });
       }
+      if (formato === "pagarme-movimentacoes" && m.cobranca) {
+        const ext = Object.assign({}, marca, { id: "pagarme-" + m.id }), desc = m.ted ? "Tarifa da TED Pagar.me para o Sicredi" : "Pagar.me, " + (m.descricao ? m.descricao.charAt(0).toLowerCase() + m.descricao.slice(1) : "cobrança de tarifa");
+        const obs = (m.ted ? "Tarifa do saque" : "Cobrança de tarifa") + " descontada do saldo da Pagar.me (" + arquivo + "), operação " + m.id + ".";
+        if (it.acao === "conciliar" && it.previsto) { const a = docs.get(it.previsto); realizar(it.previsto, { data: m.data, valor: reais(m.valor), descricao: desc, chaves: (a.chaves || []).concat(["pgm|" + m.id]), extrato: ext, obs: ((a.obs ? a.obs + " " : "") + obs).trim() }); }
+        else if (it.acao === "novo") out.push({ id: proximoP(docs, m.data, ids), antes: null, depois: { tipo: "saida", data: m.data, conta: "pagarme", categoria: "taxas-pagamento", contraparte: "Pagar.me", forma: "outro", valor: reais(m.valor), descricao: desc, status: "realizado", origem: "extrato", criadoEm: agora, chaves: ["pgm|" + m.id], obs, extrato: ext } });
+        continue;
+      }
       if (formato === "pagarme-movimentacoes") {
         if (it.acao === "conciliar" && it.transferencia) { realizar(it.transferencia, { data: m.data }); }
-        else if (it.acao === "novo" && !it.transferencia) out.push({ id: proximoP(docs, m.data, ids), antes: null, depois: { tipo: "transferencia", data: m.data, conta: "pagarme", contaDestino: "sicredi", valor: reais(m.valor), descricao: "TED da Pagar.me para o Sicredi", forma: "transferencia", status: m.data <= hoje ? "realizado" : "previsto", origem: "extrato", criadoEm: agora, obs: "Extrato de movimentações da Pagar.me (" + arquivo + "), operação " + m.id + ".", extrato: Object.assign({}, marca, { id: "pagarme-" + m.id }) } });
+        else if (it.acao === "novo" && !it.transferencia) out.push({ id: proximoP(docs, m.data, ids), antes: null, depois: { tipo: "transferencia", data: m.data, conta: "pagarme", contaDestino: "sicredi", valor: reais(m.valor), descricao: "TED da Pagar.me para o Sicredi", forma: "transferencia", status: m.data <= hoje ? "realizado" : "previsto", origem: "extrato", criadoEm: agora, chaves: ["pgm|" + m.id], obs: "Extrato de movimentações da Pagar.me (" + arquivo + "), operação " + m.id + ".", extrato: Object.assign({}, marca, { id: "pagarme-" + m.id }) } });
         if ((it.acao === "novo" || it.acao === "conciliar") && m.tarifa && !it.tarifaDoc) out.push({ id: proximoP(docs, m.data, ids), antes: null, depois: { tipo: "saida", data: m.data, conta: "pagarme", categoria: "taxas-pagamento", contraparte: "Pagar.me", forma: "outro", valor: reais(m.tarifa), descricao: "Tarifa da TED Pagar.me para o Sicredi", status: "realizado", origem: "extrato", criadoEm: agora, obs: "TED de R$ " + brl(m.valor) + " de " + dm(m.data) + " (" + arquivo + ", operação " + m.id + ").", extrato: Object.assign({}, marca, { id: "pagarme-" + m.id + "-tarifa" }) } });
       }
       if (formato === "mp-liberacao" || formato === "mp-vendas") {
