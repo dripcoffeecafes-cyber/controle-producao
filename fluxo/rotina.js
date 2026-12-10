@@ -112,7 +112,7 @@ const RotinaBC = (() => {
             else if (pg.length === 1 && pg[0][1].status === "previsto" && cent(pg[0][1].valor) !== rs.total) { const a = pg[0][1]; aplica([{ id: pg[0][0], antes: originais.get(pg[0][0]) || null, depois: Object.assign({}, a, { valor: rs.total / 100, alteradoEm: agora, obs: ((a.obs ? a.obs + " " : "") + "Valor ajustado para o total da fatura fechada (" + brl(rs.total) + ").").trim() }) }]); }
           }
           // fatura paga do Itaú (o arquivo diz "Fatura Paga"): as compras dessa fatura e o pagamento dela passam para realizado
-          if (fmt === "fatura-itau" && arq.situacao === "paga" && novo.venc <= hoje) {
+          if (fmt === "fatura-itau" && arq.situacao === "paga") {
             const pagas = [];
             for (const [id, d] of docs) {
               if (!d || d.status !== "previsto") continue;

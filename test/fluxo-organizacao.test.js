@@ -90,3 +90,13 @@ test('a pagar e receber por mês: sem os atrasados e com a conta por relatório 
   for (const ym of ['2026-12', '2027-01']) { const r = noMes(M, ym); rec += r.receber; pag += r.pagar; }
   assert.equal(rec - pag, M.rr.total - M.rp.total);
 });
+
+test('fatura aberta: despesa recorrente ainda não cobrada fica separada do que o banco já mostra', () => {
+  const d = new Map(Object.entries({
+    a: L('saida', '2027-01-20', 200, 'cartao-a', { status: 'previsto' }),
+    b: L('saida', '2027-01-20', 55, 'cartao-a', { status: 'previsto', regra: 'adob' }),
+  }));
+  const E = montarEstado({ contas, categorias, docs: d, config: { geral: {} } });
+  const f = faturasDosCartoes(E, HOJE).find(c => c.conta === 'cartao-a').faturas[0];
+  assert.equal(f.c, 25500); assert.equal(f.aEntrar, 5500); assert.equal(f.nAEntrar, 1);
+});

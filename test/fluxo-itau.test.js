@@ -118,3 +118,12 @@ test('crédito de contestação liga ao pedido cancelado cujo total bate, mesmo 
   assert.equal(por(100).categoria, 'equipamentos'); assert.equal(por(50).categoria, 'sistemas'); assert.equal(por(1.75).categoria, 'sistemas');
   assert.equal(r.analisar.filter(a => /^A classificar/.test(a)).length, 0);
 });
+
+test('fatura paga antes do vencimento (pagamento com saldo) fica paga no fluxo, sem esperar o dia do vencimento', () => {
+  const docs = new Map();
+  importar({ titulo: 'Fatura Paga - Dezembro/2026', cartao: BLACK, valor: 0, venc: '2026-12-15', linhas: [
+    ['2026-12-05', 'Pagamento Com Saldo', '', -150], ['2026-11-20', 'Loja Boa', '', 100], ['2026-11-21', 'Loja Boa', '', 50]] }, docs, CONTAS(), '2026-12-10');
+  const todos = [...docs.values()];
+  assert.equal(todos.filter(d => d.status === 'previsto').length, 0);
+  const pg = todos.find(d => d.tipo === 'transferencia'); assert.equal(pg.valor, 150); assert.equal(pg.contaDestino, 'cartao-itau-black');
+});
