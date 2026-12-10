@@ -515,7 +515,7 @@ export function criarFluxo(ctx) {
     const caixas = M.contas.filter(c => c.tipo === 'caixa');
     const auto = cfg('auto');
     return `
-      ${alerta}${htmlConferencia(conferenciaJunta(), esc)}
+      ${alerta}${(() => { try { return htmlConferencia(conferenciaJunta(), esc); } catch { return ''; } })()}
       <div class="ge-grade ge-topo">
         <div class="ge-hero"><span>Disponível hoje · banco, Pagar.me e Mercado Pago</span><strong>${esc(money(G.disponivel))}</strong><small class="ge-delta">já realizado até ${esc(dm(h))}${G.carteira ? `. Com a carteira, todas as contas somam ${esc(money(G.total))}` : ''}</small></div>
         ${caixas.length ? tileIr(caixas.length === 1 ? caixas[0].nome : 'Carteira', `<span class="${G.carteira < 0 ? 'fx-neg' : ''}">${esc(money(G.carteira))}</span>`, '<small class="ge-delta neutro">fora do banco; fica separada do disponível</small>', `data-fx-ir-conta="${esc(caixas[0].id)}"`, 'Ver os lançamentos da carteira') : ''}

@@ -32,14 +32,14 @@ test('saldo da conta do banco: o da tela, no dia do extrato, contra o saldo fina
   assert.equal(item(ok, 'saldo:sicredi').tela, 15990); assert.equal(item(ok, 'saldo:sicredi').estado, 'ok');
   const ruim = rodar({ config: { fontes: { saldos: { sicredi: { valor: 16000, data: '2026-12-03' } } } } });
   assert.equal(item(ruim, 'saldo:sicredi').estado, 'difere'); assert.equal(item(ruim, 'saldo:sicredi').dif, -10);
-  assert.equal(rodar().length, 0); // sem número da fonte não há o que comparar
+  assert.deepEqual(rodar().map(i => i.id), ['duplicados']); // sem número da fonte só sobra a busca de dobro
 });
 
 test('Pagar.me e Mercado Pago: só depois que as rotinas automáticas rodaram', () => {
-  const dados = { receb: { fontes: { pagarme: { saldo: { disponivel: 10 } } } }, mp: { extrato: { ate: '2026-12-08', saldo: 2500, itens: [] } } };
+  const dados = { receb: { fontes: { pagarme: { saldo: { disponivel: 10 } } } }, mp: { extrato: { ate: '2026-12-08', saldo: 2500, itens: [{ saldo: 9999 }] } } }; // a última linha do CSV não é o saldo final
   const r = rodar(dados);
   assert.equal(item(r, 'saldo:pagarme').estado, 'ok'); assert.equal(item(r, 'saldo:mercado-pago').estado, 'ok');
-  assert.equal(rodar({ ...dados, pronto: false }).length, 0);
+  assert.equal(rodar({ ...dados, pronto: false }).filter(i => i.grupo === 'saldo').length, 0);
   assert.equal(item(rodar({ receb: { fontes: { pagarme: { saldo: { disponivel: 0 } } } } }), 'saldo:pagarme').dif, 1000);
 });
 
@@ -49,6 +49,19 @@ test('fatura: aberta compara o que o banco já mostra; fechada compara tudo', ()
   const fechada = item(rodar(f(9000, 'fechada')), 'fatura:cartao-x|2026-12-20');
   assert.equal(fechada.estado, 'difere'); assert.equal(fechada.dif, 5500);
   assert.equal(item(rodar(f(14500, 'paga')), 'fatura:cartao-x|2026-12-20').estado, 'ok');
+});
+
+test('fatura aberta: compra lançada à mão ou orçamento no mesmo vencimento não é erro; dobro aparece e some ao vivo', () => {
+  const docs = DOCS(); docs.set('mao', { tipo: 'saida', data: '2026-12-20', valor: 70, conta: 'cartao-x', status: 'previsto', categoria: 'insumos' });
+  const r = conferirNoApp({ contas: CONTAS(), categorias: new Map(), docs, hoje: HOJE, config: { fontes: { faturas: { 'cartao-x|2026-12-20': { total: 9000, situacao: 'aberta', em: '2026-12-09T10:00:00Z' } } } } });
+  assert.equal(item(r, 'fatura:cartao-x|2026-12-20').estado, 'ok');
+  assert.equal(item(r, 'duplicados').estado, 'ok');
+  docs.set('c1b', { ...docs.get('c1') });
+  const d = conferirNoApp({ contas: CONTAS(), categorias: new Map(), docs, hoje: HOJE });
+  assert.equal(item(d, 'duplicados').estado, 'difere'); assert.equal(item(d, 'duplicados').tela, 1);
+  // o coletor acusou dobro às 3h; apagado o dobro, o aviso some na hora
+  const doc = { feitaEm: new Date().toISOString(), itens: [{ id: 'duplicados', grupo: 'duplicados', nome: 'Lançamentos em dobro', estado: 'difere', app: 1, fonte: 0, unidade: 'n', causa: 'x' }] };
+  assert.equal(juntar(doc, rodar(), HOJE).difere, 0);
 });
 
 test('assinaturas ativas: o número da tela contra a contagem da Betalabs', () => {
@@ -94,7 +107,7 @@ test('aviso na tela: uma linha quando tudo bate, lista com a causa quando não b
   assert.match(ruim, /1 número não bate\./); assert.match(ruim, /Causa provável: Saque/); assert.match(ruim, /1 item que ainda não dá para conferir/);
   const d = DOC(); d.itens[1] = { ...d.itens[1], estado: 'ok', app: 0, dif: 0, causa: '' };
   const bom = htmlConferencia(juntar(d, [], HOJE), esc);
-  assert.match(bom, /tudo confere com o banco/); assert.doesNotMatch(bom, /não bate\./);
+  assert.match(bom, /nada fora do lugar/); assert.doesNotMatch(bom, /não bate\./);
   const x = DOC(); x.itens[1].nome = '<img src=x onerror=alert(1)>';
   assert.doesNotMatch(htmlConferencia(juntar(x, [], HOJE), esc), /<img/);
   assert.equal(htmlConferencia(juntar(null, [], HOJE), esc), '');

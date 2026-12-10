@@ -108,7 +108,8 @@ const RotinaBC = (() => {
           imp.totalPainel = tot; imp.totalArquivo = ref != null ? ref : null;
           // o total que o banco imprime na fatura, para a conferência automática. Sicredi: "(=) Total desta fatura". Itaú: o valor
           // do topo da planilha; a fatura paga com saldo vem com zero no topo, e aí vale a soma das linhas (impresso: false)
-          { const topo = fmt === "fatura-itau" ? (arq.parcial > 0 ? arq.parcial : null) : (rs.total != null ? rs.total : null), total = topo != null ? topo : ref;
+          // (o topo do Itaú só vale quando fecha com a soma das linhas: se vier líquido de um pagamento adiantado, vale a soma)
+          { const topo = fmt === "fatura-itau" ? (arq.parcial > 0 && arq.parcial === arq.total ? arq.parcial : null) : (rs.total != null ? rs.total : null), total = topo != null ? topo : ref;
             if (total != null && arq.conta && novo.venc) imp.fonte = { tipo: "fatura", conta: arq.conta, venc: novo.venc, vencArquivo: arq.venc || "", total, impresso: topo != null, linhas: fmt === "fatura-itau" ? arq.total : null, situacao: arq.situacao || (rs.fechada ? "fechada" : "aberta"), arquivo: nome }; }
           // fatura fechada: o pagamento (conta que paga -> cartão) fica previsto com o total, se ainda não existir
           const cc = contas.get(arq.conta) || {};

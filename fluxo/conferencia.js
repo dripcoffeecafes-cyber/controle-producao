@@ -29,8 +29,8 @@ export function conferirNoApp({ contas, categorias, docs, config = {}, receb = n
   if (pronto && pg != null && contas.has('pagarme')) por({ id: 'saldo:pagarme', grupo: 'saldo', nome: nome('pagarme'), tela: saldosEm(hoje).get('pagarme') ?? null, fonte: cent(pg), data: hoje, fonteNome: 'saldo disponível na Pagar.me' });
   const ex = mp?.extrato;
   if (pronto && ex && validDate(ex.ate) && ex.saldo != null && contas.has('mercado-pago')) {
-    const ult = (ex.itens || []).filter(x => x.saldo != null).slice(-1)[0];
-    por({ id: 'saldo:mercado-pago', grupo: 'saldo', nome: nome('mercado-pago'), tela: saldosEm(ex.ate).get('mercado-pago') ?? null, fonte: ult ? ult.saldo : ex.saldo, data: ex.ate, fonteNome: 'saldo do relatório do Mercado Pago' });
+    // o mesmo número que o coletor usa: o saldo do relatório (a ordem das linhas do mesmo dia não é confiável no CSV)
+    por({ id: 'saldo:mercado-pago', grupo: 'saldo', nome: nome('mercado-pago'), tela: saldosEm(ex.ate).get('mercado-pago') ?? null, fonte: ex.saldo, data: ex.ate, fonteNome: 'saldo do relatório do Mercado Pago' });
   }
   const fat = Object.entries(fontes.faturas || {});
   if (fat.length) {
@@ -39,9 +39,18 @@ export function conferirNoApp({ contas, categorias, docs, config = {}, receb = n
       const [conta, venc] = k.split('|');
       if (!contas.has(conta) || !validDate(venc) || f?.total == null || diasEntre(hoje, venc) > 60) continue;
       const F = cartoes.get(conta)?.faturas.find(x => x.data === venc), fechada = f.situacao === 'paga' || f.situacao === 'fechada';
-      // fatura aberta: a tela mostra à parte o recorrente que o banco ainda não cobrou ("no banco R$ X")
-      por({ id: 'fatura:' + k, grupo: 'fatura', nome: `${nome(conta)}, fatura que vence ${dm(venc)}`, tela: F ? (fechada ? F.c : F.c - F.aEntrar) : 0, fonte: f.total, data: String(f.em || '').slice(0, 10), fonteNome: f.impresso === false ? 'soma das linhas do arquivo do banco' : 'total impresso na fatura do banco', situacao: f.situacao || 'aberta' });
+      // fatura fechada ou paga: tudo o que a tela soma nela. Aberta: só o que veio do arquivo do banco (chave de linha da fatura
+      // ou carimbo do arquivo); previsão, orçamento e compra lançada à mão ainda não estão no banco e não são erro
+      const doBanco = l => (Array.isArray(l.raw.chaves) && l.raw.chaves.some(c => /^(it|cs)\|/.test(c))) || !!(l.raw.extrato && l.raw.extrato.arquivo);
+      const soBanco = F ? F.itens.filter(doBanco).reduce((t, l) => t + (l.tipo === 'saida' ? l.c : -l.c), 0) : 0;
+      por({ id: 'fatura:' + k, grupo: 'fatura', nome: `${nome(conta)}, fatura que vence ${dm(venc)}`, tela: F ? (fechada ? F.c : soBanco) : 0, fonte: f.total, data: String(f.em || '').slice(0, 10), fonteNome: f.impresso === false ? 'soma das linhas do arquivo do banco' : 'total impresso na fatura do banco', situacao: f.situacao || 'aberta' });
     }
+  }
+  // a mesma linha da fonte (mesma chave) em dois lançamentos: refeito ao vivo, para o aviso sair assim que o dobro é apagado
+  if (docs && docs.size) {
+    const porChave = new Map(); let dobros = 0;
+    for (const [id, d] of docs) { if (!d || d.pulado === true || !(cent(d.valor) > 0)) continue; for (const c of new Set(d.chaves || [])) { const a = porChave.get(c); if (a) { if (a.size === 1) dobros++; a.add(id); } else porChave.set(c, new Set([id])); } }
+    por({ id: 'duplicados', grupo: 'duplicados', nome: 'Lançamentos em dobro', tela: dobros, fonte: 0, unidade: 'n', fonteNome: 'nenhuma linha de extrato repetida' });
   }
   if (ativasTela != null && ativasFonte != null) por({ id: 'assinaturas:ativas', grupo: 'assinaturas', nome: 'Assinaturas ativas', tela: ativasTela, fonte: ativasFonte, unidade: 'n', fonteNome: 'contagem da Betalabs' });
   return itens;
@@ -57,7 +66,7 @@ const CAUSA = {
 // Devolve { itens, ok, difere, semFonte, feitaEm, atrasada }.
 export function juntar(doc, vivos = [], hoje = '') {
   const mapa = new Map();
-  for (const it of (doc && doc.itens) || []) mapa.set(it.id, { ...it, coletor: it.app ?? null, origem: 'coletor' });
+  for (const it of (doc && Array.isArray(doc.itens) ? doc.itens : [])) if (it && it.id) mapa.set(it.id, { ...it, coletor: it.app ?? null, origem: 'coletor' });
   for (const v of vivos) {
     const d = mapa.get(v.id);
     if (!d) { mapa.set(v.id, { ...v, origem: 'app', causa: v.estado === 'difere' ? CAUSA[v.grupo] || '' : '' }); continue; }
@@ -66,7 +75,9 @@ export function juntar(doc, vivos = [], hoje = '') {
     if (v.estado === 'ok') { j.causa = ''; j.pistas = []; if (d.estado !== 'difere') j.aviso = d.aviso || ''; else j.aviso = ''; }
     else if (v.estado === 'difere') {
       // o coletor somou os mesmos lançamentos por outro caminho: se ele bateu e a tela não, o erro é do cálculo da tela
-      if (d.estado === 'ok' && mesmaFonte) j.causa = `Às 3h o coletor somou os lançamentos e bateu com a fonte; agora a tela mostra outro número. Ou um lançamento com data até ${dm(v.data || hoje)} mudou hoje, ou o cálculo da tela está errado.`;
+      if (v.grupo === 'duplicados') j.causa = d.causa || 'A mesma linha de extrato ou relatório está em dois lançamentos.';
+      else if (d.estado === 'ok' && mesmaFonte && v.grupo === 'fatura') j.causa = 'Às 3h essa fatura batia; um lançamento dela mudou hoje. ' + CAUSA.fatura;
+      else if (d.estado === 'ok' && mesmaFonte) j.causa = `Às 3h o coletor somou os lançamentos e bateu com a fonte; agora a tela mostra outro número. Ou um lançamento com data até ${dm(v.data || hoje)} mudou hoje, ou o cálculo da tela está errado.`;
       else if (d.estado === 'difere' && d.causa) j.causa = d.causa;
       else j.causa = CAUSA[v.grupo] || '';
     }
@@ -87,14 +98,14 @@ const quandoFoi = iso => { if (!iso) return ''; const d = new Date(iso), h = new
 
 // O aviso que aparece no topo do Painel e do Fluxo. Tudo batendo = uma linha só. esc = função de escape do HTML.
 export function htmlConferencia(J, esc, { vazio = false } = {}) {
-  if (!J || (!J.itens.length && !vazio)) return '';
+  if (!J || !Array.isArray(J.itens) || (!J.itens.length && !vazio)) return '';
   const ruins = J.itens.filter(i => i.estado === 'difere'), sem = J.itens.filter(i => i.estado === 'sem-fonte'), bons = J.itens.filter(i => i.estado === 'ok');
   const quando = J.feitaEm ? `Última conferência diária: ${quandoFoi(J.feitaEm)}.` : 'A conferência diária ainda não rodou (roda toda madrugada, às 3h).';
   const atraso = J.atrasada && J.feitaEm ? ' <b>Está atrasada: deveria rodar toda madrugada.</b>' : '';
   const linhaBoa = i => `<li>${esc(i.nome)}: ${esc(valor(i, i.fonte ?? i.tela ?? i.app))}${i.data && i.grupo === 'saldo' ? ` em ${esc(dm(i.data))}` : ''} <span class="ge-fraco">(${esc(i.fonteNome || 'fonte')})</span>${i.aviso ? `<br><small>${esc(i.aviso)}</small>` : ''}</li>`;
   const linhaSem = i => `<li>${esc(i.nome)}${i.app != null ? `: ${esc(valor(i, i.app))} no sistema` : ''}<br><small>${esc(i.falta || 'Sem número da fonte para comparar.')}</small></li>`;
   const linhaRuim = i => {
-    const sis = i.tela ?? i.coletor ?? i.app, pistas = (i.pistas || []).map(p => `${dm(p.data)} ${p.descricao}${p.status === 'previsto' ? ' (previsto)' : ''}`).join('; ');
+    const sis = i.tela ?? i.coletor ?? i.app, pistas = (i.pistas || []).map(p => `${p.data ? dm(p.data) + ' ' : ''}${p.descricao || ''}${p.status === 'previsto' ? ' (previsto)' : ''}`).join('; ');
     const extra = (i.lista || []).map(x => `${x.data ? dm(x.data) + ' ' : ''}${x.valor ? money(x.valor) : ''} (${(x.ids || []).join(' e ')})`).join('; ') || (i.foraDoBanco || []).map(x => `${x.descricao} ${money(x.valor)}`).join('; ');
     return `<li><b>${esc(i.nome)}</b>${i.fonte != null && i.grupo !== 'duplicados' ? `: no sistema ${esc(valor(i, sis))}, ${naFonte(i)} ${esc(valor(i, i.fonte))}${i.data && i.grupo === 'saldo' ? ` (em ${esc(dm(i.data))})` : ''}. Diferença: ${esc(valor(i, Math.abs(sis - i.fonte)))}.` : '.'}
       ${i.causa ? `<br><small>Causa provável: ${esc(i.causa)}</small>` : ''}${pistas ? `<br><small>Olhar: ${esc(pistas)}</small>` : ''}${extra ? `<br><small>${esc(extra)}</small>` : ''}</li>`;
@@ -102,7 +113,7 @@ export function htmlConferencia(J, esc, { vazio = false } = {}) {
   const detalhes = `${bons.length ? `<details class="fx-conf-det"><summary>${bons.length === 1 ? '1 item confere' : `${bons.length} itens conferem`}</summary><ul>${bons.map(linhaBoa).join('')}</ul></details>` : ''}
     ${sem.length ? `<details class="fx-conf-det"><summary>${sem.length === 1 ? '1 item que ainda não dá para conferir (falta o arquivo do banco)' : `${sem.length} itens que ainda não dá para conferir (falta o arquivo do banco)`}</summary><ul>${sem.map(linhaSem).join('')}</ul></details>` : ''}`;
   if (!ruins.length) {
-    return `<section class="fx-conf fx-conf-ok" aria-label="Conferência automática"><p><b>Conferência automática: ${bons.length ? 'tudo confere com o banco, a Pagar.me, o Mercado Pago e a Betalabs.' : 'nada para comparar ainda.'}</b> ${esc(quando)}${atraso}</p>${detalhes}</section>`;
+    return `<section class="fx-conf fx-conf-ok" aria-label="Conferência automática"><p><b>Conferência automática: ${bons.length ? `nada fora do lugar${sem.length ? ' no que dá para conferir' : ''}.` : 'nada para comparar ainda.'}</b> ${esc(quando)}${atraso}</p>${detalhes}</section>`;
   }
   return `<section class="fx-conf fx-conf-ruim" aria-label="Conferência automática"><p><b>Conferência automática: ${ruins.length === 1 ? '1 número não bate' : `${ruins.length} números não batem`}.</b> ${esc(quando)}${atraso}</p>
     <ul class="fx-conf-lista">${ruins.map(linhaRuim).join('')}</ul>${detalhes}</section>`;
