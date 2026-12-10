@@ -282,7 +282,10 @@ function assinaturaDoLancamento(id, d, ciclo, sub) {
 // boleto aguardando (também o despachado que a Betalabs diz não pago, v105), cobrança vencida sem pedido ou ainda a cobrar no mês. O Pix que a Betalabs não marcou pago mas que o
 // fluxo já mostra entrando (extrato do Sicredi ou repasse da Safe2Pay ligado ao previsto da assinatura) conta como pago.
 // Cada assinatura conta uma vez (cliente com duas assinaturas tem dois ciclos). Só leitura: não grava nada.
-export function ciclosDoMes({ subs = [], pedidos = [], ym, hoje, docs = null }) {
+// Boleto ou Pix cobrado pela Pagar.me (v106): a Betalabs demora ou não marca o pedido como pago (em 10/12/2026 o boleto da
+// Uniprime, pago na Pagar.me em 09/12, seguia `pago: false` na Betalabs). `pagarme` = vendas pagas da Pagar.me (id, data, valor,
+// forma); a de mesma forma e mesmo valor, até 10 dias do pedido, dá o ciclo como pago. Cada venda cobre um ciclo só.
+export function ciclosDoMes({ subs = [], pedidos = [], ym, hoje, docs = null, pagarme = [] }) {
   const fimMes = `${ym}-31`, iniMes = `${ym}-01`, corrente = ym === String(hoje || '').slice(0, 7);
   const ciclo = pedidosDoCiclo(pedidos, ym), sub = new Map(subs.map(s => [String(s.id), s]));
   const pagosDe = new Map(); for (const p of pedidos) { const sid = sidDoPedido(p); if (sid && p.data && pagoBL(p)) { if (!pagosDe.has(sid)) pagosDe.set(sid, []); pagosDe.get(sid).push(p.data); } }
@@ -333,6 +336,13 @@ export function ciclosDoMes({ subs = [], pedidos = [], ym, hoje, docs = null }) 
     if (estado === 'a-cobrar' && !corrente) continue;
     const valorPlano = s.plano?.valor != null ? Math.max(0, Number(s.plano.valor) - (Number(s.desconto) < Number(s.plano.valor) ? Number(s.desconto) || 0 : 0)) : 0;
     linhas.push({ ...base, estado, valor: aberta?.valor != null ? Number(aberta.valor) : valorPlano, data, pedido: '' });
+  }
+  const livres = pagarme.filter(v => v && ['boleto', 'pix'].includes(v.forma) && cent(v.valor) > 0 && v.data), usadas = new Set();
+  const perto = (x, y) => Math.abs(new Date(`${x}T12:00:00`) - new Date(`${y}T12:00:00`)) / 864e5 <= 10;
+  for (let i = linhas.length - 1; i >= 0; i--) {
+    const x = linhas[i]; if (x.estado !== 'aguardando' || !x.pedido) continue;
+    const v = livres.find(v => !usadas.has(v) && v.forma === x.forma && cent(v.valor) === cent(x.valor) && perto(v.data, x.data));
+    if (v) { usadas.add(v); linhas.splice(i, 1); }
   }
   const atrasada = x => x.estado === 'negada' || x.estado === 'vencida' || (x.estado === 'aguardando' && x.data < hoje);
   for (const x of linhas) x.atrasada = atrasada(x);

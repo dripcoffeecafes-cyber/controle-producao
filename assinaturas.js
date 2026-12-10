@@ -162,7 +162,9 @@ export function criarAssinaturas(ctx) {
   function emAberto(ms) {
     const B = base(), h = hoje(), subs = B.lista, pedidos = subs.flatMap(a => a.pedidos || []);
     const docs = ctx.fluxoDocs ? ctx.fluxoDocs() : null;
-    const linhas = ms.flatMap(m => ciclosDoMes({ subs, pedidos, ym: m, hoje: h, docs }).linhas);
+    // boleto e Pix pagos na Pagar.me: valem como pagos mesmo sem a Betalabs marcar (v106)
+    const pagarme = (B.D.vendas || []).filter(v => String(v.id).startsWith('pg-') && ['boleto', 'pix'].includes(v.forma));
+    const linhas = ms.flatMap(m => ciclosDoMes({ subs, pedidos, ym: m, hoje: h, docs, pagarme }).linhas);
     return { linhas, total: Math.round(linhas.reduce((t, x) => t + Math.round((x.valor || 0) * 100), 0)) / 100, comFluxo: Boolean(docs) };
   }
   const FORMA_NOME = { cartao: 'Cartão', pix: 'Pix', boleto: 'Boleto', deposito: 'Depósito', dinheiro: 'Dinheiro', outro: 'Outra' };
