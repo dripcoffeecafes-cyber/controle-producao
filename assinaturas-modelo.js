@@ -49,11 +49,25 @@ function fimDe(a) {
   return a.inativaDesde || a.fim || a.cancelamento?.data || (a.historico || []).map(h => h.data).filter(Boolean).sort().pop() || '';
 }
 
+// Adesão que nunca foi aprovada (Adriano, 10/12/2026: "considero cancelada apenas assinaturas ativas que foram canceladas ou
+// inativas depois de já terem sido aprovadas"): o primeiro pagamento não passa, a Betalabs deixa a assinatura inativa e o
+// cliente faz outra até aprovar. Não é assinatura para a gestão: fica fora de tudo (lista, canceladas, novas, churn, retenção,
+// motivos e perfil do cliente). Sinal na Betalabs: encerrada sem nunca ter ficado ativa no histórico de status (vai de
+// "Processando" direto para "Inativa"), sem pedido pago, sem cobrança paga e sem passar do ciclo 1.
+const JA_VALEU = new Set(['active', 'overdue', 'paused']);
+export function nuncaAprovada(a, pedidosDela = []) {
+  if (!a || !ENCERRADAS.has(a.status)) return false;
+  if ((a.historico || []).some(h => JA_VALEU.has(h.status))) return false;
+  if ((a.cobrancas || []).some(c => c.pago) || n(a.cicloAtual) > 1) return false;
+  return !pedidosDela.some(p => !STATUS_FALHA.has(semAcento(p.status)));
+}
+
 // Cada assinatura com o que as telas usam: valor por mês, fim, meses de vida, pedidos, próxima cobrança e falhas.
+// As adesões nunca aprovadas não entram.
 export function montar(assinaturas = [], pedidos = [], hoje) {
   const porSub = new Map();
   for (const p of pedidos) { if (!porSub.has(p.sid)) porSub.set(p.sid, []); porSub.get(p.sid).push(p); }
-  return assinaturas.map(a => {
+  return assinaturas.filter(a => !nuncaAprovada(a, porSub.get(String(a.id)) || [])).map(a => {
     const ped = (porSub.get(String(a.id)) || []).slice().sort((x, y) => x.data.localeCompare(y.data));
     const ultimoValor = [...ped].reverse().find(p => p.assinatura?.valorPlano != null)?.assinatura?.valorPlano;
     const valorPlano = a.plano?.valor != null ? n(a.plano.valor) : (ultimoValor != null ? n(ultimoValor) : null);
