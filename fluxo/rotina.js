@@ -93,6 +93,8 @@ const RotinaBC = (() => {
         if (fmt === "ofx") {
           for (const it of prop.itens) if (it.dup && it.alvo && chaveDaLinha.has(it.mov)) poeChave(it.alvo, [chaveDaLinha.get(it.mov)]);
           extratoAte = arq.movs.reduce((a, m) => (m.data > a ? m.data : a), ""); const s = saldoPainel(prop.conta, arq.saldoData); imp.conta = prop.conta; imp.saldoArquivo = arq.saldo; imp.saldoPainel = s;
+          // o número pronto do banco (LEDGERBAL do OFX), para a conferência automática comparar depois, sem passar por esta conta
+          if (arq.saldo != null && (arq.saldoData || extratoAte)) imp.fonte = { tipo: "saldo", conta: prop.conta, valor: arq.saldo, data: arq.saldoData || extratoAte, arquivo: nome };
         } else {
           imp.sumiram = some.map((s) => [s.id, s.d.dataCompra || "", s.d.valor, s.d.descricao].join(" | "));
           for (const s of some) analisar.push((NOMES[fmt]) + ": a compra " + s.id + " (" + s.d.descricao + ", " + brl(cent(s.d.valor)) + ") não aparece mais no arquivo.");
@@ -104,6 +106,11 @@ const RotinaBC = (() => {
           }
           const tot = CH.totalFatura(docs, arq.conta, novo.venc), ref = rs.total != null ? rs.total : fmt === "fatura-itau" ? arq.total : arq.parcial;
           imp.totalPainel = tot; imp.totalArquivo = ref != null ? ref : null;
+          // o total que o banco imprime na fatura, para a conferência automática. Sicredi: "(=) Total desta fatura". Itaú: o valor
+          // do topo da planilha; a fatura paga com saldo vem com zero no topo, e aí vale a soma das linhas (impresso: false)
+          // (o topo do Itaú só vale quando fecha com a soma das linhas: se vier líquido de um pagamento adiantado, vale a soma)
+          { const topo = fmt === "fatura-itau" ? (arq.parcial > 0 && arq.parcial === arq.total ? arq.parcial : null) : (rs.total != null ? rs.total : null), total = topo != null ? topo : ref;
+            if (total != null && arq.conta && novo.venc) imp.fonte = { tipo: "fatura", conta: arq.conta, venc: novo.venc, vencArquivo: arq.venc || "", total, impresso: topo != null, linhas: fmt === "fatura-itau" ? arq.total : null, situacao: arq.situacao || (rs.fechada ? "fechada" : "aberta"), arquivo: nome }; }
           // fatura fechada: o pagamento (conta que paga -> cartão) fica previsto com o total, se ainda não existir
           const cc = contas.get(arq.conta) || {};
           if (rs.fechada && rs.total > 0 && cc.pagaPor) {

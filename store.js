@@ -79,6 +79,7 @@ export function criarStoreLocal() {
     },
     onFluxoPagarme(cb) { cb(window.__PREVIA?.fluxoPagarme || null); return () => {}; },
     onFluxoMercadoPago(cb) { cb(window.__PREVIA?.fluxoMercadoPago || null); return () => {}; },
+    onConferencia(cb) { cb(window.__PREVIA?.conferencia || null); return () => {}; },
   };
 }
 
@@ -234,6 +235,12 @@ export async function criarStoreFirebase(firebaseConfig, chave) {
     },
     onFluxoMercadoPago(cb, onErro) {
       return fs.onSnapshot(fs.doc(db, 'financeiro', 'fluxo_mercadopago'),
+        snap => cb(snap.exists() ? snap.data() : null),
+        err => onErro && onErro(err));
+    },
+    // Conferência diária contra as fontes (financeiro/conferencia), gravada pelo coletor na rodada das 3h. O app só lê.
+    onConferencia(cb, onErro) {
+      return fs.onSnapshot(fs.doc(db, 'financeiro', 'conferencia'),
         snap => cb(snap.exists() ? snap.data() : null),
         err => onErro && onErro(err));
     },
