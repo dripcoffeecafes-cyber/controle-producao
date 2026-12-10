@@ -283,7 +283,7 @@ const ChavesBC = (() => {
       else {
         const frete = [...tabela].map(([c, pl]) => [g.bruto - c, pl]).filter(([d]) => d >= 1000 && d <= 4500 && d % 100 !== 0).sort((a, b) => a[0] - b[0])[0];
         if (frete) { e = { categoria: "assinaturas", descricao: "Assinatura nova no cartão (" + frete[1] + "), adesão em " + dm(g.criacao) + ", com frete de R$ " + brl(frete[0]), obs: "Valor = tabela + frete: tratado como adesão de assinante. Conferir com o relatório de assinantes." }; analisar.push("Pagar.me " + dm(g.data) + ": R$ " + brl(g.bruto) + " lançado como adesão (" + frete[1] + " + frete R$ " + brl(frete[0]) + "); conferir se não é venda B2B. Transação " + g.t + "."); }
-        else e = { categoria: "vendas-b2b", descricao: "Venda B2B no cartão (Pagar.me), cobrança de " + dm(g.criacao) + (g.n > 1 ? " em " + g.n + "x" : ""), obs: "Valor fora da tabela de assinaturas: venda B2B (regra do dono, 19/11/2026). Sem nome no extrato; cliente a informar." };
+        else { const cli = clienteDe(g.rows); e = { categoria: "vendas-b2b", descricao: "Venda B2B no cartão (Pagar.me)" + (cli ? ": " + cli : "") + ", cobrança de " + dm(g.criacao) + (g.n > 1 ? " em " + g.n + "x" : ""), obs: "Valor fora da tabela de assinaturas: venda B2B (regra do dono, 19/11/2026). " + (cli ? "Cliente pelo pedido da Pagar.me." : "O pedido da Pagar.me não trouxe o cliente.") }; if (cli) e.contraparte = cli; }
       }
       const d = base(g.data, Object.assign({ tipo: "entrada", forma: "cartao-credito", valor: g.bruto / 100, chaves: ks, extrato: marca("pagarme-" + g.t) }, e)); d.obs += " Transação " + g.t + " (" + arquivo + "). Valor bruto; taxas em lançamento próprio."; if (comp) d.competencia = comp;
       out.push({ id: pId(g.data), antes: null, depois: d });
@@ -295,17 +295,34 @@ const ChavesBC = (() => {
     return { out, analisar };
   }
 
+  // cliente da venda pelo pedido da Pagar.me (o coletor junta o nome do cliente à linha do recebível; só leitura na Pagar.me)
+  const clienteDe = (rows) => String((rows.find((r) => r && r.cliente) || {}).cliente || "").replace(/\s+/g, " ").trim();
+  // venda B2B no cartão já lançada sem cliente: o nome entra quando a leitura da Pagar.me o traz (Adriano, 10/12/2026: automatizar)
+  function comCliente(d, rows) {
+    const cli = clienteDe(rows);
+    if (!cli || !d || d.categoria !== "vendas-b2b" || d.conta !== "pagarme" || d.contraparte) return null;
+    return Object.assign({}, d, { contraparte: cli, descricao: String(d.descricao || "").replace(/^Venda B2B no cartão \(Pagar\.me\)(?!:)/, "Venda B2B no cartão (Pagar.me): " + cli),
+      obs: String(d.obs || "").replace(/\s*Sem nome no extrato; cliente a informar\.|\s*Cliente a informar \(pergunta [^)]*\)\.|\s*Sem nome no extrato; cliente a informar/g, "") + " Cliente pelo pedido da Pagar.me." });
+  }
   // linha que o painel já conhece e cujo dia chegou: o previsto vira realizado (e muda de dia, se o arquivo trouxer outro)
+  // (e a venda B2B no cartão ganha o cliente, quando a leitura o traz)
   function realizarVistas(arq, vistas, ctx) {
     const { docs, hoje, agora } = ctx, out = [], f = arq.formato; if (f !== "pagarme-recebiveis" && f !== "mp-liberacao") return out;
+    if (f === "pagarme-recebiveis") {
+      const rowsDe = new Map(); for (const v of vistas) { if (!rowsDe.has(v.id)) rowsDe.set(v.id, []); rowsDe.get(v.id).push(v.row); }
+      for (const [id, rows] of rowsDe) { const a = docs.get(id), n = comCliente(a, rows); if (n) { n.alteradoEm = agora; out.push({ id, antes: a, depois: n }); } }
+    }
+    const feito = new Map(out.map((x) => [x.id, x])); // o nome e a baixa no mesmo lançamento saem numa mudança só
+    const pega = (id) => (feito.has(id) ? feito.get(id).depois : docs.get(id));
+    const poe = (x) => { const j = feito.get(x.id); if (j) { j.depois = x.depois; } else out.push(x); };
     const porDoc = new Map(); for (const v of vistas) { const d = v.row.pagamento || v.row.liberacao; if (!d) continue; if (!porDoc.has(v.id)) porDoc.set(v.id, new Set()); porDoc.get(v.id).add(d); }
     for (const [id, datas] of porDoc) {
-      const a = docs.get(id); if (!a || a.status !== "previsto") continue;
+      const a0 = docs.get(id), a = pega(id); if (!a || a.status !== "previsto") continue;
       // previsto que junta vendas liberadas em dias diferentes: vale o último dia (o dinheiro todo só está na conta nele)
       const data = [...datas].sort().pop();
       // taxas e tarifas previstas para o mesmo dia, na mesma conta, acompanham (na baixa e na mudança de dia)
       const taxas = () => [...docs].filter(([tid, t]) => tid !== id && t.conta === a.conta && t.status === "previsto" && t.data === a.data && t.tipo === "saida" && t.categoria === "taxas-pagamento" && !t.orcamentoTaxa && !t.regra && !out.some((x) => x.id === tid));
-      if (data > hoje) { if (data !== a.data && a.orcamento == null) { out.push({ id, antes: a, depois: Object.assign({}, a, { data, alteradoEm: agora }) }); if (a.conta === "mercado-pago") for (const [tid, t] of taxas().filter(([tid, t]) => (a.extrato && a.extrato.id && t.extrato && t.extrato.id === a.extrato.id + "-taxa") || tid === id.replace(/-mpvd$/, "-mptx") || tid === id.replace(/-mpv(\d)$/, "-mpt$1"))) out.push({ id: tid, antes: t, depois: Object.assign({}, t, { data, alteradoEm: agora }) }); } continue; }
+      if (data > hoje) { if (data !== a.data && a.orcamento == null) { poe({ id, antes: a0, depois: Object.assign({}, a, { data, alteradoEm: agora }) }); if (a.conta === "mercado-pago") for (const [tid, t] of taxas().filter(([tid, t]) => (a.extrato && a.extrato.id && t.extrato && t.extrato.id === a.extrato.id + "-taxa") || tid === id.replace(/-mpvd$/, "-mptx") || tid === id.replace(/-mpv(\d)$/, "-mpt$1"))) out.push({ id: tid, antes: t, depois: Object.assign({}, t, { data, alteradoEm: agora }) }); } continue; }
       // Mercado Pago: se as vendas do grupo somam o bruto previsto, a tarifa do grupo passa a ser a real (a do pagamento já inclui a antecipação, quando houver)
       let txReal = null, txPar = null;
       if (a.conta === "mercado-pago" && f === "mp-liberacao") {
@@ -313,7 +330,7 @@ const ChavesBC = (() => {
         const bru = [...uniq.values()].reduce((s, r) => s + (r.bruto || 0), 0);
         if (uniq.size && bru === cent(a.valor)) { txReal = [...uniq.values()].reduce((s, r) => s + (r.tarifas || 0), 0); txPar = (tid, t) => (a.extrato && a.extrato.id && t.extrato && t.extrato.id === a.extrato.id + "-taxa") || tid === id.replace(/-mpvd$/, "-mptx") || tid === id.replace(/-mpv(\d)$/, "-mpt$1"); }
       }
-      out.push({ id, antes: a, depois: Object.assign({}, a, { status: "realizado", data, alteradoEm: agora }) });
+      poe({ id, antes: a0, depois: Object.assign({}, a, { status: "realizado", data, alteradoEm: agora }) });
       for (const [tid, t] of taxas()) {
         const d = Object.assign({}, t, { status: "realizado", data, alteradoEm: agora });
         if (txReal != null && txPar(tid, t) && cent(t.valor) !== txReal) { d.valor = txReal / 100; d.obs = ((t.obs ? t.obs + " " : "") + "Tarifa real do Mercado Pago na liberação: R$ " + (txReal / 100).toFixed(2).replace(".", ",") + " (prevista R$ " + Number(t.valor).toFixed(2).replace(".", ",") + ").").trim(); }
