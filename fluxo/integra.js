@@ -279,7 +279,7 @@ function assinaturaDoLancamento(id, d, ciclo, sub) {
 // Pedido do dono (08/12/2026): "AQUI VOCE PODERIA POR AS ASSINATURA DO MES COM FATURAMENTO EM ABERTO". Para cada assinatura
 // ativa (ativa, processando ou em atraso; pausada não é cobrada; cancelada ou que não chegou a ativar fica fora, como no fluxo),
 // olha o ciclo do mês pelas mesmas regras do fluxo (pedidosDoCiclo): pago, cartão negado (a Pagar.me tenta de novo), Pix ou
-// boleto aguardando, cobrança vencida sem pedido ou ainda a cobrar no mês. O Pix que a Betalabs não marcou pago mas que o
+// boleto aguardando (também o despachado que a Betalabs diz não pago, v105), cobrança vencida sem pedido ou ainda a cobrar no mês. O Pix que a Betalabs não marcou pago mas que o
 // fluxo já mostra entrando (extrato do Sicredi ou repasse da Safe2Pay ligado ao previsto da assinatura) conta como pago.
 // Cada assinatura conta uma vez (cliente com duas assinaturas tem dois ciclos). Só leitura: não grava nada.
 export function ciclosDoMes({ subs = [], pedidos = [], ym, hoje, docs = null }) {
@@ -303,7 +303,12 @@ export function ciclosDoMes({ subs = [], pedidos = [], ym, hoje, docs = null }) 
     const forma = FORMA_BL(p ? `${p.formaTipo || ''} ${p.pagamento || ''}` : s.pagamento) || 'outro';
     const base = { sid, cliente: nomeBonito(p?.cliente?.nome || s.cliente?.nome || '') || 'Sem cliente', plano: s.plano?.nome || '', forma, mes: ym };
     if (p) {
-      if (pagoBL(p) || pixPago.has(sid)) continue;
+      // Pix, boleto ou depósito que a loja já despachou (status Enviada, Entregue, Processando etiqueta) mas a Betalabs diz
+      // não pago (pago: false, sem data de pagamento): o dinheiro ainda não veio. Fica "aguardando" até a Betalabs marcar pago
+      // ou o fluxo mostrar o dinheiro, igual ao a receber do Fluxo (v105; em 10/12/2026 o Fluxo mostrava 3 Pix atrasados que
+      // esta lista dava como pagos só porque o pedido tinha sido despachado).
+      const semDinheiro = p.pago === false && !p.pagoEm && !CARTAO(`${p.formaTipo || ''} ${p.pagamento || ''}`) && !NEGADO.test(p.status || '') && !/aguardando/i.test(p.status || '');
+      if (pixPago.has(sid) || (pagoBL(p) && !semDinheiro)) continue;
       // negada no cartão: a Pagar.me tenta de novo (como o "falta no cartão" do fluxo); cancelado ou estornado não é cobrado
       const estado = /negad/i.test(p.status || '') ? (CARTAO(`${p.formaTipo || ''} ${p.pagamento || ''}`) ? 'negada' : 'aguardando') : NEGADO.test(p.status || '') ? '' : 'aguardando';
       if (!estado) continue;
