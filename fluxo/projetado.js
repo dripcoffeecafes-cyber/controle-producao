@@ -240,6 +240,53 @@ export function ajusteProjetado1209({ docs, R = {}, A = {}, S2 = {}, hoje, agora
   return { itens, config, feito };
 }
 
+// ---------- vencimento de uma conta fixa (uma vez) ----------
+// Adriano, 09/12/2026, sobre a Internet GL Fibra: "o vencimento é dia 10 sempre" (estava no dia 5 desde o painel antigo).
+// Muda o dia da conta fixa nas regras e leva os previstos dela, do mês atual em diante, para o dia certo (mesmo lançamento,
+// código novo com o dia; o que já foi pago, o que foi fixado à mão e o que saiu da previsão ficam como estão).
+// Devolve null se não há o que mudar.
+export function ajusteDiaDaFixa({ docs, R = {}, regra, dia, hoje, agora }) {
+  const mes = monthOf(hoje), dd = String(dia).padStart(2, '0'), fim = new RegExp(`-${regra}$`), itens = [];
+  const N = JSON.parse(JSON.stringify(R || {})); let mudou = false;
+  for (const f of N.fixas || []) if (f.sufixo === regra && Number(f.dia) !== dia) { f.dia = dia; mudou = true; }
+  for (const [id, d] of docs) {
+    if (!d || !fim.test(id) || d.status !== 'previsto' || d.fixo === true || d.excluido || d.pulado) continue;
+    const data = String(d.data || '');
+    if (data.slice(0, 7) < mes || data.slice(8, 10) === dd) continue;
+    const novaData = `${data.slice(0, 8)}${dd}`, novoId = `${novaData.replace(/-/g, '')}-${regra}`;
+    if (docs.has(novoId)) continue;
+    itens.push({ id, antes: d, depois: null }, { id: novoId, antes: null, depois: { ...d, data: novaData, alteradoEm: agora } });
+  }
+  if (!mudou && !itens.length) return null;
+  return { itens, config: mudou ? [{ id: 'regras', antes: R, depois: N }] : [] };
+}
+
+// ---------- ajuste de 10/12/2026 (uma vez) ----------
+// (1) Internet GL Fibra no dia 10 (ajusteDiaDaFixa). (2) Adriano, 09/12/2026, com a Spark de 05/12 ainda na tela: "Porque a
+// spark ainda aparece". O ajuste de 09/12 tirou a permuta só do mês seguinte em diante e deixou a mensalidade do mês atual;
+// a entrada que vinha em troca ele mesmo já tinha tirado em 08/12. A mensalidade do mês atual também sai (série encerrada,
+// com Voltar em Revisar previstos > Excluídos); o que já foi pago fica.
+export function ajusteProjetado1210({ docs, R = {}, S2 = {}, hoje, agora, por = '' }) {
+  const mes = monthOf(hoje), itens = [], feito = [];
+  let N = R, exc = S2.excluidas || {};
+  const dia = ajusteDiaDaFixa({ docs, R: N, regra: 'intr', dia: 10, hoje, agora });
+  if (dia) { itens.push(...dia.itens); if (dia.config.length) N = dia.config[0].depois; feito.push('Internet GL Fibra no dia 10'); }
+  const spark = [...docs].filter(([id, d]) => d && /-sprk$/.test(id) && d.status === 'previsto' && !d.excluido && !d.pulado && String(d.data || '').slice(0, 7) >= mes);
+  const M = regrasSemSerie(N, 'sprk', mes);
+  if (spark.length || M) {
+    for (const [id, d] of spark) itens.push({ id, antes: d, depois: lapide(d, { agora, por, serie: 'r|sprk' }) });
+    const antes = exc['r|sprk'], f = (N.fixas || []).find(x => x.sufixo === 'sprk');
+    exc = { ...exc, 'r|sprk': { rotulo: 'Spark Produção de Vídeos (permuta encerrada)', kind: 'fixa', tipo: f?.tipo || 'saida', parte: parteDaRegra(N, 'sprk'), regra: 'sprk', ...antes, desde: mes, em: agora, por } };
+    if (M) N = M;
+    feito.push('Spark do mês atual fora da previsão');
+  }
+  if (!feito.length) return null;
+  const config = [];
+  if (N !== R) config.push({ id: 'regras', antes: R, depois: N });
+  if (exc !== (S2.excluidas || {})) config.push({ id: 'revisao-series', antes: S2, depois: { ...S2, excluidas: exc } });
+  return { itens, config, feito };
+}
+
 // ---------- segundo ajuste de 09/12/2026 (uma vez) ----------
 // (1) Completa o ajuste acima: os previstos da Spark e o orçamento de anúncios de dezembro tinham vindo do painel antigo
 // (sem a marca da regra, só o código terminando em -sprk e -fbor) e ficaram de fora. (2) Adriano, 09/12/2026: "todas as
