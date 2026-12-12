@@ -53,7 +53,7 @@ export function resumo(p = {}) {
 }
 
 export function criarAtendimento(ctx) {
-  // ctx: { store: () => store, pode: () => boolean, tokenLogin: () => Promise<string>, toast(msg) }
+  // ctx: { store: () => store, pode: () => boolean, tokenLogin: () => Promise<string>, toast(msg), aoDados?() }
   const A = { dados: undefined, erro: null, periodo: '7', abrindo: false };
   const area = $('#areaAtendimento');
 
@@ -62,7 +62,7 @@ export function criarAtendimento(ctx) {
     const s = ctx.store();
     if (!ctx.pode() || !s?.onAtendimento) return [];
     return [s.onAtendimento(
-      d => { A.dados = d; A.erro = null; if (!area.hidden) render(); },
+      d => { A.dados = d; A.erro = null; if (!area.hidden) render(); ctx.aoDados?.(); },
       err => { A.erro = err; if (!area.hidden) render(); })];
   }
 
@@ -190,5 +190,13 @@ export function criarAtendimento(ctx) {
   // ao sair da conta, o link guardado vai embora junto
   function esquecer() { try { sessionStorage.removeItem(LS_SESSAO); } catch {} const fr = $('#atendimentoQuadro'); if (fr) fr.removeAttribute('src'); }
 
-  return { conectar, render, abrir, esquecer };
+  // números curtos para o atalho do Painel (null enquanto não há coleta)
+  function rapido() {
+    const d = A.dados;
+    if (!d?.periodos) return null;
+    const h = d.periodos[1] || {};
+    return { agora: Number(h.comEquipeAgora) || 0, hoje: Number(h.conversas) || 0, erros: Number(h.erros) || 0, falhou: d.ok === false, modo: d.status?.modo || '' };
+  }
+
+  return { conectar, render, abrir, esquecer, rapido };
 }

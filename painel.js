@@ -96,6 +96,18 @@ export function criarPainel(ctx) {
     try { J = ctx.conferencia?.() || null; } catch { J = null; }
     return J && J.difere ? htmlConferencia(J, esc) : '';
   }
+  // Acesso rápido (Adriano, 12/12/2026: "a ideia do painel principal deve ser essa, facilitar o acesso"): o que mais se usa,
+  // em um toque, com o número que pede atenção. A lista vem do app (ctx.atalhos); aqui só desenha e chama ctx.atalho(id).
+  function htmlAtalhos() {
+    let lista = [];
+    try { lista = ctx.atalhos?.() || []; } catch { lista = []; }
+    if (!lista.length) return '';
+    return `<nav class="pn-atalhos" aria-label="Acesso rápido">${lista.map(a => `<button type="button" class="pn-atalho${a.destaque ? ' pn-atalho-destaque' : ''}" data-atalho="${esc(a.id)}">
+        <span class="pn-atalho-nome">${esc(a.nome)}</span>
+        ${a.valor != null ? `<strong${a.alerta ? ' class="ge-atrasado"' : ''}>${esc(a.valor)}</strong>` : ''}
+        <small>${esc(a.nota || '')}</small>
+      </button>`).join('')}</nav>`;
+  }
   function htmlPainel() {
     const { vendas, p, doPer, antes } = base();
     const r = M.resumo(doPer), rc = M.resumo(antes);
@@ -107,6 +119,7 @@ export function criarPainel(ctx) {
     const vendasDo = (extra = {}) => `data-vendas="${jsonAttr({ ...per, ...extra })}"`;
     const clientesCom = o => `data-clientes="${jsonAttr(o)}"`;
     return `
+      ${htmlAtalhos()}
       ${filtros(false, true)}
       ${htmlConf()}
       <div class="ge-grade ge-topo">
@@ -511,6 +524,7 @@ export function criarPainel(ctx) {
       });
     }
     area.querySelectorAll('[data-ir]').forEach(b => b.addEventListener('click', () => ctx.irPara(b.dataset.ir)));
+    area.querySelectorAll('[data-atalho]').forEach(b => b.addEventListener('click', () => ctx.atalho?.(b.dataset.atalho)));
     area.querySelectorAll('[data-vendas]').forEach(b => b.addEventListener('click', () => abrirVendas(JSON.parse(b.dataset.vendas))));
     area.querySelectorAll('[data-clientes]').forEach(b => b.addEventListener('click', () => abrirClientes(JSON.parse(b.dataset.clientes))));
     area.querySelectorAll('[data-lancar]').forEach(b => b.addEventListener('click', () => (typeof ctx.lancarVenda === 'function' ? ctx.lancarVenda() : ctx.irPara('direta'))));

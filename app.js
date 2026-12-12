@@ -274,6 +274,7 @@ const editarVenda = id => fluxo.editarVenda(String(id).replace(/^vd-/, ''));
 const painel = criarPainel({ store: () => estado.store, pode: podeFinanceiro, irPara: a => irPara(a), toast: (...a) => toast(...a), quem: () => quem(),
   abrirAssinatura: (id, op) => assinaturas.abrir(id, op),
   lancarVenda: () => fluxo.lancarVenda(), editarVenda, caixa: () => fluxo.caixa(), conferencia: () => fluxo.conferencia(),
+  atalhos: () => atalhosDoPainel(), atalho: id => abrirAtalho(id),
   aoDados: () => { if (estado.area === 'relatorios') relatorios.render(); if (estado.area === 'assinaturas') assinaturas.render(); if (estado.area === 'custos') custos.redesenhar(); } });
 // Assinaturas: gestão do Clube com os mesmos dados ligados do painel (assinaturas da Betalabs, só leitura)
 const assinaturas = criarAssinaturas({
@@ -311,7 +312,34 @@ const dre = criarDre({ pode: podeFinanceiro, dados: () => fluxo.dados(), abrirLa
   irFluxo: aba => { fluxo.irAba(aba === 'pendentes' ? 'pend' : aba); irPara('fluxo'); } });
 // Atendimento: números do robô (financeiro/atendimento) e as conversas do painel do robô (mesma regra do Financeiro)
 const atendimento = criarAtendimento({ store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a),
-  tokenLogin: () => estado.acesso?.tokenLogin?.() || Promise.resolve('') });
+  tokenLogin: () => estado.acesso?.tokenLogin?.() || Promise.resolve(''),
+  aoDados: () => { if (estado.area === 'painel') painel.atualizar(); } });
+// Acesso rápido no topo do Painel: o que mais se usa, em um toque (Adriano, 12/12/2026). Cada atalho leva direto à ação.
+function atalhosDoPainel() {
+  const at = atendimento.rapido();
+  let cx = null; try { cx = fluxo.caixa(); } catch { cx = null; }
+  const abertos = (estado.pedidos || []).filter(p => !['entregue', 'cancelado'].includes(p.status)).length;
+  const atr = Number(cx?.atrasados) || 0;
+  return [
+    { id: 'conversas', nome: 'Conversas do WhatsApp', destaque: true,
+      valor: at ? `${at.agora} com a equipe` : null,
+      alerta: !!at && (at.agora > 0 || at.erros > 0 || at.falhou || at.modo === 'desligado'),
+      nota: at ? `${at.hoje} ${at.hoje === 1 ? 'conversa' : 'conversas'} hoje${at.erros ? ` · ${at.erros} ${at.erros === 1 ? 'erro' : 'erros'}` : ''}${at.modo === 'desligado' ? ' · robô desligado' : ''}` : 'Abrir o painel do robô' },
+    { id: 'importar', nome: 'Importar extrato ou fatura', nota: 'Sicredi toda segunda; faturas quando fecham' },
+    { id: 'atrasados', nome: 'Atrasados no fluxo', valor: cx ? String(atr) : null, alerta: atr > 0, nota: cx ? (atr ? 'previstos com a data passada' : 'nada atrasado') : 'Abrir o Fluxo de caixa' },
+    { id: 'assinaturas', nome: 'Assinaturas', nota: 'Clube: ativas e cobranças do mês em aberto' },
+    { id: 'producao', nome: 'Produção', valor: String(abertos), nota: abertos === 1 ? 'pedido em andamento' : 'pedidos em andamento' },
+    { id: 'atendimento', nome: 'Números do atendimento', nota: 'Robô: conversas, passagens e erros' },
+  ];
+}
+function abrirAtalho(id) {
+  if (id === 'conversas') return atendimento.abrir();
+  if (id === 'assinaturas') return irPara('assinaturas');
+  if (id === 'importar') { fluxo.irAba('importar'); return irPara('fluxo'); }
+  if (id === 'atrasados') { fluxo.irAba('agenda'); return irPara('fluxo'); }
+  if (id === 'producao') return irPara('producao');
+  if (id === 'atendimento') return irPara('atendimento');
+}
 const GESTAO = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'custos', 'direta', 'atendimento'];
 function mostrarFinanceiro() {
   $$('[data-gestao]').forEach(el => { el.hidden = !podeFinanceiro(); });
