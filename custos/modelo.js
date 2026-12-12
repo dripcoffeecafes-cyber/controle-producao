@@ -284,22 +284,6 @@ export function custoConfig(cfg, D, extra = {}) {
   return { ...s, frete: r2(frete), variavel: r2(variavel), produto: r2(s.total), total: r2(s.total + frete + variavel), porCategoria };
 }
 
-// INTERFACE para o projetado do fluxo e outras telas: custo de cada assinatura viva.
-// assinaturas: lista montada (painel.dados().assinaturas). Devolve [{ sid, planoId, planoNome, valor, forma, custo,
-// cafeG, porCategoria: { cafe, embalagens, insumos, 'insumos-box', fretes, ... }, taxa, imposto, sobra, sugerida }]
-export function custoDasAssinaturas(docs, assinaturas = [], extra = {}) {
-  const D = docs instanceof Map ? ler(docs) : docs;
-  const out = [];
-  for (const a of assinaturas) {
-    if (!a?.plano || !['active', 'processing', 'overdue'].includes(a.status)) continue;
-    const cfg = configDoPlano(a.plano, D), c = custoConfig(cfg, D, extra);
-    const valor = num(a.valorMes) ?? num(a.plano.valor) ?? 0, forma = formaDe(a.pagamento), T = taxasDaVenda(valor, forma, extra.T || taxasEfetivas(D.taxas, { impostoPct: extra.impostoAuto }));
-    out.push({ sid: String(a.id), planoId: String(a.plano.id ?? ''), planoNome: a.plano.nome || '', valor, forma, custo: c.total, cafeG: c.cafeG,
-      porCategoria: c.porCategoria, taxa: T.taxa, imposto: T.imposto, sobra: r2(valor - c.total - T.taxa - T.imposto), sugerida: !!cfg.sugerida });
-  }
-  return out;
-}
-
 // Resumo que o projetado do fluxo lê (fluxo/banco/config/clube; ver lerCustosClube em fluxo.js e fluxo/projetado.js):
 // configs por nome do plano { gramas, embalagem (R$ por envio sem café e sem frete), frete, cafeMao }, produtos
 // { nome vendido: gramas de café }, custoKgMao (R$/kg do café), taxaBoleto (R$), taxaPix (fração).

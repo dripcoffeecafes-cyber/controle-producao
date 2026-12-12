@@ -110,7 +110,7 @@ function gravarLocalOk(chave, valor) {
 
 // ---------------- Modo Firebase ----------------
 // Os dados da equipe ficam em equipes/{chave}/... A chave nunca fica no código:
-// vem da conta de quem entrou (membros/{uid}) ou, na transição, do link da equipe.
+// vem da conta de quem entrou (membros/{uid}).
 
 // App do Firebase e banco, criados uma vez só e usados pelo login (acesso.js) e pelos dados.
 export const SDK_FIREBASE = SDK;

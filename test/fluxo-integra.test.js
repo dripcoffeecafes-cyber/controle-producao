@@ -52,30 +52,16 @@ test('venda direta entra no fluxo na conta onde o dinheiro caiu; venda antiga s�
   assert.equal(d[1].doc.conta, 'carteira');
 });
 
-// Adriano, 09/12/2026: "ainda aparece essas duas assinaturas". A parcela do mês da assinatura paga por fora sai das
-// regras; o Pix em aberto na Betalabs entra pela integração. O que foi tirado da previsão não pode segurar essa entrada.
-test('assinatura por fora tirada da previsão no mês: o Pix em aberto entra sozinho pela Betalabs', async () => {
+// Adriano, 09/12/2026: "ainda aparece essas duas assinaturas". O Pix em aberto na Betalabs entra pela integração; um previsto
+// manual vivo segura essa entrada, mas o que foi tirado da previsão (lápide) não.
+test('previsto manual vivo segura a assinatura do mês; tirado da previsão, o Pix em aberto entra pela Betalabs', async () => {
   const { planoAssinaturasMes } = await import('../fluxo/integra.js');
-  const { ajusteProjetado1209c } = await import('../fluxo/projetado.js');
   const subs = [{ id: 118, status: 'active', plano: { nome: 'Duo' }, cliente: { nome: 'Ricardo de Oliveira' } }];
   const pedidos = [{ id: 900, data: '2026-12-04', assinatura: { id: 118, ciclo: 4 }, total: 139, formaTipo: 'pix', pagamento: 'Pix', status: 'Aguardando pagamento', cliente: { nome: 'Ricardo de Oliveira' } }];
   const manual = { tipo: 'entrada', categoria: 'assinaturas', conta: 'sicredi', status: 'previsto', origem: 'regras', regra: 'pric', data: '2026-12-05', valor: 139, orcamento: 139, contraparte: 'Ricardo de Oliveira' };
-  const docs = new Map([['20261205-pric', manual]]);
-  // com o lançamento manual vivo, a integração não cria outro
-  assert.equal(planoAssinaturasMes({ subs, pedidos, docs, hoje: '2026-12-09', agora: 'x' }).itens.length, 0);
-  const R = { offline: [{ sufixo: 'pric', cliente: 'Ricardo de Oliveira', plano: 'Clube Duo', conta: 'sicredi', dia: 5, forma: 'pix', desde: '2026-11', ate: '2026-12' }, { sufixo: 'coc1', cliente: 'COC Medicina', desde: '2026-11' }] };
-  const S2 = { excluidas: { 'r|pric': { desde: '2027-01', regra: 'pric', kind: 'offline', tipo: 'entrada' } } };
-  assert.equal(ajusteProjetado1209c({ docs, R, S2, hoje: '2026-12-09', agora: 'x', temBL: false }), null);
-  const a = ajusteProjetado1209c({ docs, R, S2, hoje: '2026-12-09', agora: '2026-12-09T21:00:00Z', por: 'teste', temBL: true });
-  assert.equal(a.itens.length, 1); assert.equal(a.itens[0].depois.valor, 0); assert.ok(a.itens[0].depois.excluido);
-  const N = a.config.find(c => c.id === 'regras').depois;
-  assert.equal(N.offline[0].ate, '2026-11'); assert.equal(N.offline[1].ate, undefined);
-  assert.equal(a.config.find(c => c.id === 'revisao-series').depois.excluidas['r|pric'].desde, '2026-12');
-  // depois: a lápide não segura; entra o previsto da Betalabs, pelo mesmo valor, como "Assinatura do mês (Betalabs)"
-  const depois = planoAssinaturasMes({ subs, pedidos, docs: new Map([['20261205-pric', a.itens[0].depois]]), hoje: '2026-12-09', agora: 'x' });
+  assert.equal(planoAssinaturasMes({ subs, pedidos, docs: new Map([['20261205-pric', manual]]), hoje: '2026-12-09', agora: 'x' }).itens.length, 0);
+  const lapide = { ...manual, valor: 0, fixo: true, excluido: { em: 'x', por: 'teste' } };
+  const depois = planoAssinaturasMes({ subs, pedidos, docs: new Map([['20261205-pric', lapide]]), hoje: '2026-12-09', agora: 'x' });
   assert.equal(depois.itens.length, 1); assert.equal(depois.itens[0].id, '20261205-b118');
   assert.equal(depois.itens[0].depois.valor, 139); assert.equal(depois.itens[0].depois.fonte, 'betalabs-assinatura');
-  // já com recebimento ligado ao previsto manual: não mexe
-  const pago = new Map([...docs, ['20261207-x', { tipo: 'entrada', status: 'realizado', valor: 139, orcamentoDe: '20261205-pric' }]]);
-  assert.equal(ajusteProjetado1209c({ docs: pago, R, S2, hoje: '2026-12-09', agora: 'x', temBL: true }).itens.length, 0);
 });

@@ -253,7 +253,7 @@ export function criarPainel(ctx) {
       <h3 class="ge-lado-h">Itens</h3>
       ${U.tabela([{ id: 'nome', nome: 'Item', tipo: 'texto', valor: i => i.nome }, { id: 'qtd', nome: 'Qtd.', tipo: 'numero', valor: i => i.qtd }, { id: 'valor', nome: 'Valor', tipo: 'moeda', valor: i => i.valor }], (v.itens || []).map((i, k) => ({ ...i, id: String(k) })), { clicavel: false })}
       ${v.obs ? `<p class="ge-nota">${esc(v.obs)}</p>` : ''}
-      ${podeEditar || sid ? `<div class="vd-botoes">${podeEditar ? `<button type="button" class="btn" data-editar-venda>${v.origem === 'pedido' ? 'Abrir o pedido' : 'Editar lançamento'}</button>` : ''}${sid ? '<button type="button" class="btn" data-ver-assinatura>Ver assinatura</button>' : ''}</div>` : ''}
+      ${podeEditar || sid ? `<div class="vd-botoes">${podeEditar ? `<button type="button" class="btn" data-editar-venda>Editar lançamento</button>` : ''}${sid ? '<button type="button" class="btn" data-ver-assinatura>Ver assinatura</button>' : ''}</div>` : ''}
       <p class="ge-nota">${!v.manual ? 'Vem da fonte por leitura automática: o app não altera nada lá.' : v.origem === 'pedido' ? `Pedido da Produção marcado como pago. ${podeEditar ? 'Para mudar, toque em Abrir o pedido.' : 'Para mudar, abra o pedido na Produção.'}` : podeEditar ? 'Lançada no app. Para mudar, toque em Editar lançamento.' : 'Lançada no app. Para mudar, abra a tela Venda direta.'}</p>`;
     const corpo = U.abrirLado(v.itens?.[0]?.nome || 'Venda', html, { voltar, subtitulo: `${U.dataBR(v.data)} · ${M.NOME_CANAL[v.canal]}`, aoFechar: () => { S.vsel = ''; marcarSelecao(); } });
     marcarSelecao();

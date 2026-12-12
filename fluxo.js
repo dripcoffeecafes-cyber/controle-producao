@@ -16,9 +16,9 @@ import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturas
 import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
-import { conferirNoApp, juntar, htmlConferencia, ajustePagarmeNov26 } from './fluxo/conferencia.js';
+import { conferirNoApp, juntar, htmlConferencia } from './fluxo/conferencia.js';
 import * as ASSIN from './assinaturas-modelo.js';
-import { custoDoClube, mediasDoCafe, sugerirFixas, arquivarPainel, ajusteProjetado1209, ajusteProjetado1209b, ajusteProjetado1209c, ajusteProjetado1210 } from './fluxo/projetado.js';
+import { custoDoClube, mediasDoCafe } from './fluxo/projetado.js';
 import { ORIGENS, grupoDe, agrupar, assinatura, situacao, lapide, reviver, mesesDoGrupo, regrasSemSerie, parteDaRegra, regrasDeVolta, regrasComValor, aplicarRevisaoAssinaturas, sidDe, mudaValorSerie, excluiSerie, soConferir, chaveSemelhante, viaApi } from './fluxo/revisao.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -1237,131 +1237,6 @@ export function criarFluxo(ctx) {
     catch { return false; }
     finally { S.regrasRodando = false; }
   }
-  // ---------- projetado refeito do zero (uma vez, ao abrir o fluxo) ----------
-  // Adriano, 08/12/2026: "Com a migração o projetado ficou confuso ... estou pensando em refazer do zero com nossas regras e
-  // novas estratégias de cálculo"; "nossa única certeza é o faturamento do clube". Uma vez só: os previstos que vieram do
-  // painel antigo saem da previsão (receitas todas; despesas de hoje em diante) e as despesas que se repetiram no realizado
-  // entram como contas fixas sugeridas, para conferir em Revisar previstos. Fica no registro (Desfazer). A marca
-  // config/projetado fica fora do registro, para o Desfazer não fazer rodar de novo.
-  let refazerV = -1;
-  async function refazerProjetado() {
-    if (refazerV === S.versao || !ctx.pode() || S.regrasRodando || cfg('projetado').refeitoEm || !S.col.contas.size) return false;
-    refazerV = S.versao;
-    const agora = new Date().toISOString(), por = quemSou(), R = cfg('regras');
-    const arq = arquivarPainel(S.col.lancamentos, { hoje: hoje(), agora, por, op: opRev() });
-    const sug = sugerirFixas(S.col.lancamentos, R, hoje());
-    const config = sug.length ? [{ id: 'regras', antes: R, depois: { ...R, fixas: [...(R.fixas || []), ...sug] } }] : [];
-    try {
-      await gravarConfig('projetado', { refeitoEm: agora, por, painel: arq.length, fixas: sug.length });
-      if (arq.length || config.length) await gravarLote(`Projetado refeito do zero: ${arq.length} previstos do painel antigo saíram, ${sug.length} contas fixas sugeridas`, 'revisao', arq, { config });
-      return arq.length + config.length > 0;
-    } catch { return false; }
-  }
-
-  // ---------- ajuste do projetado de 09/12/2026 (uma vez, ao abrir o fluxo; ver ajusteProjetado1209) ----------
-  let ajusteV = -1;
-  async function ajustarProjetado() {
-    const P = cfg('projetado');
-    if (ajusteV === S.versao || !ctx.pode() || S.regrasRodando || !P.refeitoEm || P.ajuste1209 || !S.col.contas.size) return false;
-    ajusteV = S.versao;
-    const agora = new Date().toISOString();
-    const a = ajusteProjetado1209({ docs: S.col.lancamentos, R: cfg('regras'), A: cfg('revisao-assinaturas'), S2: cfg('revisao-series'), hoje: hoje(), agora, por: quemSou() });
-    try {
-      await gravarConfig('projetado', { ...P, ajuste1209: agora });
-      if (a) await gravarLote(`Ajuste do projetado (só Clube e fixas): ${a.feito.join('; ')}`, 'revisao', a.itens, { config: a.config });
-      return !!a;
-    } catch { return false; }
-  }
-  // segundo ajuste (ver ajusteProjetado1209b): só depois do primeiro e com as assinaturas da Betalabs carregadas
-  let ajusteBV = -1;
-  async function ajustarProjetadoB() {
-    const P = cfg('projetado');
-    if (ajusteBV === S.versao || !ctx.pode() || S.regrasRodando || !P.ajuste1209 || P.ajuste1209b || !S.col.contas.size) return false;
-    const temBL = !!assinaturasBL()?.lista?.length; if (!temBL) return false; // espera as assinaturas chegarem
-    ajusteBV = S.versao;
-    const agora = new Date().toISOString();
-    const a = ajusteProjetado1209b({ docs: S.col.lancamentos, R: cfg('regras'), S2: cfg('revisao-series'), hoje: hoje(), agora, por: quemSou(), temBL });
-    try {
-      await gravarConfig('projetado', { ...P, ajuste1209b: agora });
-      if (a) await gravarLote(`Ajuste do projetado: ${a.feito.join('; ')}`, 'revisao', a.itens, { config: a.config });
-      return !!a;
-    } catch { return false; }
-  }
-
-  // terceiro ajuste (ver ajusteProjetado1209c): o mês atual das assinaturas pagas por fora também passa para a Betalabs
-  let ajusteCV = -1;
-  async function ajustarProjetadoC() {
-    const P = cfg('projetado');
-    if (ajusteCV === S.versao || !ctx.pode() || S.regrasRodando || !P.ajuste1209b || P.ajuste1209c || !S.col.contas.size) return false;
-    const temBL = !!assinaturasBL()?.lista?.length; if (!temBL) return false;
-    ajusteCV = S.versao;
-    const agora = new Date().toISOString();
-    const a = ajusteProjetado1209c({ docs: S.col.lancamentos, R: cfg('regras'), S2: cfg('revisao-series'), hoje: hoje(), agora, por: quemSou(), temBL });
-    try {
-      await gravarConfig('projetado', { ...P, ajuste1209c: agora });
-      if (a) await gravarLote(`Ajuste do projetado: ${a.feito.join('; ')}`, 'revisao', a.itens, { config: a.config });
-      // COC Medicina: o Adriano decidiu manter (09/12/2026, "Publicar e manter a COC") e disse que "deveria estar ok": fica conferida
-      const RV = cfg('revisao'), conf = { ...(RV.conferidos || {}) }; let marcou = false;
-      for (const g of agrupar(modelo().E.lancs.filter(l => l.status === 'previsto'), opRev())) {
-        if (g.tipo !== 'entrada' || conf[g.key] || !g.itens.every(l => /-coc1$/.test(l.id))) continue;
-        conf[g.key] = { em: agora, por: quemSou(), sig: assinatura(g), rotulo: g.rotulo }; marcou = true;
-      }
-      if (marcou) await gravarConfig('revisao', { ...RV, conferidos: conf });
-      return !!a || marcou;
-    } catch { return false; }
-  }
-
-  // Contas fixas das regras: o Adriano conferiu a lista com os valores em 09/12/2026 ("sim") e ajustou o que mudava (Vivo,
-  // Spark, BNI, anúncios). Ficam marcadas como conferidas, uma vez; conta fixa nova ou valor que mudar volta a pedir.
-  let ajusteDV = -1;
-  async function ajustarProjetadoD() {
-    const P = cfg('projetado');
-    if (ajusteDV === S.versao || !ctx.pode() || S.regrasRodando || !P.ajuste1209c || P.ajuste1209d || !S.col.contas.size) return false;
-    ajusteDV = S.versao;
-    const agora = new Date().toISOString();
-    try {
-      await gravarConfig('projetado', { ...P, ajuste1209d: agora });
-      const RV = cfg('revisao'), conf = { ...(RV.conferidos || {}) }; let marcou = false;
-      for (const g of agrupar(modelo().E.lancs.filter(l => l.status === 'previsto'), opRev())) {
-        if (g.kind !== 'fixa' || g.tipo !== 'saida' || g.sugerida || conf[g.key]) continue;
-        conf[g.key] = { em: agora, por: quemSou(), sig: assinatura(g), rotulo: g.rotulo }; marcou = true;
-      }
-      if (marcou) await gravarConfig('revisao', { ...RV, conferidos: conf });
-      return marcou;
-    } catch { return false; }
-  }
-
-  // Ajuste de 10/12/2026 (ver ajusteProjetado1210): Internet GL Fibra no dia 10 e a Spark do mês atual fora da previsão.
-  // Uma vez, depois dos ajustes anteriores; fica no registro, com Desfazer.
-  let ajusteEV = -1;
-  async function ajustarProjetadoE() {
-    const P = cfg('projetado');
-    if (ajusteEV === S.versao || !ctx.pode() || S.regrasRodando || !P.ajuste1209d || P.ajuste1210 || !S.col.contas.size) return false;
-    ajusteEV = S.versao;
-    const agora = new Date().toISOString();
-    const a = ajusteProjetado1210({ docs: S.col.lancamentos, R: cfg('regras'), S2: cfg('revisao-series'), hoje: hoje(), agora, por: quemSou() });
-    try {
-      await gravarConfig('projetado', { ...P, ajuste1210: agora });
-      if (a) await gravarLote(`Ajuste do projetado: ${a.feito.join('; ')}`, 'revisao', a.itens, { config: a.config });
-      return !!a;
-    } catch { return false; }
-  }
-
-  // Acerto das taxas da Pagar.me de novembro (ver ajustePagarmeNov26): uma vez; fica no registro, com Desfazer.
-  let ajusteFV = -1;
-  async function ajustarPagarmeNov() {
-    const P = cfg('projetado');
-    if (ajusteFV === S.versao || !ctx.pode() || S.regrasRodando || P.ajustePagarmeNov26 || !carregado() || !S.col.contas.size) return false;
-    ajusteFV = S.versao;
-    const agora = new Date().toISOString();
-    const a = ajustePagarmeNov26({ docs: S.col.lancamentos, agora });
-    try {
-      await gravarConfig('projetado', { ...P, ajustePagarmeNov26: agora });
-      if (a) await gravarLote(`Acerto: ${a.feito.join('; ')}`, 'revisao', a.itens);
-      return !!a;
-    } catch { return false; }
-  }
-
   // ---------- vendas diretas entram sozinhas ----------
   // Venda direta: entrada realizada na conta onde o dinheiro caiu, uma vez só (chave int|...); o que foi lançado à mão é
   // ligado, não duplicado; previsto lançado à mão nunca recebe baixa sozinho (vai para Pendentes). Fica no registro e pode
@@ -1817,7 +1692,7 @@ export function criarFluxo(ctx) {
     // automáticas em cima dos dados de exemplo das integrações
     if (window.__PREVIA?.fluxoSemRotinas) { /* nada a rodar */ }
     else if (algumPendente()) conciliarAuto().then(feito => { if (feito && visivel()) render(); });
-    else integracaoAuto().then(feito => feito ? (visivel() && render()) : refazerProjetado().then(r => r ? (visivel() && render()) : ajustarProjetado().then(j => j ? (visivel() && render()) : ajustarProjetadoB().then(k => k ? (visivel() && render()) : ajustarProjetadoC().then(c => c ? (visivel() && render()) : ajustarProjetadoD().then(d => d ? (visivel() && render()) : ajustarProjetadoE().then(e => e ? (visivel() && render()) : ajustarPagarmeNov().then(g => g ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); })))))))));
+    else integracaoAuto().then(feito => feito ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); }));
     if (!motor().G && !soReal() && S.horiz > noBanco()) carregarMotor().then(() => { if (visivel()) render(); }).catch(() => {});
     if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
     const corpo = { hoje: htmlHoje, mes: htmlMes, cart: htmlCart, agenda: htmlAgenda, proj: htmlProj, rev: htmlRev, lanc: htmlLanc, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;
