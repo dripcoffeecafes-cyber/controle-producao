@@ -208,7 +208,7 @@ export function criarCustos(ctx) {
     const corpo = abrirLado(it.nome, `<form class="ge-form cu-form" data-f>
       <p class="ge-nota">${esc(PR.custoDoItem(it, C.D, C.extra).categoria)} · preço da tabela ${num0(it.preco) ? r$(it.preco) : 'sem preço'} (muda em Produtos do Orçar kit)</p>
       <label class="ge-campo"><span>Custo de compra por unidade (R$)</span><input inputmode="decimal" name="custo" value="${esc(nBR(it.custo ?? '', 2))}" placeholder="Ex.: 32,00"></label>
-      <p class="ge-nota">É o mesmo custo do cadastro do produto no Orçar kit: mudou aqui, muda lá. Não vai para a página do cliente.</p>
+      <p class="ge-nota">É o mesmo custo do cadastro do produto no Orçar kit: mudou aqui, muda lá. Só a equipe vê.</p>
       <div data-m></div>
       <div class="vd-botoes"><span class="espaco"></span><button type="submit" class="btn btn-primary">Salvar custo</button></div></form>`, { subtitulo: 'Custo do produto' });
     const fm = $('[data-f]', corpo);

@@ -1,5 +1,5 @@
 // Peças do visual de painel (números grandes, cartões e barras) usadas no topo das telas de operação:
-// Leads, Notas, Produtos, Custos e Extração. Só montam HTML com o que cada tela já tem; nada é gravado.
+// Notas, Produtos, Custos e Extração. Só montam HTML com o que cada tela já tem; nada é gravado.
 import { segmentada, ranking, legenda, ligarDicas } from './graficos.js';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
