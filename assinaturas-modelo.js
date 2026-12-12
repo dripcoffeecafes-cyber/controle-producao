@@ -166,12 +166,6 @@ export function motivos(lista) {
   return [...m.entries()].map(([nome, qtd]) => ({ nome, qtd })).sort((a, b) => b.qtd - a.qtd);
 }
 
-export function proximas(lista, hoje, dias = 30) {
-  const ate = somaDias(hoje, dias);
-  return lista.filter(a => a.proxima && a.proxima.data >= hoje && a.proxima.data <= ate)
-    .map(a => ({ a, ...a.proxima })).sort((x, y) => x.data.localeCompare(y.data));
-}
-
 export function falhas(lista, hoje, dias = 90) {
   const desde = somaDias(hoje, -dias);
   return lista.flatMap(a => a.falhas.filter(f => f.data >= desde).map(f => ({ a, ...f }))).sort((x, y) => y.data.localeCompare(x.data));

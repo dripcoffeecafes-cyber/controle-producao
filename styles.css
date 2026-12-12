@@ -438,8 +438,6 @@ legend { margin-bottom: 6px; padding: 0; }
   background: var(--surface-2); color: var(--ink); border-left: 3px solid var(--ink);
   padding: 10px 12px; font-size: 14px; line-height: 1.4; margin: 4px 0 8px;
 }
-.login-transicao { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line-suave); }
-.login-transicao .muted { margin-top: 0; }
 #telaCarregando { place-items: center; }
 .carregando { animation: pulsar 1.4s ease-in-out infinite; margin: 0; }
 @keyframes pulsar { 50% { opacity: .45; transform: scale(.96); } }

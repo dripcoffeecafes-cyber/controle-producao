@@ -95,41 +95,6 @@ test('a receber em 7 dias: só o que vence no prazo; previsão de meses à frent
 });
 
 // Ajuste pedido pelo Adriano em 09/12/2026: receita prevista só do Clube pede despesa prevista só do Clube e das fixas.
-test('ajuste do projetado de 09/12: permuta e BNI saem do mês que vem em diante, Vivo a 45 e anúncios a 200', async () => {
-  const { ajusteProjetado1209 } = await import('../fluxo/projetado.js');
-  const R = { parametros: { orcamentoAnuncios: 500 }, fixas: [
-    { sufixo: 'sprk', tipo: 'saida', valor: 198, dia: 5 }, { sufixo: 'lead', tipo: 'saida', valor: 281.67, dia: 10 },
-    { sufixo: 'vivo', tipo: 'saida', valor: 155, dia: 10 }, { sufixo: 'ctbl', tipo: 'saida', valor: 557, dia: 5 }] };
-  const p = (regra, data, valor, mais = {}) => ({ tipo: 'saida', status: 'previsto', origem: 'regras', regra, data, valor, ...mais });
-  const docs = new Map([
-    ['20261205-sprk', p('sprk', '2026-12-05', 198)], ['20270105-sprk', p('sprk', '2027-01-05', 198)],
-    ['20261210-lead', p('lead', '2026-12-10', 281.67)], ['20270110-lead', p('lead', '2027-01-10', 281.67)],
-    ['20261210-vivo', p('vivo', '2026-12-10', 155)], ['20270110-vivo', p('vivo', '2027-01-10', 155)],
-    ['20261220-fbor', p('fbor', '2026-12-20', 380, { orcamento: 500 })], ['20270120-fbor', p('fbor', '2027-01-20', 500, { orcamento: 500 })],
-    ['20261203-fb', { tipo: 'saida', status: 'realizado', data: '2026-12-03', valor: 120, orcamentoDe: '20261220-fbor' }],
-    ['20270110-b72', p('b72', '2027-01-10', 198, { tipo: 'entrada', conta: 'carteira', serieBL: true })],
-    ['20270105-b84', p('b84', '2027-01-05', 139, { tipo: 'entrada', conta: 'sicredi', serieBL: true })],
-    ['20270105-ctbl', p('ctbl', '2027-01-05', 557)],
-  ]);
-  const a = ajusteProjetado1209({ docs, R, A: {}, S2: {}, hoje: '2026-12-09', agora: '2026-12-09T20:00:00Z', por: 'teste' });
-  const dep = id => a.itens.find(x => x.id === id)?.depois;
-  // dezembro fica como está; de janeiro em diante a permuta (saída e entrada) e a BNI viram lápide, com Voltar
-  assert.equal(dep('20261205-sprk'), undefined); assert.equal(dep('20261210-lead'), undefined);
-  for (const id of ['20270105-sprk', '20270110-lead', '20270110-b72']) { assert.equal(dep(id).valor, 0); assert.ok(dep(id).excluido); }
-  assert.equal(dep('20270105-b84'), undefined); assert.equal(dep('20270105-ctbl'), undefined);
-  // valores novos já neste mês; o orçamento de anúncios desconta o que já foi cobrado
-  assert.equal(dep('20261210-vivo').valor, 45); assert.equal(dep('20270110-vivo').valor, 45);
-  assert.equal(dep('20261220-fbor').orcamento, 200); assert.equal(dep('20261220-fbor').valor, 80); assert.equal(dep('20270120-fbor').valor, 200);
-  const N = a.config.find(c => c.id === 'regras').depois, fx = s => N.fixas.find(f => f.sufixo === s);
-  assert.equal(fx('sprk').ate, '2026-12'); assert.equal(fx('lead').ate, '2026-12'); assert.equal(fx('vivo').valor, 45); assert.equal(fx('ctbl').ate, undefined);
-  assert.equal(N.parametros.orcamentoAnuncios, 200);
-  assert.equal(a.config.find(c => c.id === 'revisao-assinaturas').depois['72'].ate, '2026-12');
-  assert.deepEqual(Object.keys(a.config.find(c => c.id === 'revisao-series').depois.excluidas).sort(), ['r|b72', 'r|lead', 'r|sprk']);
-  // rodar de novo sobre as regras já ajustadas não muda nada
-  assert.equal(ajusteProjetado1209({ docs, R: N, A: {}, S2: {}, hoje: '2026-12-09', agora: 'x' }), null);
-});
-
-// Adriano, 09/12/2026: "o que é via api eu não preciso conferir, isso só me dá trabalho desnecessario".
 test('Revisar previstos: o que vem das integrações não pede conferência; o que é manual ou de regra pede', async () => {
   const { situacao, viaApi } = await import('../fluxo/revisao.js');
   for (const kind of ['pedido', 'assmes', 'bl', 'agregada', 'rel', 'venda', 'orc', 'fatura', 'pgfatura']) { assert.equal(viaApi({ kind }), true); assert.equal(situacao({ kind, key: 'k' }, {}), 'api'); }
@@ -138,43 +103,6 @@ test('Revisar previstos: o que vem das integrações não pede conferência; o q
 
 // Adriano, 09/12/2026: "todas as assinaturas hoje são gerenciadas pelo api da beta, então todos os lançamentos manuais
 // assinaturas previstas você pode apagar". A receita não pode sumir: encerrada a regra por fora, a Betalabs assume.
-test('assinatura paga por fora que está na Betalabs: encerrada a regra, o previsto passa a vir da Betalabs pelo mesmo valor', async () => {
-  const { readFileSync } = await import('node:fs');
-  const G = new Function(readFileSync(new URL('../fluxo/motor.js', import.meta.url), 'utf8') + '\nreturn RegrasBC;')();
-  const { ajusteProjetado1209b } = await import('../fluxo/projetado.js');
-  const B = { lista: [{ id: 118, cliente: 'Ricardo de Oliveira', plano: 'Duo', forma: 'pix', valorC: 13900 }], avisos: [] };
-  const R = { mesesAFrente: 2, series: {}, parametros: { orcamentoAnuncios: 200 }, fixas: [{ sufixo: 'sprk', tipo: 'saida', valor: 198, dia: 5, ate: '2026-12' }],
-    offline: [{ sufixo: 'pric', cliente: 'Ricardo de Oliveira', plano: 'Clube Duo', conta: 'sicredi', dia: 5, forma: 'pix', desde: '2026-11' }, { sufixo: 'coc1', cliente: 'COC Medicina', plano: 'Clube Business', conta: 'carteira', dia: 10, forma: 'dinheiro', desde: '2026-11' }] };
-  const planos = { precos: { 'Clube Duo': 139, 'Clube Business': 229 }, gramasCafe: { 'Clube Duo': 500, 'Clube Business': 1000 } };
-  const ids = p => [...p.desejado.keys()].filter(id => /-(pric|b118|coc1)$/.test(id)).sort();
-  const antes = G.planejar(new Map(), R, planos, '2026-12-09', B);
-  assert.deepEqual(ids(antes), ['20270105-pric', '20270110-coc1', '20270205-pric', '20270210-coc1']);
-  // o ajuste: a regra por fora que está na Betalabs para em dezembro; a COC (fora da Betalabs) fica; sobras da Spark e dos anúncios
-  const docs = new Map([
-    ['20270105-pric', { tipo: 'entrada', status: 'previsto', origem: 'regras', regra: 'pric', data: '2027-01-05', valor: 139 }],
-    ['20261205-pric', { tipo: 'entrada', status: 'previsto', origem: 'regras', regra: 'pric', data: '2026-12-05', valor: 139 }],
-    ['20270110-coc1', { tipo: 'entrada', status: 'previsto', origem: 'chat', data: '2027-01-10', valor: 229 }],
-    ['20261205-sprk', { tipo: 'saida', status: 'previsto', origem: 'chat', data: '2026-12-05', valor: 198 }],
-    ['20270105-sprk', { tipo: 'saida', status: 'previsto', origem: 'chat', data: '2027-01-05', valor: 198 }],
-    ['20261220-fbor', { tipo: 'saida', status: 'previsto', origem: 'chat', data: '2026-12-20', valor: 368.56, orcamento: 500 }],
-    ['20261203-fb', { tipo: 'saida', status: 'realizado', data: '2026-12-03', valor: 131.44, orcamentoDe: '20261220-fbor' }],
-  ]);
-  assert.equal(ajusteProjetado1209b({ docs, R: { ...R, fixas: [] }, hoje: '2026-12-09', agora: 'x', temBL: false, offline: ['pric'] })?.config.length ?? 0, 0); // sem a Betalabs carregada não mexe nas assinaturas
-  const a = ajusteProjetado1209b({ docs, R, S2: {}, hoje: '2026-12-09', agora: '2026-12-09T21:00:00Z', por: 'teste', temBL: true, offline: ['pric', 'pgab'] });
-  const dep = id => a.itens.find(x => x.id === id)?.depois;
-  assert.equal(dep('20270105-pric').valor, 0); assert.ok(dep('20270105-pric').excluido); assert.equal(dep('20261205-pric'), undefined);
-  assert.equal(dep('20270110-coc1'), undefined);
-  assert.equal(dep('20270105-sprk').valor, 0); assert.equal(dep('20261205-sprk'), undefined);
-  assert.equal(dep('20261220-fbor').orcamento, 200); assert.equal(dep('20261220-fbor').valor, 68.56);
-  const N = a.config.find(c => c.id === 'regras').depois;
-  assert.equal(N.offline.find(o => o.sufixo === 'pric').ate, '2026-12'); assert.equal(N.offline.find(o => o.sufixo === 'coc1').ate, undefined);
-  assert.ok(a.config.find(c => c.id === 'revisao-series').depois.excluidas['r|pric'].parte);
-  // depois do ajuste: a mesma assinatura, pelo mesmo valor, agora vinda da Betalabs; a COC continua
-  const depois = G.planejar(new Map(), N, planos, '2026-12-09', B);
-  assert.deepEqual(ids(depois), ['20270105-b118', '20270110-coc1', '20270205-b118', '20270210-coc1']);
-  assert.equal(depois.desejado.get('20270105-b118').valor, 139); assert.equal(depois.desejado.get('20270105-b118').conta, 'sicredi');
-});
-
 test('Revisar previstos: a soma das assinaturas no cartão que veio do painel antigo é a mesma das regras (automática)', async () => {
   const { grupoDe, viaApi } = await import('../fluxo/revisao.js');
   const g = grupoDe('20270120-asct', { origem: 'chat', regra: 'asct', tipo: 'entrada', conta: 'pagarme' }, {});
@@ -230,31 +158,3 @@ test('projetado (v100): não cria orçamento de embalagens do Clube e tira o que
 });
 
 // Adriano, 09/12/2026: "o vencimento é dia 10 sempre" (Internet GL Fibra) e "Porque a spark ainda aparece".
-test('ajuste de 10/12 (v101): internet vai para o dia 10 e a Spark do mês atual sai; pago e já excluído ficam', async () => {
-  const { readFileSync } = await import('node:fs');
-  const G = new Function(readFileSync(new URL('../fluxo/motor.js', import.meta.url), 'utf8') + '\nreturn RegrasBC;')();
-  const { ajusteProjetado1210 } = await import('../fluxo/projetado.js');
-  const intr = { contraparte: 'GL Fibra', categoria: 'utilidades', dia: 5, tipo: 'saida', descricao: 'Internet, plano mensal', forma: 'boleto', sufixo: 'intr', conta: 'sicredi', desde: '2026-11', valor: 154.9 };
-  const R = { mesesAFrente: 2, series: {}, parametros: {}, fixas: [intr, { sufixo: 'sprk', tipo: 'saida', valor: 198, dia: 5, desde: '2026-11', ate: '2026-12', conta: 'carteira', categoria: 'marketing', descricao: 'Spark' }] };
-  const S2 = { excluidas: { 'r|sprk': { desde: '2027-01', regra: 'sprk', rotulo: 'Spark', kind: 'fixa', parte: { x: 1 } } } };
-  const p = (data, valor, mais = {}) => ({ tipo: 'saida', status: 'previsto', origem: 'chat', data, valor, ...mais });
-  const docs = new Map([
-    ['20261105-intr', p('2026-11-05', 154.9, { status: 'realizado' })],
-    ['20261205-intr', p('2026-12-05', 154.9, { conta: 'sicredi', categoria: 'utilidades' })], ['20270105-intr', p('2027-01-05', 154.9, { conta: 'sicredi', categoria: 'utilidades' })],
-    ['20261205-sprk', p('2026-12-05', 198)], ['20270105-sprk', p('2027-01-05', 0, { fixo: true, excluido: { valor: 198 } })],
-  ]);
-  const a = ajusteProjetado1210({ docs, R, S2, hoje: '2026-12-10', agora: 'x', por: 'teste' });
-  const dep = id => a.itens.find(x => x.id === id);
-  assert.equal(dep('20261205-intr').depois, null); assert.equal(dep('20270105-intr').depois, null); assert.equal(dep('20261105-intr'), undefined);
-  assert.equal(dep('20261210-intr').depois.data, '2026-12-10'); assert.equal(dep('20261210-intr').depois.valor, 154.9); assert.equal(dep('20270110-intr').depois.data, '2027-01-10');
-  assert.ok(dep('20261205-sprk').depois.excluido); assert.equal(dep('20261205-sprk').depois.valor, 0); assert.equal(dep('20270105-sprk'), undefined);
-  const N = a.config.find(c => c.id === 'regras').depois;
-  assert.equal(N.fixas.find(f => f.sufixo === 'intr').dia, 10); assert.equal(N.fixas.find(f => f.sufixo === 'sprk').ate, '2026-11');
-  const E = a.config.find(c => c.id === 'revisao-series').depois.excluidas['r|sprk'];
-  assert.equal(E.desde, '2026-12'); assert.deepEqual(E.parte, { x: 1 });
-  // depois do ajuste, as regras não mexem em dezembro nem janeiro: só criam o mês seguinte da internet, já no dia 10; a Spark não volta
-  const depois = new Map(docs); for (const i of a.itens) { if (i.depois) depois.set(i.id, i.depois); else depois.delete(i.id); }
-  const pl = G.planejar(depois, N, {}, '2026-12-10', null);
-  assert.deepEqual(pl.mudancas.filter(m => /-(intr|sprk)$/.test(m.id)).map(m => m.op + ' ' + m.id), ['criar 20270210-intr']);
-  assert.equal(ajusteProjetado1210({ docs: depois, R: N, S2: { excluidas: { 'r|sprk': E } }, hoje: '2026-12-10', agora: 'y' }), null); // rodar de novo não muda nada
-});

@@ -102,15 +102,6 @@ export function etapasDaReceita(r) {
   return etapas;
 }
 
-// Trecho da linha do tempo de cada etapa (para as barras e as faixas do gráfico)
-export function janelaDaEtapa(etapas, i) {
-  const e = etapas[i];
-  if (!e) return [0, 0];
-  if (e.tipo === 'drenagem') return [e.inicio, e.fim];
-  const prox = etapas[i + 1];
-  return [e.inicio, prox && prox.tipo === 'despejo' ? prox.inicio : e.fim];
-}
-
 // Curva-alvo: peso esperado na balança ao longo do tempo
 export function perfilAlvo(r) {
   const d = ordenados(r);

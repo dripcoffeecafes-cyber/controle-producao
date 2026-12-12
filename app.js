@@ -149,13 +149,6 @@ function textoValor(p) {
   return `<span class="valor">${dinheiro(v)}${falta}</span>`;
 }
 
-function chipPagamento(p) {
-  const v = Number(p.valor) || 0;
-  if (p.pagamento === 'pago') return `<span class="chip pago">${v ? dinheiro(v) + ' pago' : 'Pago'}</span>`;
-  if (p.pagamento === 'parcial') return `<span class="chip parcial">Falta ${dinheiro(aReceber(p))}</span>`;
-  return `<span class="chip aberto">${v ? dinheiro(v) + ' a receber' : 'Não pago'}</span>`;
-}
-
 const produzido = p => p.status === 'pronto' || p.status === 'entregue';
 const ICONE_CHECK = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle class="anel" cx="12" cy="12" r="9"/><path class="tique" d="m7.5 12.3 3 3 6-6.3"/></svg>';
 function marcador(tipo, texto, ativo) {
@@ -270,14 +263,13 @@ const extracao = criarExtracao({
 
 // ---------------- Financeiro (recebíveis) ----------------
 // Só com a conta e com financeiro: true no perfil (o administrador liga em Ajustes > Equipe).
-// Pelo link da equipe nunca aparece.
 function podeFinanceiro() { return estado.modo === 'conta' && estado.perfil?.financeiro === true; }
 const financeiro = criarFinanceiro({ store: () => estado.store, pode: podeFinanceiro });
 // Painéis de gestão (Painel, Vendas, Clientes): mesma regra do Financeiro
 // Sistema único: cada número leva ao que o gerou, e a venda se lança numa tela só (a do Fluxo de caixa), que grava a venda
-// e a entrada no fluxo juntas. Pedido da Produção abre o próprio pedido.
+// e a entrada no fluxo juntas.
 function abrirPedidoPorId(id) { const p = acharPedido(id); if (!p) { toast('Não achei esse pedido.'); return; } irPara('producao'); abrirForm(p); }
-const editarVenda = id => (String(id).startsWith('pd-') ? abrirPedidoPorId(String(id).slice(3)) : fluxo.editarVenda(String(id).replace(/^vd-/, '')));
+const editarVenda = id => fluxo.editarVenda(String(id).replace(/^vd-/, ''));
 const painel = criarPainel({ store: () => estado.store, pode: podeFinanceiro, irPara: a => irPara(a), toast: (...a) => toast(...a), quem: () => quem(),
   abrirAssinatura: (id, op) => assinaturas.abrir(id, op),
   lancarVenda: () => fluxo.lancarVenda(), editarVenda, caixa: () => fluxo.caixa(), conferencia: () => fluxo.conferencia(),
@@ -501,16 +493,14 @@ function toast(msg, acao) {
 }
 
 // ---------------- Ações ----------------
-// Nome que vai para o histórico: o da conta; pelo link (transição), o nome digitado em Ajustes
+// Nome que vai para o histórico: o da conta; no modo de teste (sem Firebase), o nome digitado em Ajustes
 function quem() {
   if (estado.perfil) return estado.perfil.nome || estado.perfil.email || 'Equipe';
   try { return localStorage.getItem('cp_nome') || 'Equipe'; } catch { return 'Equipe'; }
 }
 const ehAdmin = () => estado.perfil?.papel === 'admin';
 function erroPermissao() {
-  return estado.modo === 'conta'
-    ? 'Sem permissão. Saia e entre de novo, ou fale com a administração.'
-    : 'Link da equipe inválido. Abra o app pelo link correto.';
+  return 'Sem permissão. Saia e entre de novo, ou fale com a administração.';
 }
 
 async function salvar(p, msg, desfazer) {
@@ -725,15 +715,14 @@ $('#abrirAjustes').addEventListener('click', () => {
     ? 'Sincronizado com a nuvem (Firebase). Alterações aparecem na hora para toda a equipe, e o app funciona sem internet.'
     : 'Modo de teste: os pedidos ficam só neste aparelho. Exporte a planilha de vez em quando como cópia de segurança.';
 
-  // Sua conta: com login, mostra quem está conectado; pelo link, convida a entrar com a conta
+  // Sua conta: mostra quem está conectado
   $('#blocoConta').hidden = !estado.acesso;
   $('#infoConta').innerHTML = conta
     ? `Conectado como <strong>${esc(estado.perfil.nome || estado.perfil.email)}</strong> (${esc(estado.perfil.email)}).`
-    : 'Você entrou pelo link da equipe. Quando a administração criar a sua conta, entre com o seu e-mail e a sua senha.';
+    : 'Você não está conectado com uma conta.';
   $('#sairConta').hidden = !conta;
   $('#entrarComConta').hidden = conta;
   $('#blocoNome').hidden = conta; // com login, o nome vem da conta
-  $('#blocoLink').hidden = true; // link da equipe fechado em 09/12/2026: não há mais link para copiar
   $('#linkCliente').textContent = linkCliente().replace(/^https?:\/\//, '');
   $('#avisoCatalogo').hidden = podePublicar();
 
@@ -795,7 +784,7 @@ $('#listaEquipe').addEventListener('click', async e => {
       await estado.acesso.reenviarSenha(p.email);
       toast(`E-mail para criar a senha reenviado para ${nome}`);
     } else if (b.dataset.equipe === 'bloquear') {
-      if (!confirm(`Bloquear ${nome}? A pessoa deixa de entrar com a conta. Enquanto o link da equipe estiver valendo, quem tiver o link ainda entra por ele.`)) return;
+      if (!confirm(`Bloquear ${nome}? A pessoa deixa de entrar com a conta.`)) return;
       await estado.acesso.bloquear(p.uid, quem());
       toast(`${nome} bloqueado(a)`);
     } else if (b.dataset.equipe === 'financeiro') {
@@ -886,18 +875,6 @@ $('#formNome').addEventListener('submit', e => {
   e.preventDefault();
   try { localStorage.setItem('cp_nome', e.target.nome.value.trim()); } catch {}
   toast('Nome salvo');
-});
-
-function linkEquipe() { return `${location.origin}${location.pathname}#k=${estado.chave}`; }
-$('#copiarLink').addEventListener('click', async () => {
-  const link = linkEquipe();
-  try {
-    if (navigator.share) { await navigator.share({ title: 'Gestão Blooming Club', url: link }); return; }
-    await navigator.clipboard.writeText(link);
-    toast('Link copiado');
-  } catch (err) {
-    if (err?.name !== 'AbortError') prompt('Copie o link da equipe:', link);
-  }
 });
 
 $('#copiarLinkCliente').addEventListener('click', async () => {
@@ -1007,23 +984,11 @@ function mostrarApp() {
   irPara(area, { modo: 'raiz' });
 }
 
-// Chave do link da equipe (#k=...), usada só na transição para o login
-function lerChaveLink() {
-  const daUrl = new URLSearchParams(location.hash.slice(1)).get('k');
-  try {
-    if (daUrl) localStorage.setItem('cp_chave', daUrl);
-    return daUrl || localStorage.getItem('cp_chave');
-  } catch { return daUrl; }
-}
-const semChaveNoEndereco = () => { if (location.hash) history.replaceState(null, '', location.pathname + location.search); };
-
 function mostrarTelaEntrar(aviso) {
   const f = $('#formEntrar');
   $('#entrarErro').textContent = '';
   $('#entrarAviso').hidden = !aviso;
   $('#entrarAviso').textContent = aviso || '';
-  // o link da equipe foi fechado em 09/12/2026 (só entra quem tem conta); o botão fica só para voltar ao app já aberto
-  $('#entrarPeloLink').hidden = !estado.store;
   mostrarTela('entrar');
   if (!f.email.value) setTimeout(() => f.email.focus(), 50);
 }
@@ -1102,10 +1067,6 @@ $('#esqueciSenha').addEventListener('click', async () => {
   }
 });
 
-$('#usarLink').addEventListener('click', () => {
-  if (estado.store) mostrarTela('app');
-});
-
 $('#sairSemAcesso').addEventListener('click', () => estado.acesso?.sair());
 
 async function iniciar() {
@@ -1119,12 +1080,10 @@ async function iniciar() {
     return;
   }
 
-  lerChaveLink(); // guarda a chave se o app foi aberto pelo link
-
   try {
     estado.acesso = await criarAcesso(cfg);
   } catch (err) {
-    // sem internet na primeira abertura: na transição, ainda dá para seguir pelo link
+    // sem internet na primeira abertura
     console.error(err);
     mostrarTelaEntrar('Sem conexão com a internet agora. Verifique a conexão e abra o app de novo.');
     return;
@@ -1139,8 +1098,6 @@ async function iniciar() {
     const antes = estado.usuario;
     estado.usuario = u;
     if (u) {
-      // entrou com a conta depois de já estar usando pelo link: recomeça já com a conta
-      if (estado.store && estado.modo === 'link') { location.reload(); return; }
       let perfil;
       try {
         perfil = await estado.acesso.meuPerfil(u.uid);
@@ -1154,13 +1111,12 @@ async function iniciar() {
         return;
       }
       estado.perfil = perfil;
-      semChaveNoEndereco();
       if (!estado.store) abrirComChave(perfil.chave, 'conta');
     } else {
       estado.perfil = null;
       // saiu da conta com o app aberto: recomeça limpo
-      if (antes && estado.store) { semChaveNoEndereco(); location.reload(); return; }
-      if (estado.store) return; // já está usando pelo link
+      if (antes && estado.store) { location.reload(); return; }
+      if (estado.store) return;
       mostrarTelaEntrar();
     }
   });

@@ -15,18 +15,15 @@ export const NOME_CANAL = Object.fromEntries(CANAIS.map(c => [c.id, c.nome]));
 const ehClube = nome => /clube|assinatura/i.test(String(nome || ''));
 const n = v => Number(v) || 0;
 
-// Vendas diretas: onde o dinheiro caiu (só a conta; nada é separado por sócio). "loja" só existe no pedido da Produção pago pela
-// loja do site ou pelo Mercado Livre: essa venda já chega pelo coletor e não é contada de novo.
+// Vendas diretas: onde o dinheiro caiu (só a conta; nada é separado por sócio).
 export const CONTAS = [
   { id: 'sicredi', nome: 'Pix no Sicredi' },
   { id: 'itau', nome: 'Itaú do sócio' },
   { id: 'dinheiro', nome: 'Dinheiro' },
   { id: 'outra', nome: 'Outra conta' },
 ];
-export const CONTA_LOJA = { id: 'loja', nome: 'Loja ou Mercado Livre' };
-export const NOME_CONTA = Object.fromEntries([...CONTAS, CONTA_LOJA].map(c => [c.id, c.nome]));
+export const NOME_CONTA = Object.fromEntries(CONTAS.map(c => [c.id, c.nome]));
 
-const chaveNome = t => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const primeiraLinha = t => { const l = String(t || '').split('\n').map(x => x.trim()).find(Boolean) || ''; return l.length > 70 ? `${l.slice(0, 67)}...` : l; };
 
 // Vendas diretas: os lançamentos da tela Venda direta (coleção vendasDiretas).
@@ -45,12 +42,12 @@ export function diretasDe(lancamentos = []) {
       // O nome digitado fica guardado só para reconhecer esse pedido.
       cliente: null, nomeInformado: nomeCli,
       descricao: x.descricao || '', obs: x.obs || '',
-      fonte: origem === 'pedido' ? 'Pedido da Produção' : 'Venda direta', manual: true, situacao: 'Recebida',
+      fonte: 'Venda direta', manual: true, situacao: 'Recebida',
       ...(x.noFluxo ? { noFluxo: true } : {}),
     });
   };
   for (const l of lancamentos) {
-    if (!NOME_CONTA[l.conta] || l.conta === 'loja') continue;
+    if (!NOME_CONTA[l.conta]) continue;
     montar(`vd-${l.id}`, 'lancamento', l);
   }
   return lista.sort((a, b) => a.data.localeCompare(b.data));
@@ -70,8 +67,7 @@ export function betalabsPago(b) {
   return b.pago === true || Boolean(b.pagoEm) || STATUS_PAGO.has(st);
 }
 const FORMA_BL = { credit_card: 'credit_card', debit_card: 'debit_card', pix: 'pix', bank_slip: 'boleto', boleto: 'boleto' };
-// Pedido da loja pago por pix (ou outra conta) que também foi lançado como venda direta, ou marcado Pago na
-// Produção com a conta: é a mesma venda. Reconhece pelo mesmo valor, data perto e, quando os dois têm, o mesmo
+// Pedido da loja pago por pix (ou outra conta) que também foi lançado como venda direta: é a mesma venda. Reconhece pelo mesmo valor, data perto e, quando os dois têm, o mesmo
 // primeiro nome do cliente; a venda direta fica (é onde o dinheiro caiu) e o pedido da Betalabs não conta de novo.
 const primeiroNome = t => semAcento(t).split(/\s+/)[0] || '';
 export function mesmaVendaDireta(d, b) {

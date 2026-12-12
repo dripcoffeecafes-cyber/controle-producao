@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { ajustePagarmeNov26 } from '../fluxo/conferencia.js';
 
 const ctx = vm.createContext({ TextDecoder, console, Buffer, require: createRequire(import.meta.url) });
 for (const f of ['importar', 'relatorios', 'chaves', 'rotina']) vm.runInContext(readFileSync(new URL(`../fluxo/${f}.js`, import.meta.url), 'utf8'), ctx, { filename: f + '.js' });
@@ -70,24 +69,6 @@ test('sem estimativa por perto, a cobrança de tarifa vira despesa nova, uma vez
   const c = [...docs.values()].filter(d => /gateway/.test(d.descricao || ''));
   assert.equal(c.length, 1); assert.deepEqual([c[0].tipo, c[0].valor, c[0].categoria, c[0].data], ['saida', 61.1, 'taxas-pagamento', '2026-12-03']);
   assert.equal(ler(docs).itens.length, 0);
-});
-
-test('acerto das taxas de novembro: só mexe no que ainda está com o valor errado, e uma vez', () => {
-  const base = { tipo: 'saida', conta: 'pagarme', status: 'realizado', categoria: 'taxas-pagamento' };
-  const docs = new Map([
-    ['20261123-p004', { ...base, data: '2026-11-23', valor: 276.75, obs: 'x' }],
-    ['20261125-p001', { ...base, data: '2026-11-25', valor: 1.19, chaves: ['pg|1|E|1', 'pg|1|C|1'] }],
-    ['20261126-p001', { ...base, data: '2026-11-26', valor: 1.39 }],
-    ['outro', { ...base, data: '2026-11-27', valor: 12.56 }],
-  ]);
-  const a = ajustePagarmeNov26({ docs, agora: 'agora' });
-  assert.equal(a.itens.length, 3);
-  for (const x of a.itens) docs.set(x.id, x.depois);
-  assert.equal(docs.get('20261123-p004').valor, 274.17);
-  assert.equal(docs.get('20261125-p001').pulado, true); assert.deepEqual(docs.get('20261125-p001').chaves, ['pg|1|E|1', 'pg|1|C|1']);
-  assert.equal(docs.get('outro').valor, 12.56);
-  assert.equal(ajustePagarmeNov26({ docs, agora: 'agora' }), null);
-  assert.equal(ajustePagarmeNov26({ docs: new Map([['20261123-p004', { ...base, data: '2026-11-23', valor: 300 }]]), agora: 'a' }), null);
 });
 
 test('dois saques de mesmo valor em dias próximos viram dois lançamentos, na mesma leitura ou em leituras seguidas', () => {
