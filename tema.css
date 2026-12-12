@@ -57,7 +57,7 @@ body { font-size: 15.5px; letter-spacing: -0.003em; }
   font-size: 12.5px; font-weight: 600; letter-spacing: 0;
 }
 .titulo, .area-cab h2, .sheet-topo h2, .login h1, .vazio h2, .k-sec-topo h2, .bloco h3, .pagina .kit-rotulo,
-.descricao, .lead-nome, .custo-nome, .nota-titulo, .form-pessoa h4, .ex2-cab h3, .ex-historico h3, .ex2-mus-topo h3 {
+.descricao, .custo-nome, .nota-titulo, .form-pessoa h4, .ex2-cab h3, .ex-historico h3, .ex2-mus-topo h3 {
   font-weight: 650; letter-spacing: -0.015em;
 }
 .resumo strong, .comanda .pos b, .kt-grande, .custo-numeros strong, .pc-total strong, .pc-canal-preco strong, .ex2-peso strong {
@@ -83,7 +83,7 @@ body { font-size: 15.5px; letter-spacing: -0.003em; }
 .sheet input, .sheet select, .sheet textarea, .login input { border-radius: var(--radius-sm); }
 
 /* ---------- Cartões ---------- */
-.comanda, .resumo, .bloco, .lead, .custo, .nota, .ex-item, .fin-dias, .fin-fonte, #areaOrcar .pagina-corpo {
+.comanda, .resumo, .bloco, .custo, .nota, .ex-item, .fin-dias, .fin-fonte, #areaOrcar .pagina-corpo {
   border-color: var(--line-suave); box-shadow: var(--sombra-1);
 }
 .comanda { border-radius: var(--radius-lg); }
@@ -486,7 +486,7 @@ button.fx-item-corpo:hover { background: var(--surface-2); }
   .pd-barra { padding: 4px 40px 0; max-width: none; margin: 0; }
 }
 
-/* Painel no topo das telas de operação (Leads, Notas, Produtos, Custos, Extração) */
+/* Painel no topo das telas de operação (Notas, Produtos, Custos, Extração) */
 .pd-resumo:empty { display: none; }
 .pd-painel { margin: 4px 0 16px; }
 .pd-painel > .ge-grade:last-child { margin-bottom: 0; }

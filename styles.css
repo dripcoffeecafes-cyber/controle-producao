@@ -106,7 +106,7 @@ button { cursor: pointer; }
 }
 /* Títulos e números: Newsreader, números alinhados */
 .titulo, .area-cab h2, .sheet-topo h2, .login h1, .vazio h2, .k-sec-topo h2, .bloco h3, .pagina .kit-rotulo,
-.descricao, .lead-nome, .custo-nome, .nota-titulo, .form-pessoa h4, .ex2-cab h3, .ex-historico h3, .ex2-mus-topo h3 {
+.descricao, .custo-nome, .nota-titulo, .form-pessoa h4, .ex2-cab h3, .ex-historico h3, .ex2-mus-topo h3 {
   font-family: var(--serif); font-weight: 500; letter-spacing: -0.005em;
 }
 .resumo strong, .comanda .pos b, .kt-grande, .custo-numeros strong, .pc-total strong, .pc-canal-preco strong, .ex2-peso strong {
@@ -668,14 +668,9 @@ body[data-area="orcar"] .toast { bottom: calc(230px + var(--safe-bottom)); }
 
 /* Caixas na lista de produtos */
 .prod-aviso { display: block; font-size: 12px; font-weight: 500; color: var(--ambar); margin-top: 2px; }
-.prod-cliente {
-  display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 3px;
-  font-size: 11px; font-weight: 600; background: var(--surface-2); color: var(--ink);
-}
-.prod-aviso + .prod-cliente { margin-top: 2px; }
 .chip.chip-site { background: var(--surface-2); color: var(--ink); border-color: transparent; }
 
-/* Produto: opção "Mostrar na página do cliente" */
+/* Caixa de marcar com título e explicação (Notas) */
 .sheet label.opcao-cliente {
   display: flex; align-items: flex-start; gap: 10px; margin: 4px 0 12px;
   padding: 12px 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
@@ -687,8 +682,6 @@ body[data-area="orcar"] .toast { bottom: calc(230px + var(--safe-bottom)); }
 .opcao-cliente b { display: block; font-weight: 600; font-size: 14.5px; }
 .opcao-cliente small { display: block; color: var(--ink-2); font-size: 13px; font-weight: 400; margin-top: 2px; }
 
-/* Ajustes: página do cliente */
-.link-cliente { margin: 4px 0 8px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; color: var(--ink); }
 .botoes-linha { display: flex; gap: 8px; flex-wrap: wrap; }
 .bloco .botoes-linha .btn { margin: 2px 0 4px; }
 .prod-vazio { margin: 4px 0 8px; }
@@ -706,7 +699,7 @@ body[data-area="orcar"] .toast { bottom: calc(230px + var(--safe-bottom)); }
 .kt-chip b.baixa { color: var(--vermelho); }
 .kt-chip-aviso { color: var(--ambar); font-weight: 600; }
 
-/* ---------- Leads ---------- */
+/* ---------- Abas em pílula (Notas) ---------- */
 .abas-leads { display: flex; gap: 2px; background: var(--surface); border: 1px solid var(--line); padding: 3px; border-radius: 999px; }
 .abas-leads button {
   flex: 1; border: 0; background: transparent; border-radius: 999px;
@@ -714,27 +707,6 @@ body[data-area="orcar"] .toast { bottom: calc(230px + var(--safe-bottom)); }
   font-stretch: 100%; font-variation-settings: 'wdth' 100; text-transform: uppercase; letter-spacing: .03em;
 }
 .abas-leads button[aria-selected="true"] { background: var(--ink); color: var(--surface); }
-#areaLeads .resumo { grid-template-columns: repeat(4, 1fr); margin-top: 0; }
-#areaLeads .filtros input { flex: 1; }
-#areaLeads .filtros select { flex: none; width: 42%; }
-.leads-lista { display: grid; gap: 10px; margin-top: 12px; padding-bottom: calc(100px + var(--safe-bottom)); }
-.comanda.lead .corpo { padding-left: 18px; }
-.lead-nome { font-size: 21px; line-height: 1.2; margin: 4px 0 8px; }
-.lead-obs {
-  margin: -2px 0 10px; font-size: 14px; color: var(--ink-2); white-space: pre-line; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
-}
-.lead-acoes { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
-.lead-acoes a.btn { color: var(--ink); }
-.lead-acoes .btn-sm { min-height: 38px; padding: 7px 14px; font-size: 14px; text-decoration: none; display: inline-flex; align-items: center; }
-.lead-status {
-  min-height: 38px; padding: 6px 12px; font-size: 14px; font-weight: 500;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink);
-}
-.lead-status.s-fechado { background: var(--verde-claro); color: var(--verde); border-color: transparent; }
-.lead-status.s-perdido { color: var(--ink-2); }
-.lead-status.s-orcamento { background: var(--mel-claro); color: var(--mel); border-color: transparent; }
-.lead-status.s-novo { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 
 /* ---------- Custos (precificação) ---------- */
 #areaCustos .filtros select { flex: none; width: 46%; }
@@ -894,7 +866,7 @@ body[data-area="orcar"] .toast { bottom: calc(230px + var(--safe-bottom)); }
 
   /* abre espaço para a barra de baixo */
   .lista { padding-bottom: calc(var(--barra) + 96px); }
-  .leads-lista, .custos-lista, .notas-lista { padding-bottom: calc(var(--barra) + 84px); }
+  .custos-lista, .notas-lista { padding-bottom: calc(var(--barra) + 84px); }
   .areas button { font-size: 10.5px; }
   .fab { bottom: calc(var(--barra) + 14px); }
   .toast { bottom: calc(var(--barra) + 80px); }
@@ -975,7 +947,7 @@ body[data-area="orcar"] .toast { bottom: calc(230px + var(--safe-bottom)); }
     .comanda:hover { border-color: var(--ink); }
   }
 
-  /* botão Novo pedido / Novo lead: no alto, ao lado do título */
+  /* botão Novo pedido / Nova nota: no alto, ao lado do título */
   .fab {
     position: absolute; top: 44px; right: 48px; bottom: auto;
     padding: 12px 20px 12px 16px; box-shadow: none;
@@ -1011,19 +983,7 @@ body[data-area="orcar"] .toast { bottom: calc(230px + var(--safe-bottom)); }
   /* Produtos */
   #areaProdutos { display: block; max-width: 980px; padding-top: 4px; }
 
-  /* Leads: abas e filtros lado a lado, cartões em grade */
-  #areaLeads .pagina-corpo {
-    display: grid; grid-template-columns: 440px minmax(0, 520px); gap: 14px 16px; align-items: center;
-    padding: 4px 48px 64px;
-  }
-  #areaLeads .resumo { grid-column: 1 / -1; margin: 0 0 6px; max-width: 960px; }
-  #areaLeads .filtros select { width: 200px; }
-  .leads-lista {
-    grid-column: 1 / -1; margin-top: 8px; padding-bottom: 0;
-    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; align-items: start;
-  }
-
-  /* Notas: igual a Leads */
+  /* Notas: abas e filtros lado a lado, cartões em grade */
   #areaNotas .pagina-corpo {
     display: grid; grid-template-columns: 440px minmax(0, 520px); gap: 14px 16px; align-items: center;
     padding: 4px 48px 64px;

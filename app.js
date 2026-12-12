@@ -1,7 +1,6 @@
 import { criarStoreLocal, criarStoreFirebase, pedidosLocais, limparPedidosLocais } from './store.js';
 import { criarAcesso, mensagemErro } from './acesso.js';
 import { criarKits } from './kits.js';
-import { criarLeads } from './leads.js';
 import { criarCustos } from './custos.js';
 import { criarNotas } from './notas.js';
 import { criarExtracao } from './extracao.js';
@@ -223,17 +222,6 @@ const kits = criarKits({
   // pedido criado a partir do orçamento: volta para a Produção e abre o formulário preenchido
   abrirPedido: (preencher, extra) => { irPara('producao'); abrirForm(null, preencher, extra); },
   aoMudar: () => { if (estado.area === 'produtos') renderProdutos(); },
-  podePublicar: () => podePublicar(),
-});
-
-// ---------------- Leads ----------------
-const leads = criarLeads({
-  store: () => estado.store,
-  toast: (...a) => toast(...a),
-  quem: () => quem(),
-  // do cartão do lead direto para o montador de kits, já com nome e WhatsApp
-  orcarKit: lead => { kits.comecarPara({ cliente: lead.nome, contato: lead.contato, kit: lead.kit }); irPara('orcar'); },
-  podePublicar: () => podePublicar(),
 });
 
 // ---------------- Custos (precificação) ----------------
@@ -348,22 +336,14 @@ function mostrarFinanceiro() {
   if (GESTAO.includes(estado.area) && !podeFinanceiro()) irPara('producao', { modo: 'raiz' });
 }
 
-// Catálogo e pedidos da página do cliente ficam fora da equipe no Firebase: só quem entrou
-// com a conta pode gravar ali (no modo de teste, tudo fica no aparelho).
-function podePublicar() { return estado.modo === 'conta' || estado.store?.modo === 'local'; }
-const linkCliente = () => new URL('kit/', location.href.split('#')[0]).href;
-
-// ---------------- Áreas do app (cabeçalho): Produção, Orçar kit, Produtos, Custos, Notas (Leads só por Ajustes) ----------------
+// ---------------- Áreas do app (cabeçalho): Produção, Orçar kit, Produtos, Custos, Notas ----------------
 // Extração fica no menu lateral do computador; no celular, entra por Ajustes (a barra de baixo comporta 6)
-const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'direta', 'atendimento', 'producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao'];
+const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'direta', 'atendimento', 'producao', 'orcar', 'produtos', 'custos', 'notas', 'extracao'];
 // Título e frase de cada área (aparecem no computador, acima do conteúdo)
 const TITULOS = {
   producao: ['Produção', 'Os pedidos da equipe, do pedido à entrega.'],
   orcar: ['Orçar kit', 'Monte o kit e gere a imagem para o cliente no WhatsApp.'],
   produtos: ['Produtos', 'Preços e fotos que entram no orçamento dos kits.'],
-  // Leads saiu dos menus (07/12/2026, pedido do Adriano: não usa). Os dados continuam guardados e os pedidos da página
-  // do cliente continuam chegando aqui; abre só por Ajustes > Página do cliente > Pedidos da página.
-  leads: ['Pedidos da página', 'Contatos e pedidos que chegaram pela página do cliente.'],
   custos: ['Custos', 'Quanto custa cada produto e cada assinatura do Clube, e quanto sobra.'],
   notas: ['Notas', 'Pendências para não esquecer e anotações de como cada coisa foi feita.'],
   extracao: ['Extração', 'Receitas guiadas em tela cheia para gravar: com a balança Timemore ou só pelo método.'],
@@ -400,11 +380,9 @@ function irPara(area, { modo = '' } = {}) {
   $('#dashProducao').hidden = !producao;
   $('#lista').hidden = !producao;
   $('#novoPedido').hidden = !producao;
-  $('#novoLead').hidden = area !== 'leads';
   $('#novaNota').hidden = area !== 'notas';
   $('#areaOrcar').hidden = area !== 'orcar';
   $('#areaProdutos').hidden = area !== 'produtos';
-  $('#areaLeads').hidden = area !== 'leads';
   $('#areaCustos').hidden = area !== 'custos';
   $('#areaNotas').hidden = area !== 'notas';
   $('#areaExtracao').hidden = area !== 'extracao';
@@ -420,7 +398,6 @@ function irPara(area, { modo = '' } = {}) {
   $('#areaAtendimento').hidden = area !== 'atendimento';
   if (area === 'orcar') kits.renderOrcar();
   if (area === 'produtos') renderProdutos();
-  if (area === 'leads') leads.render();
   if (area === 'custos') custos.render();
   if (area === 'notas') notas.render();
   if (area === 'financeiro') financeiro.render();
@@ -758,8 +735,6 @@ $('#abrirAjustes').addEventListener('click', () => {
   $('#sairConta').hidden = !conta;
   $('#entrarComConta').hidden = conta;
   $('#blocoNome').hidden = conta; // com login, o nome vem da conta
-  $('#linkCliente').textContent = linkCliente().replace(/^https?:\/\//, '');
-  $('#avisoCatalogo').hidden = podePublicar();
 
   try { $('#formNome').nome.value = localStorage.getItem('cp_nome') || ''; } catch {}
   $('#migrarLocal').hidden = !(fb && pedidosLocais().length);
@@ -913,18 +888,6 @@ $('#formNome').addEventListener('submit', e => {
   toast('Nome salvo');
 });
 
-$('#copiarLinkCliente').addEventListener('click', async () => {
-  const link = linkCliente();
-  try {
-    if (navigator.share) { await navigator.share({ title: 'Monte seu kit · Blooming Club', url: link }); return; }
-    await navigator.clipboard.writeText(link);
-    toast('Link da página do cliente copiado');
-  } catch (err) {
-    if (err?.name !== 'AbortError') prompt('Copie o link da página do cliente:', link);
-  }
-});
-$('#abrirPaginaCliente').addEventListener('click', () => window.open(linkCliente(), '_blank', 'noopener'));
-$('#abrirLeads').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('leads'); });
 $('#abrirFinanceiro').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('financeiro'); });
 $('#abrirDreLinhas').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('dre'); dre.abrirLinhas(); });
 $('#abrirVendas').addEventListener('click', () => { $('#dlgAjustes').close(); irPara('vendas'); });
@@ -988,7 +951,6 @@ function conectarDados() {
       err => toast(err?.code === 'permission-denied' ? erroPermissao() : 'Erro ao carregar pedidos')),
     estado.store.onConfig(cfg => { estado.config = cfg; render(); }),
     ...kits.conectar(),
-    ...leads.conectar(),
     ...custos.conectar(),
     ...notas.conectar(),
     ...extracao.conectar(),

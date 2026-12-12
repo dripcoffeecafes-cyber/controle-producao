@@ -1,5 +1,4 @@
-// Regras do kit, usadas pelo app da equipe (kits.js) e pela página do cliente (kit/kit.js).
-// Um lugar só para o preço nunca sair diferente nas duas telas.
+// Regras do Orçar kit (kits.js): categorias, título e regra dos cafés.
 
 export const TITULO_KIT = 'Kit Blooming Club Cafés';
 
@@ -28,7 +27,5 @@ export function precoDoKit(linhas, precoCaixa) {
   return { base, cafes, acrescimo, preco: arred(base * (1 + acrescimo / 100)) };
 }
 
-// WhatsApp da equipe: usado pela página do cliente (links wa.me e rodapé) e pelo rodapé da imagem do orçamento (kits.js).
-// Se o número mudar, trocar só aqui.
-export const WHATSAPP_EQUIPE = '5554997081666';
+// WhatsApp da equipe no rodapé da imagem do orçamento (kits.js). Se o número mudar, trocar só aqui.
 export const WHATSAPP_EQUIPE_TEXTO = '(54) 99708-1666';

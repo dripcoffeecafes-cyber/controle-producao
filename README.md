@@ -108,7 +108,7 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
 | `graficos.js` | Gráficos em SVG sem biblioteca: colunas empilhadas, ranking, barra de partes, dica ao tocar |
 | `tema.css` | Visual do sistema de gestão (entra depois do `styles.css`) |
 | `producao-dash.js` | Painel do topo da Produção (números, entregas dos próximos 14 dias, etapas); só lê os pedidos |
-| `dash.js` | Peças do painel do topo de Leads, Notas, Produtos e Extração (números, cartões, barras); só contam o que cada tela já tem, nada é gravado |
+| `dash.js` | Peças do painel do topo de Notas, Produtos e Extração (números, cartões, barras); só contam o que cada tela já tem, nada é gravado |
 | `gestao/index.html` | O endereço `/gestao` abre o app |
 | `fluxo.js` | Área Fluxo de caixa (telas, migração do painel antigo, importação de extratos, conciliação automática do Pagar.me e do Mercado Pago) |
 | `fluxo/calculo.js` | Contas do fluxo: saldos, previstos, resultado do mês, leitura da cópia do painel (funções puras) |
@@ -122,8 +122,7 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
 | `fluxo/conferencia.js` | Conferência automática: o número da tela contra o número pronto da fonte, e o aviso que junta com a do coletor (funções puras) |
 | `navegacao.js` | Navegação no celular: barra de baixo, Mais, seta de voltar e pilha de telas |
 | `acesso.js` | Login (e-mail e senha ou Google), perfis da equipe e acesso à Gestão |
-| `kits.js`, `regras-kit.js`, `kit/` | Orçar kit e Produtos; regra de preço do kit (usada também pela página do cliente `kit/`) |
-| `leads.js` | Pedidos da página do cliente (antiga tela Leads, aberta só por Ajustes) |
+| `kits.js`, `regras-kit.js` | Orçar kit e Produtos; regra de preço do kit |
 | `notas.js` | Área Notas (anotações e pendências) |
 | `extracao.js`, `balanca.js`, `receitas.js`, `estudio.js`, `moedores.js`, `musica.js` | Área Extração: balança Timemore por Bluetooth, receitas, moedores e música de fundo |
 | `test/` | Testes automáticos (ver "Testes das contas de dinheiro") |
@@ -133,20 +132,15 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
 No ar desde 07/12/2026. Cada tela mantém tudo o que já fazia; o painel só mostra números do que ela já tem:
 
 - **Produção:** ver "Painel no topo" acima.
-- **Leads (fora dos menus desde 07/12/2026, pedido do Adriano: não usa):** os dados continuam na coleção `leads` e os pedidos da página do cliente continuam entrando; a tela abre só por Ajustes > Página do cliente > "Pedidos da página". Mostra em aberto (novos, em conversa, orçados), retornos a fazer (atrasados em destaque), fechados e perdidos, taxa de fechamento; funil por etapa e leads por origem.
 - **Notas:** pendentes, atrasadas, para os próximos 7 dias, anotações e pendências feitas em 30 dias; pendências por prazo e por etiqueta.
-- **Produtos:** quantos produtos (caixas e itens), quantos aparecem no site, sem foto e sem preço; por categoria e o que falta no cadastro. Não sugere nem muda preço.
+- **Produtos:** quantos produtos (caixas e itens), sem foto e sem preço; por categoria e o que falta no cadastro. Não sugere nem muda preço.
 - **Custos:** refeita do zero em 08/12/2026 e passou para a Gestão (só sócios); ver a seção "Custos" abaixo.
 - **Extração:** preparos salvos, proporção, tempo e nota médios; preparos por método e cafés mais preparados.
 - **Orçar kit:** segue como tela de montagem (caixa, itens, enviar), no visual novo, sem painel: lá o que importa é o kit que está sendo montado.
 
-## Página do cliente (Monte seu kit)
+## Página do cliente (Monte seu kit): retirada em 12/12/2026
 
-- Endereço: `https://cafes.bloomingclub.com.br/kit/` (pasta `kit/`). Abre sem login e mostra só o montador, em 3 etapas com indicador no topo: **Caixa → Itens → Enviar**. Na escolha da caixa aparece a foto do item (a caixa); "Ver kit montado" abre a foto principal ampliada, com "Escolher esta caixa". Escolher a caixa já leva aos itens; os itens têm o **+** na foto, menu de categorias fixo e − / + (o − no último tira do kit, com "Desfazer"). O **Seu kit** fica sempre à vista (painel ao lado no computador; barra com gaveta no celular) com o **valor estimado por kit** (não o preço de cada item). Na última etapa, revisão e dados (nome, WhatsApp, quantidade de kits e observações). A escolha fica guardada no aparelho se a pessoa sair, e o botão voltar do celular volta uma etapa. O pedido fica guardado em **Pedidos da página** (a antiga tela Leads, que só abre por Ajustes > Página do cliente) e o WhatsApp abre com o resumo para a equipe.
-- **Catálogo público:** coleção `catalogo` (na raiz do Firestore), com só nome, categoria, foto e preço de venda. O app da equipe atualiza sozinho a partir dos produtos marcados *Mostrar na página do cliente* (precisa ter preço; selo "no site" na lista). Só quem entrou com a conta grava.
-- **Pedidos:** coleção `solicitacoes`. Qualquer um cria (as regras conferem os campos); o app da equipe, com alguém conectado pela conta, transforma cada pedido em lead (origem Site, com o kit) e apaga o pedido. No lead, *Orçar kit* abre o montador com a escolha do cliente.
-- A regra do preço (cafés abaixo de R$ 120 → +10%) fica em `regras-kit.js`, usado pelo app e pela página.
-- Link para copiar: *Ajustes → Página do cliente*.
+Adriano, 12/12/2026: "Pode retirar e apagar esse segmento". Saíram a página pública `kit/` (o endereço `/kit/` não abre mais), a tela "Pedidos da página" (a antiga Leads), o bloco "Página do cliente" em Ajustes e a marca "Mostrar na página do cliente" nos produtos. No Firestore saem as coleções `catalogo` (cópia pública dos produtos) e `solicitacoes` (pedidos da página), as regras das duas e a coleção `leads`; a cópia antes de apagar e a troca das regras estão no README do `gestao-coletor`. Ficam o Orçar kit (montado pela equipe) e os custos dos kits de presente em Custos.
 
 ## Kits de presente (áreas Orçar kit e Produtos)
 
@@ -186,7 +180,7 @@ Pedido do Adriano: no celular ele não sabia onde estava, como voltar à tela an
 - **Pedido do Mercado Livre pago em partes:** o comprador pode pagar parte com o saldo do Mercado Pago e parte no cartão (ou outra forma). Cada parte é um pagamento no Mercado Pago, mas o app junta pelo número do pedido (`pedido`) e mostra uma venda só, com o valor somado, o líquido somado e as formas juntas (ex.: "Cartão de crédito + Saldo Mercado Pago"); no quadro Formas de pagamento cada parte conta na sua forma. Caso real: pedido de 07/12/2026, R$ 73,69 no saldo + R$ 105,86 no cartão = R$ 179,55 (antes aparecia como duas vendas com valores menores). No ar desde 07/12/2026, v70.
 - **Canais:** Clube = pedido de assinatura da Betalabs (ou item de assinatura no pedido); Loja = demais pedidos da Betalabs e do Pagar.me; Mercado Livre e Outros = pagamentos do Mercado Pago com `tipo` diferente de `compra` (compras da empresa ficam fora); Vendas diretas = lançamentos da tela Venda direta (a Produção não entra; ver "Produção é um controle à parte").
 - **Produção é um controle à parte (Adriano, 08/12/2026: "O produção fica separada do fluxo e de outras tarefas por enquanto, ele não segue a ordem e é um controle separado"; v76):** marcar Pago num pedido só marca o pedido; não pergunta onde caiu o dinheiro, não vira venda direta e não entra no fluxo de caixa. Os campos `empresa` e `contaRecebimento` gravados antes nos pedidos ficam lá, sem uso.
-- **Quem vê:** os sócios (perfil com `financeiro: true`); entram direto no Painel. A Operação (Produção, Kits, Leads, Notas, Extração) continua igual, com o visual novo.
+- **Quem vê:** os sócios (perfil com `financeiro: true`); entram direto no Painel. A Operação (Produção, Kits, Notas, Extração) continua igual, com o visual novo.
 - **Dados:** `vendas/*` e `financeiro/recebiveis`, gravados a cada coleta pelo coletor `gestao-coletor` (repositório privado). O README de lá é o mapa completo do sistema.
 
 ## Fluxo de caixa
@@ -291,6 +285,7 @@ Substitui o painel Fluxo de Caixa BLOOMING (artefato do claude.ai), com as mesma
 
 Um lugar só para os commits de volta (as regras ficam nos assuntos acima, sem número de versão de volta). Para voltar a uma versão: pôr o `main` no commit da tabela, com o ok do Adriano, e subir a versão do `sw.js`.
 
+- **v115 (12/12/2026, sem a página do cliente):** saiu a página Monte seu kit e tudo o que só servia a ela (assunto "Página do cliente (Monte seu kit): retirada em 12/12/2026" acima). Voltar = v114 `c70dae2`.
 - **v114 (12/12/2026, acesso rápido):** atalhos de um toque no topo do Painel (assunto "Acesso rápido no Painel" acima). Voltar = v113 `4d4c1b5`.
 - **v113 (12/12/2026, atendimento):** nova área Atendimento com os números do robô do WhatsApp e do Instagram (assunto "Atendimento" acima). Voltar = v112 `6dad655`.
 - **v112 (12/12/2026, limpeza):** saiu o código que não roda mais: os acertos únicos do projetado (09 e 10/12/2026) e das taxas da Pagar.me de novembro, que já tinham rodado (marcas em `fluxo/banco/config/projetado`); o resto do antigo link da equipe (botões e textos); funções sem uso (próximas cobranças, custo das assinaturas antigo, trecho da Extração) e o caminho de venda pela Produção. Nada muda na tela nem nos números. Voltar = v111 `f745c38`.
@@ -331,3 +326,4 @@ Um lugar só para os commits de volta (as regras ficam nos assuntos acima, sem n
 | v111 | `f745c38` |
 | v112 | `6dad655` |
 | v113 | `4d4c1b5` |
+| v114 | `c70dae2` |

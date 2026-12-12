@@ -172,24 +172,6 @@
     <!-- Produtos: caixas e itens com preço -->
     <main id="areaProdutos" class="lista" hidden></main>
 
-    <!-- Leads: quem pediu contato e em que ponto da conversa está -->
-    <main id="areaLeads" class="pagina" hidden>
-      <div class="pagina-corpo">
-        <div id="leadsResumo" class="pd-resumo"></div>
-        <nav id="leadsAbas" class="abas-leads" aria-label="Filtrar leads">
-          <button data-aba="abertos" aria-selected="true">Em aberto</button>
-          <button data-aba="fechados" aria-selected="false">Fechados</button>
-          <button data-aba="perdidos" aria-selected="false">Perdidos</button>
-          <button data-aba="todos" aria-selected="false">Todos</button>
-        </nav>
-        <div class="filtros">
-          <input id="leadsBusca" type="search" placeholder="Buscar" aria-label="Buscar lead">
-          <select id="leadsOrigem" aria-label="Filtrar por origem"></select>
-        </div>
-        <div id="leadsLista" class="leads-lista" aria-live="polite"></div>
-      </div>
-    </main>
-
     <!-- Custos: insumos, fichas técnicas, configuração das assinaturas, taxas e sobra das vendas (custos.js; só sócios) -->
     <main id="areaCustos" class="pagina ge-area" hidden></main>
 
@@ -231,10 +213,6 @@
     <button id="novoPedido" class="fab" aria-label="Novo pedido">
       <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M11 5a1 1 0 1 1 2 0v6h6a1 1 0 1 1 0 2h-6v6a1 1 0 1 1-2 0v-6H5a1 1 0 1 1 0-2h6V5Z"/></svg>
       <span id="fabTexto">Novo pedido</span>
-    </button>
-    <button id="novoLead" class="fab" aria-label="Novo lead" hidden>
-      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M11 5a1 1 0 1 1 2 0v6h6a1 1 0 1 1 0 2h-6v6a1 1 0 1 1-2 0v-6H5a1 1 0 1 1 0-2h6V5Z"/></svg>
-      <span>Novo lead</span>
     </button>
     <button id="novaNota" class="fab" aria-label="Nova nota" hidden>
       <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M11 5a1 1 0 1 1 2 0v6h6a1 1 0 1 1 0 2h-6v6a1 1 0 1 1-2 0v-6H5a1 1 0 1 1 0-2h6V5Z"/></svg>
@@ -499,39 +477,6 @@
   </dialog>
 
 
-  <!-- Formulário do lead -->
-  <dialog id="dlgLead" class="sheet">
-    <form id="formLead" method="dialog" novalidate>
-      <div class="sheet-topo">
-        <h2 id="leadTitulo">Novo lead</h2>
-        <button type="button" class="icon-btn" data-fechar aria-label="Fechar">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6.7 5.3a1 1 0 0 0-1.4 1.4L10.6 12l-5.3 5.3a1 1 0 1 0 1.4 1.4l5.3-5.3 5.3 5.3a1 1 0 0 0 1.4-1.4L13.4 12l5.3-5.3a1 1 0 0 0-1.4-1.4L12 10.6 6.7 5.3Z"/></svg>
-        </button>
-      </div>
-      <div class="sheet-corpo">
-        <label>Nome<input name="nome" required autocomplete="off" placeholder="Nome da pessoa ou da empresa"></label>
-        <label>WhatsApp<input name="contato" inputmode="tel" autocomplete="off" placeholder="(11) 99999-9999"></label>
-        <div class="grid2">
-          <label>Origem<select name="origem"></select></label>
-          <label>Interesse<select name="interesse"></select></label>
-        </div>
-        <div class="grid2">
-          <label>Situação<select name="status"></select></label>
-          <label>Próximo contato<input type="date" name="proximoContato"></label>
-        </div>
-        <label>Observações<textarea name="obs" rows="3" placeholder="O que a pessoa pediu, quantidade, prazo, combinados"></textarea></label>
-        <p id="leadMeta" class="meta"></p>
-        <p id="leadErro" class="erro" role="alert"></p>
-      </div>
-      <div class="sheet-rodape">
-        <button type="button" id="excluirLead" class="btn btn-perigo" hidden>Excluir</button>
-        <span class="espaco"></span>
-        <button type="button" class="btn" data-fechar>Cancelar</button>
-        <button type="submit" class="btn btn-primary">Salvar lead</button>
-      </div>
-    </form>
-  </dialog>
-
   <!-- Ajustes -->
   <dialog id="dlgAjustes" class="sheet">
     <div class="sheet-topo">
@@ -575,17 +520,6 @@
         <p class="muted">Em que linha da DRE entra cada categoria do fluxo de caixa (receita, dedução, custo, despesa ou fora do resultado).</p>
         <div class="botoes-linha">
           <button id="abrirDreLinhas" class="btn" type="button">Linhas da DRE</button>
-        </div>
-      </section>
-      <section class="bloco" id="blocoCliente">
-        <h3>Página do cliente</h3>
-        <p class="muted">O cliente monta o kit sozinho, sem login, e o pedido fica guardado em "Pedidos da página". Aparecem só os produtos marcados "Mostrar na página do cliente".</p>
-        <p class="link-cliente"><span id="linkCliente"></span></p>
-        <p id="avisoCatalogo" class="aviso-login" hidden>Entre com a sua conta para o app atualizar o catálogo do cliente e receber os pedidos do site.</p>
-        <div class="botoes-linha">
-          <button id="copiarLinkCliente" class="btn" type="button">Copiar link</button>
-          <button id="abrirPaginaCliente" class="btn" type="button">Abrir a página</button>
-          <button id="abrirLeads" class="btn" type="button">Pedidos da página</button>
         </div>
       </section>
       <section class="bloco">
@@ -673,10 +607,6 @@
           <label>Custo (R$)<input name="custo" inputmode="decimal" autocomplete="off" placeholder="Opcional"></label>
         </div>
         <p class="muted">O custo é só para a equipe ver a margem. Ele nunca aparece para o cliente.</p>
-        <label class="opcao-cliente">
-          <input type="checkbox" name="cliente">
-          <span><b>Mostrar na página do cliente</b><small>Aparece no "Monte seu kit" (só nome, foto e preço; precisa ter preço).</small></span>
-        </label>
         <p id="itemErro" class="erro" role="alert"></p>
       </div>
       <div class="sheet-rodape">
