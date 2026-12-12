@@ -71,6 +71,9 @@ export async function criarAcesso(firebaseConfig) {
   return {
     onUsuario(cb) { return au.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, email: u.email } : null)); },
 
+    // Login atual (ID token do Firebase), que o robô de atendimento confere antes de abrir o painel
+    async tokenLogin() { return auth.currentUser ? auth.currentUser.getIdToken() : ''; },
+
     async entrar(email, senha) { await au.signInWithEmailAndPassword(auth, email.trim(), senha); },
 
     // Conta Google. Para Gmail, o Firebase junta com a conta criada pelo administrador

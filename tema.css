@@ -991,3 +991,17 @@ button.ge-hero.ge-clicavel { width: 100%; text-align: left; font: inherit; curso
 .fx-conf-det > summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; }
 .fx-conf-det ul { margin: 6px 0 0; padding-left: 18px; }
 .fx-conf-det li { margin: 0 0 4px; }
+
+/* Atendimento (robô do WhatsApp e do Instagram) */
+.at-abrir { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 14px; }
+.at-abrir small { color: var(--ink-2); font-size: 13px; }
+.at-selos { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.at-selo { font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); }
+.at-selo.at-ok { color: var(--sobe); }
+.at-selo.at-erro, .at-selo.at-alerta { color: var(--desce); }
+.at-erro-txt { font-weight: 500; font-size: 12.5px; text-align: right; overflow-wrap: anywhere; max-width: 60%; }
+dialog.at-tela { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--surface); display: none; flex-direction: column; }
+dialog.at-tela[open] { display: flex; }
+.at-tela-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: calc(6px + env(safe-area-inset-top)) 10px 6px 16px; border-bottom: 1px solid var(--line); }
+.at-tela-topo h2 { font-size: 17px; margin: 0; }
+.at-tela iframe { flex: 1; width: 100%; border: 0; display: block; }
