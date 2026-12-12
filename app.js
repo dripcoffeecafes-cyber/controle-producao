@@ -424,6 +424,15 @@ const BARRA_EQUIPE = ['producao', 'orcar', 'produtos', 'notas'];
 function naBarra(area) { return (podeFinanceiro() ? BARRA_GESTAO : BARRA_EQUIPE).includes(area); }
 const inicioApp = () => (podeFinanceiro() ? 'painel' : 'producao');
 const ehCelular = () => matchMedia('(max-width: 1023px)').matches;
+// celular: a barra de baixo fica fora do topo. Dentro dele (o topo gruda no alto da tela), o iPhone às vezes
+// deixava de desenhar a barra ao trocar de tela (ex.: Vendas) até a pessoa rolar. No computador ela volta ao menu lateral.
+const barraAreas = $('.areas'), antesDaBarra = barraAreas.previousElementSibling;
+function lugarDaBarra() {
+  if (ehCelular()) { if (barraAreas.parentElement !== $('#app')) $('.topo').after(barraAreas); }
+  else if (barraAreas.previousElementSibling !== antesDaBarra) antesDaBarra.after(barraAreas);
+}
+lugarDaBarra();
+matchMedia('(max-width: 1023px)').addEventListener('change', lugarDaBarra);
 // sub-telas que entram no voltar: as abas do Fluxo de caixa (lidas e trocadas pelos próprios botões da tela)
 const abaFluxo = v => $(`#areaFluxo [role="radio"][data-fx-aba="${v}"]`);
 const SUBTELAS = {

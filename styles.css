@@ -846,6 +846,7 @@ body[data-area="orcar"] .toast { bottom: calc(230px + var(--safe-bottom)); }
     padding: 6px max(8px, calc((100% - 560px) / 2)) var(--safe-bottom);
     background: var(--surface);
     border-top: 1px solid var(--line);
+    transform: translateZ(0); /* camada própria: o iPhone não some com a barra ao redesenhar a tela */
   }
   .areas button {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
