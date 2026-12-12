@@ -168,6 +168,7 @@ Sistema de gestão dos sócios, dentro deste mesmo app (mesmo login, mesmo ender
 
 Pedido do Adriano: no celular ele não sabia onde estava, como voltar à tela anterior, e o app parecia "abrir em qualquer lugar". Regras (código em `navegacao.js`, ligado em `app.js` na seção "Navegação no celular"; estilo em `tema.css`, bloco "Navegação no celular"):
 - **Barra de baixo com 5 itens fixos**, sempre na mesma ordem, com a tela aberta marcada por uma pílula atrás do ícone. Sócios: Painel, Vendas, Fluxo, Produção, Mais. Equipe (sem o financeiro): Produção, Orçar kit, Produtos, Notas, Mais (`data-barra="g"` / `"e"` nos botões). Tocar de novo no item aberto sobe ao topo da tela.
+- **A barra fica fora do topo no celular** (`app.js`, `lugarDaBarra`): o topo gruda no alto da tela e, com a barra dentro dele, o iPhone às vezes deixava de desenhá-la ao trocar de tela (ex.: Vendas) até rolar (Adriano, 12/12/2026). No computador ela volta ao menu lateral; a barra tem camada própria (`transform` em `styles.css`).
 - **Mais** abre uma folha com as outras telas em grupos (Gestão, Operação) e **Ajustes**; a engrenagem do topo sai no celular. O Mais fica marcado quando a tela aberta veio dele.
 - **Topo:** faixa preta com o grupo em letras pequenas (Gestão ou Operação), o título e a **seta de voltar** quando há tela anterior. Nas abas do Fluxo de caixa o topo mostra "Fluxo de caixa" em cima e a aba como título.
 - **Voltar** (seta do topo, botão/gesto voltar do Android e voltar do navegador) segue esta ordem: fecha a janela aberta ou o painel de detalhes (que agora tem a mesma seta no topo e volta de venda para cliente); depois volta à tela anterior, na mesma altura de rolagem; numa tela da barra, volta para a tela inicial (Painel ou Produção); na tela inicial, sai do app.
@@ -285,6 +286,7 @@ Substitui o painel Fluxo de Caixa BLOOMING (artefato do claude.ai), com as mesma
 
 Um lugar só para os commits de volta (as regras ficam nos assuntos acima, sem número de versão de volta). Para voltar a uma versão: pôr o `main` no commit da tabela, com o ok do Adriano, e subir a versão do `sw.js`.
 
+- **v116 (12/12/2026, barra de baixo):** no celular a barra de baixo não some mais ao abrir Vendas (assunto "Navegação no celular" acima). Voltar = v115 `329bb87`.
 - **v115 (12/12/2026, sem a página do cliente):** saiu a página Monte seu kit e tudo o que só servia a ela (assunto "Página do cliente (Monte seu kit): retirada em 12/12/2026" acima). Voltar = v114 `c70dae2`.
 - **v114 (12/12/2026, acesso rápido):** atalhos de um toque no topo do Painel (assunto "Acesso rápido no Painel" acima). Voltar = v113 `4d4c1b5`.
 - **v113 (12/12/2026, atendimento):** nova área Atendimento com os números do robô do WhatsApp e do Instagram (assunto "Atendimento" acima). Voltar = v112 `6dad655`.
@@ -327,3 +329,4 @@ Um lugar só para os commits de volta (as regras ficam nos assuntos acima, sem n
 | v112 | `6dad655` |
 | v113 | `4d4c1b5` |
 | v114 | `c70dae2` |
+| v115 | `329bb87` |
