@@ -80,6 +80,7 @@
           <button data-area="fluxo" data-barra="g" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg><span>Fluxo<span class="rot-longo"> de caixa</span></span></button>
           <button data-area="dre" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v15H5z"/><path d="M8 9h8M8 12.5h5M8 16h8"/><path d="M15.5 12.5h.5"/></svg><span>DRE</span></button>
           <button data-area="custos" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v15H5z"/><path d="M8 8.5h8M8 12h3M13 12h3M8 15.5h3M13 15.5h3"/></svg><span>Custos</span></button>
+          <button data-area="atendimento" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18.5V6a1.5 1.5 0 0 1 1.5-1.5h12A1.5 1.5 0 0 1 19.5 6v8a1.5 1.5 0 0 1-1.5 1.5H8.5l-4 3Z"/><path d="M8.5 9h7M8.5 12h4.5"/></svg><span>Atendimento</span></button>
           <button data-area="direta" data-gestao hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M12 9.5v5M9.5 12h5"/></svg><span>Venda direta</span></button>
           <span class="nav-grupo" data-gestao hidden>Operação</span>
           <button data-area="producao" data-barra="g e" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/></svg><span>Produção</span></button>
@@ -225,6 +226,7 @@
     <main id="areaDireta" class="pagina ge-area" hidden></main>
     <main id="areaFluxo" class="pagina ge-area" hidden></main>
     <main id="areaDre" class="pagina ge-area" hidden></main>
+    <main id="areaAtendimento" class="pagina ge-area" hidden></main>
 
     <button id="novoPedido" class="fab" aria-label="Novo pedido">
       <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M11 5a1 1 0 1 1 2 0v6h6a1 1 0 1 1 0 2h-6v6a1 1 0 1 1-2 0v-6H5a1 1 0 1 1 0-2h6V5Z"/></svg>
@@ -242,6 +244,14 @@
 
   <!-- Notas: anotação ou pendência -->
   <!-- Extração: receita guiada (criar e editar) -->
+  <!-- Atendimento: painel do robô (WhatsApp e Instagram) em tela cheia, aberto pelo link que o robô devolve (POST /api/v1/sessao) -->
+  <dialog id="dlgAtendimento" class="at-tela" aria-labelledby="atendimentoTitulo">
+    <div class="at-tela-topo">
+      <h2 id="atendimentoTitulo">Atendimento</h2>
+      <button type="button" id="fecharAtendimento" class="icon-btn" aria-label="Fechar"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6.7 5.3a1 1 0 0 0-1.4 1.4L10.6 12l-5.3 5.3a1 1 0 1 0 1.4 1.4l5.3-5.3 5.3 5.3a1 1 0 0 0 1.4-1.4L13.4 12l5.3-5.3a1 1 0 0 0-1.4-1.4L12 10.6 6.7 5.3Z"/></svg></button>
+    </div>
+    <iframe id="atendimentoQuadro" title="Conversas do atendimento" referrerpolicy="no-referrer" allow="clipboard-write"></iframe>
+  </dialog>
   <!-- Celular: folha Mais, com as telas que não cabem na barra de baixo -->
   <dialog id="dlgMais" class="sheet gc-folha" aria-labelledby="maisTitulo">
     <div class="sheet-topo">
@@ -260,6 +270,7 @@
         <button type="button" class="gc-item" data-gestao hidden data-ir-cel="fluxo" data-barra="g"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg><span><b>Fluxo de caixa</b><small>Saldo, a pagar e a receber</small></span></button>
         <button type="button" class="gc-item" data-gestao hidden data-ir-cel="dre"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v15H5z"/><path d="M8 9h8M8 12.5h5M8 16h8"/><path d="M15.5 12.5h.5"/></svg><span><b>DRE</b><small>Resultado do mês: receita, custos e lucro</small></span></button>
         <button type="button" class="gc-item" data-gestao hidden data-ir-cel="custos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v15H5z"/><path d="M8 8.5h8M8 12h3M13 12h3M8 15.5h3M13 15.5h3"/></svg><span><b>Custos</b><small>Custo dos produtos e do Clube, e a sobra</small></span></button>
+        <button type="button" class="gc-item" data-gestao hidden data-ir-cel="atendimento"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18.5V6a1.5 1.5 0 0 1 1.5-1.5h12A1.5 1.5 0 0 1 19.5 6v8a1.5 1.5 0 0 1-1.5 1.5H8.5l-4 3Z"/><path d="M8.5 9h7M8.5 12h4.5"/></svg><span><b>Atendimento</b><small>Robô do WhatsApp e do Instagram: números e conversas</small></span></button>
         <button type="button" class="gc-item" data-gestao hidden data-ir-cel="direta"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M12 9.5v5M9.5 12h5"/></svg><span><b>Venda direta</b><small>Lançar e ver vendas dos sócios</small></span></button>
         <h3 class="gc-grupo" data-gestao hidden>Operação</h3>
         <button type="button" class="gc-item" data-ir-cel="producao" data-barra="g e"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/></svg><span><b>Produção</b><small>Pedidos da equipe, do pedido à entrega</small></span></button>

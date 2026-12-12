@@ -12,6 +12,7 @@ import { criarAssinaturas } from './assinaturas.js';
 import { criarVendaDireta } from './vendas-diretas.js';
 import { criarFluxo } from './fluxo.js';
 import { criarDre } from './dre.js';
+import { criarAtendimento } from './atendimento.js';
 import { criarDashProducao } from './producao-dash.js';
 import { criarNavegacao } from './navegacao.js';
 import { ladoAberto, voltarLado, aoMudarLado } from './gestao-ui.js';
@@ -308,7 +309,10 @@ const dre = criarDre({ pode: podeFinanceiro, dados: () => fluxo.dados(), abrirLa
   gravarConfig: (id, d) => fluxo.gravarConfig(id, d), quem: () => quem(), toast: (...a) => toast(...a),
   carregar: () => fluxo.garantirDados(),
   irFluxo: aba => { fluxo.irAba(aba === 'pendentes' ? 'pend' : aba); irPara('fluxo'); } });
-const GESTAO = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'custos', 'direta'];
+// Atendimento: números do robô (financeiro/atendimento) e as conversas do painel do robô (mesma regra do Financeiro)
+const atendimento = criarAtendimento({ store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a),
+  tokenLogin: () => estado.acesso?.tokenLogin?.() || Promise.resolve('') });
+const GESTAO = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'custos', 'direta', 'atendimento'];
 function mostrarFinanceiro() {
   $$('[data-gestao]').forEach(el => { el.hidden = !podeFinanceiro(); });
   $('#blocoFinanceiro').hidden = !podeFinanceiro();
@@ -323,7 +327,7 @@ const linkCliente = () => new URL('kit/', location.href.split('#')[0]).href;
 
 // ---------------- Áreas do app (cabeçalho): Produção, Orçar kit, Produtos, Custos, Notas (Leads só por Ajustes) ----------------
 // Extração fica no menu lateral do computador; no celular, entra por Ajustes (a barra de baixo comporta 6)
-const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'direta', 'producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao'];
+const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'direta', 'atendimento', 'producao', 'orcar', 'produtos', 'leads', 'custos', 'notas', 'extracao'];
 // Título e frase de cada área (aparecem no computador, acima do conteúdo)
 const TITULOS = {
   producao: ['Produção', 'Os pedidos da equipe, do pedido à entrega.'],
@@ -344,6 +348,7 @@ const TITULOS = {
   fluxo: ['Fluxo de caixa', 'Saldo das contas, o que vai entrar e sair, e o resultado do mês.'],
   dre: ['DRE', 'Resultado do mês a mês: receita, custos, despesas, lucro e margens.'],
   direta: ['Venda direta', 'Lance uma venda feita fora da loja: Pix, Itaú ou dinheiro.'],
+  atendimento: ['Atendimento', 'O robô do WhatsApp e do Instagram: conversas, passagens para a equipe e erros.'],
 };
 function renderProdutos() { $('#areaProdutos').innerHTML = kits.html(); }
 // modo: 'raiz' = barra de baixo ou abertura do app; 'mais' = folha Mais do celular; '' = de dentro de outra tela (empilha)
@@ -384,6 +389,7 @@ function irPara(area, { modo = '' } = {}) {
   $('#areaDireta').hidden = area !== 'direta';
   $('#areaFluxo').hidden = area !== 'fluxo';
   $('#areaDre').hidden = area !== 'dre';
+  $('#areaAtendimento').hidden = area !== 'atendimento';
   if (area === 'orcar') kits.renderOrcar();
   if (area === 'produtos') renderProdutos();
   if (area === 'leads') leads.render();
@@ -396,6 +402,7 @@ function irPara(area, { modo = '' } = {}) {
   if (area === 'direta') vendaDireta.render();
   if (area === 'fluxo') fluxo.render();
   if (area === 'dre') dre.render();
+  if (area === 'atendimento') atendimento.render();
   if (area === 'extracao') extracao.render(); else extracao.esconder();
   if (mudou) { window.scrollTo({ top: 0 }); if (modo !== 'raiz') animarTela('vai'); }
   else if (modo === 'raiz') window.scrollTo({ top: 0, behavior: 'smooth' }); // tocar de novo no item da barra sobe ao topo
@@ -736,6 +743,7 @@ $('#dlgAjustes').addEventListener('close', () => { pararEquipe?.(); pararEquipe 
 $('#sairConta').addEventListener('click', async () => {
   if (!confirm('Sair da sua conta neste aparelho?')) return;
   $('#dlgAjustes').close();
+  atendimento.esquecer();
   await estado.acesso.sair(); // a tela de entrada aparece em seguida
 });
 $('#entrarComConta').addEventListener('click', () => {
@@ -957,6 +965,7 @@ function conectarDados() {
     ...notas.conectar(),
     ...extracao.conectar(),
     ...financeiro.conectar(),
+    ...atendimento.conectar(),
     ...painel.conectar().filter(Boolean),
     ...relatorios.conectar().filter(Boolean),
     ...vendaDireta.conectar().filter(Boolean),

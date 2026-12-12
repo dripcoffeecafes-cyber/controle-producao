@@ -277,10 +277,17 @@ Substitui o painel Fluxo de Caixa BLOOMING (artefato do claude.ai), com as mesma
 - **Vendas (`vendas/*`):** também gravadas pelo `gestao-coletor` (Pagar.me, Mercado Pago com as vendas do Mercado Livre, Betalabs). Lidas pelo Painel, Vendas e Clientes. Pedidos da Betalabs e do Pagar.me se juntam em `vendas-modelo.js` (`vendasDe`) sem contar a mesma venda duas vezes: casam pelo ID da transação (ou valor igual com até 1 dia, tentando primeiro os pedidos pagos: 08/12/2026, cartão cobrado de novo com outra transação casava com um pedido negado e o pago entrava sozinho, 7 vendas e R$ 1.012 contados duas vezes de set a dez), o valor vem do Pagar.me; pedido só na Betalabs entra se a loja diz que foi pago. O coletor grava o nome do item (de dentro de `item` no pedido, ou do catálogo `/products`, desde 08/12/2026); quando vem sem nome: pedido de assinatura (`assinatura` ou `assinaturas`) é do Clube e o item leva o nome do plano (de `assinaturas_betalabs_pN`); os outros pegam o nome do mesmo código visto em outro pedido ou no item do Pagar.me, ou mostram o código (08/12/2026; antes apareciam como "Item da loja" e no canal Loja do site). Se esse pedido (pago por pix, por exemplo) também estiver lançado como venda direta ou marcado Pago na Produção com a conta, o app reconhece (mesmo valor, data perto e mesmo primeiro nome do cliente quando os dois têm) e conta uma vez, pela venda direta. Detalhes no README do `gestao-coletor`.
 - **Mapa completo** (o que roda, onde grava, Secrets, o que fazer se parar): README do `gestao-coletor`. Mudanças no coletor ou nos dados são registradas lá.
 
+## Atendimento (v113; pedido do Adriano, 12/12/2026: trazer o painel do robô do WhatsApp para o ERP)
+- Área **Atendimento** na Gestão (menu lateral e Mais no celular), só para os sócios. Arquivo `atendimento.js`; teste `test/atendimento.test.js`.
+- Números: o coletor (`gestao-coletor`, passo "Atendimento do robô") lê a API de leitura do robô e grava `financeiro/atendimento`; o app só lê. Mostra, por Hoje, 7 dias ou 30 dias: conversas, contatos novos, resolvidas pelo robô, passaram para a equipe, com a equipe agora, conversas por dia, horário das mensagens, motivo da passagem e os últimos erros (canal e final do contato). Selos com o modo do robô, WhatsApp, Instagram e erros. Avisa quando o robô não respondeu na coleta ou a coleta está atrasada.
+- Quem cuida do robô é o projeto "Online - Blooming e Drip Coffee Label" (repositório `atendimento-ia`); aqui só usamos, sem mexer nele.
+- Conversas em tela cheia: o botão "Abrir conversas" manda ao robô `POST /api/v1/sessao` com o corpo `{firebaseToken}` (login de quem está usando, sem cabeçalho Authorization), recebe o link do painel (vale 12 h; guardado na aba até 10 min antes de vencer) e abre por cima da tela (`#dlgAtendimento`). O robô aceita só login do projeto `producao-blooming-app` de membro ativo; recusado = "Acesso ao atendimento não liberado". Nenhuma chave do robô fica no app. Só abre em cafes.bloomingclub.com.br (o robô libera o iframe só ali).
+
 ## Versões publicadas e como voltar
 
 Um lugar só para os commits de volta (as regras ficam nos assuntos acima, sem número de versão de volta). Para voltar a uma versão: pôr o `main` no commit da tabela, com o ok do Adriano, e subir a versão do `sw.js`.
 
+- **v113 (12/12/2026, atendimento):** nova área Atendimento com os números do robô do WhatsApp e do Instagram (assunto "Atendimento" acima). Voltar = v112 `6dad655`.
 - **v112 (12/12/2026, limpeza):** saiu o código que não roda mais: os acertos únicos do projetado (09 e 10/12/2026) e das taxas da Pagar.me de novembro, que já tinham rodado (marcas em `fluxo/banco/config/projetado`); o resto do antigo link da equipe (botões e textos); funções sem uso (próximas cobranças, custo das assinaturas antigo, trecho da Extração) e o caminho de venda pela Produção. Nada muda na tela nem nos números. Voltar = v111 `f745c38`.
 
 | Versão | Commit para voltar a ela |
@@ -317,3 +324,4 @@ Um lugar só para os commits de volta (as regras ficam nos assuntos acima, sem n
 | v109 | `6f30cdf` |
 | v110 | `907465c` |
 | v111 | `f745c38` |
+| v112 | `6dad655` |

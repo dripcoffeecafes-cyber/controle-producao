@@ -202,6 +202,12 @@ export async function criarStoreFirebase(firebaseConfig, chave) {
         snap => cb(snap.exists() ? snap.data() : null),
         err => onErro && onErro(err));
     },
+    // Atendimento do robô (WhatsApp e Instagram): um documento só (financeiro/atendimento), gravado pelo coletor.
+    onAtendimento(cb, onErro) {
+      return fs.onSnapshot(fs.doc(db, 'financeiro', 'atendimento'),
+        snap => cb(snap.exists() ? snap.data() : null),
+        err => onErro && onErro(err));
+    },
     // Vendas: documentos vendas/* (pagarme_AAAA-MM, mercadopago_AAAA-MM...), gravados pelo coletor.
     // Mesma regra do Financeiro: só quem tem financeiro: true lê. Entrega { id: dados }.
     onVendas(cb, onErro) {
