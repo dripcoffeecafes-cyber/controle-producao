@@ -2,10 +2,10 @@
 // Quem cuida do robô é o projeto "Online - Blooming e Drip Coffee Label" (repositório atendimento-ia); aqui só usamos.
 // - Números: o coletor (gestao-coletor) lê a API de leitura do robô a cada coleta e grava financeiro/atendimento.
 //   O app só lê esse documento (mesma regra do Financeiro: só os sócios).
-// - Conversas: "Abrir conversas" pede ao robô (POST /api/v1/sessao) um link do painel, mandando o login do Firebase de quem
-//   está usando; o robô confere o login e a lista de e-mails liberados e devolve o link (vale 12 h), que o app abre por cima
-//   da tela. Nenhuma chave do robô vem para o app (o repositório é público). Fica desligado (CONVERSAS_LIGADAS) até o projeto
-//   do robô aceitar o login do Firebase nesse endereço. Dentro do painel a equipe responde e pausa o robô: isso é no robô.
+// - Conversas: "Abrir conversas" pede ao robô (POST /api/v1/sessao, corpo {firebaseToken}, sem cabeçalho Authorization) um
+//   link do painel; o robô confere o login do Firebase (projeto producao-blooming-app) e se a pessoa está ativa em membros/{uid},
+//   e devolve o link (vale 12 h), que o app abre por cima da tela. Nenhuma chave do robô vem para o app (o repositório é
+//   público). Dentro do painel a equipe responde e pausa o robô: isso acontece no robô, não nas fontes do sistema.
 
 import { colunas, legenda, ligarDicas } from './graficos.js';
 
@@ -14,8 +14,6 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const num = v => (Number(v) || 0).toLocaleString('pt-BR');
 
 export const ROBO = 'https://atendimento-ia.cafes-a81.workers.dev';
-// liga quando o robô aceitar o login do Firebase em /api/v1/sessao (pedido ao projeto do robô em 12/12/2026)
-export const CONVERSAS_LIGADAS = false;
 const LS_SESSAO = 'cp_atendimento_sessao';
 
 export const PERIODOS = [{ id: '1', nome: 'Hoje' }, { id: '7', nome: '7 dias' }, { id: '30', nome: '30 dias' }];
@@ -69,9 +67,7 @@ export function criarAtendimento(ctx) {
   }
 
   const vazio = (titulo, texto) => `<div class="ge-pagina">${botaoAbrir()}<div class="ge-vazio-grande"><h2>${esc(titulo)}</h2><p>${esc(texto)}</p></div></div>`;
-  const botaoAbrir = () => !CONVERSAS_LIGADAS
-    ? `<div class="at-abrir"><small>As conversas vão abrir aqui em tela cheia assim que o robô aceitar o login do app. Por enquanto, pelo painel do próprio robô.</small></div>`
-    : `<div class="at-abrir"><button type="button" class="btn btn-primary" data-at-abrir${A.abrindo ? ' disabled' : ''}>${A.abrindo ? 'Abrindo…' : 'Abrir conversas'}</button><small>Ver, responder, pausar o robô e devolver a conversa a ele.</small></div>`;
+  const botaoAbrir = () => `<div class="at-abrir"><button type="button" class="btn btn-primary" data-at-abrir${A.abrindo ? ' disabled' : ''}>${A.abrindo ? 'Abrindo…' : 'Abrir conversas'}</button><small>Ver, responder, pausar o robô e devolver a conversa a ele.</small></div>`;
 
   function render() {
     if (!ctx.pode()) { area.innerHTML = `<div class="ge-pagina"><div class="ge-vazio-grande"><h2>Sem acesso</h2><p>O Atendimento aparece só para os sócios.</p></div></div>`; return; }
@@ -169,15 +165,16 @@ export function criarAtendimento(ctx) {
     const token = await ctx.tokenLogin();
     if (!token) throw new Error('Entre de novo no app.');
     let r;
-    try { r = await fetch(`${ROBO}/api/v1/sessao`, { method: 'POST', headers: { authorization: `Bearer ${token}` } }); }
+    try { r = await fetch(`${ROBO}/api/v1/sessao`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ firebaseToken: token }) }); }
     catch { throw new Error('Não deu para falar com o atendimento agora. Verifique a internet.'); }
     const d = await r.json().catch(() => ({}));
-    if (!r.ok || !d.url) throw new Error(d.erro || `O atendimento não abriu (HTTP ${r.status}).`);
+    if (r.status === 401 || r.status === 403) throw new Error('Acesso ao atendimento não liberado.');
+    if (!r.ok || !d.url || !String(d.url).startsWith(`${ROBO}/painel`)) throw new Error(d.erro || `O atendimento não abriu (HTTP ${r.status}).`);
     try { sessionStorage.setItem(LS_SESSAO, JSON.stringify({ url: d.url, expira: d.expira })); } catch {}
     return d.url;
   }
   async function abrir() {
-    if (A.abrindo || !CONVERSAS_LIGADAS) return;
+    if (A.abrindo) return;
     A.abrindo = true; render();
     try {
       const url = await pedirLink();
