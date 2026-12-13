@@ -73,7 +73,7 @@ export function criarPainel(ctx) {
   const janelaDe = (de, ate) => `${de}|${ate}`;
 
   function base() {
-    const vendas = M.vendasDe(S.docs || {}, M.diretasDe(S.lanc, S.pedidos));
+    const vendas = M.vendasDe(S.docs || {}, M.diretasDe(S.lanc, S.pedidos), { ate: hoje() });
     const p = M.periodo(S.periodo, hoje());
     return { vendas, p, doPer: M.noPeriodo(vendas, p.de, p.ate), antes: M.noPeriodo(vendas, p.comp.de, p.comp.ate) };
   }
@@ -154,7 +154,7 @@ export function criarPainel(ctx) {
     const chave = `${S.versao}|${hoje()}`;
     if (cacheLig && cacheLig.chave === chave) return cacheLig;
     const docs = S.docs || {};
-    const vendas = M.vendasDe(docs, M.diretasDe(S.lanc, S.pedidos));
+    const vendas = M.vendasDe(docs, M.diretasDe(S.lanc, S.pedidos), { ate: hoje() });
     const cadastro = C.lerCadastro(docs);
     const assinaturas = A.montar(A.lerAssinaturas(docs), A.pedidosDeAssinatura(docs), hoje());
     const U = C.unificar(vendas, cadastro, assinaturas);
