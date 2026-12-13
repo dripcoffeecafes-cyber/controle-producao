@@ -439,6 +439,9 @@ export function criarFluxo(ctx) {
     } catch (e) { vivos = []; }
     return (memoConf = juntar(S.confDoc, vivos, hoje()));
   }
+  // Pagar.me e Mercado Pago: o que já foi vendido e ainda vai cair na conta (a linha "a liberar" de A pagar e receber, sem a
+  // previsão dos próximos meses). Adriano, 13/12/2026: "coloca junto a previsão de entrada já realizada".
+  const aLiberar = (M, id) => M.receber.filter(l => l.relatorio && !l.soPrevisao && (!id || l.conta === id)).reduce((t, l) => t + l.c, 0);
   function blocoContas(M) {
     const ult = ultimoMovimento(), CS = new Map(cartoes().map(c => [c.conta, c])), ym = monthOf(hoje());
     const linhas = M.contas.map(c => {
@@ -454,10 +457,11 @@ export function criarFluxo(ctx) {
           <strong>${esc(money(valor))}</strong>
           <small class="fx-conta-ult">${esc(depois)}</small></button>`;
       }
-      const v = M.saldos.get(c.id) || 0, u = ult.get(c.id), k = conferencia(c, M);
+      const v = M.saldos.get(c.id) || 0, u = ult.get(c.id), k = conferencia(c, M), lib = aLiberar(M, c.id);
       return `<button type="button" class="fx-conta" data-fx-ir-conta="${esc(c.id)}">
         <span class="fx-conta-nome">${esc(c.nome)}<small>${esc(tipo)}</small></span>
         <strong class="${v < 0 ? 'fx-neg' : ''}">${esc(money(v))}</strong>
+        ${lib ? `<small class="fx-conta-lib">+ ${esc(money(lib))} a liberar, de vendas já feitas</small>` : ''}
         <small class="fx-conta-ult${k?.ruim ? ' fx-neg' : ''}">${k ? esc(k.txt) : u ? `sem conferência automática; último lançamento ${esc(dm(u))}` : 'sem lançamentos'}</small></button>`;
     }).join('');
     return `<section class="ge-cartao fx-contas-cartao"><header><div><h3>Contas e cartões</h3><p>Nas contas, o que já entrou e saiu até hoje, com a data até onde foi conferido. Nos cartões, a fatura do mês. Toque para ver os lançamentos ou as faturas.</p></div></header>
@@ -522,7 +526,7 @@ export function criarFluxo(ctx) {
     return `
       ${alerta}${(() => { try { return htmlConferencia(conferenciaJunta(), esc); } catch { return ''; } })()}
       <div class="ge-grade ge-topo">
-        <div class="ge-hero"><span>Disponível hoje · banco, Pagar.me e Mercado Pago</span><strong>${esc(money(G.disponivel))}</strong><small class="ge-delta">já realizado até ${esc(dm(h))}${G.carteira ? `. Com a carteira, todas as contas somam ${esc(money(G.total))}` : ''}</small></div>
+        <div class="ge-hero"><span>Disponível hoje · banco, Pagar.me e Mercado Pago</span><strong>${esc(money(G.disponivel))}</strong><small class="ge-delta">já realizado até ${esc(dm(h))}${G.carteira ? `. Com a carteira, todas as contas somam ${esc(money(G.total))}` : ''}${aLiberar(M) ? `. Mais ${esc(money(aLiberar(M)))} a liberar de vendas já feitas na Pagar.me e no Mercado Pago` : ''}</small></div>
         ${caixas.length ? tileIr(caixas.length === 1 ? caixas[0].nome : 'Carteira', `<span class="${G.carteira < 0 ? 'fx-neg' : ''}">${esc(money(G.carteira))}</span>`, '<small class="ge-delta neutro">fora do banco; fica separada do disponível</small>', `data-fx-ir-conta="${esc(caixas[0].id)}"`, 'Ver os lançamentos da carteira') : ''}
         ${tileIr(`Faturas de cartão em ${MES_CURTO[Number(ym.slice(5, 7)) - 1]}`, esc(money(fatAberto)), `<small class="ge-delta neutro">${nFat ? `${nFat} em aberto${proxFat ? `; a próxima vence ${dm(proxFat.data)}` : ''}` : 'nenhuma em aberto'}</small>`, 'data-fx-aba="cart"', 'Ver as faturas dos cartões')}
         ${tileIr('Atrasados', String(AT.n), `<small class="ge-delta neutro">${AT.n ? `a receber ${esc(money(AT.receber))} · a pagar ${esc(money(AT.pagar))}` : 'nada com a data passada'}</small>`, 'data-fx-aba="agenda"', 'Ver o que está atrasado')}
