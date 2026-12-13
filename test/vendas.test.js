@@ -67,3 +67,10 @@ test('Mercado Pago: compra da empresa não é venda, estorno total sai, pedido d
   assert.equal(v[0].canal, 'ml');
   assert.equal(v[0].partes.length, 2);
 });
+
+test('venda com data por vir só conta quando o dia chegar (card do mês e gráfico mês a mês iguais)', () => {
+  const futura = { id: 'vd9', data: '2026-12-20', mes: '2026-12', valor: 1000, canal: 'direta', itens: [] };
+  const hoje = { id: 'vd8', data: '2026-12-13', mes: '2026-12', valor: 50, canal: 'direta', itens: [] };
+  assert.deepEqual(vendasDe({}, [hoje, futura], { ate: '2026-12-13' }).map(v => v.id), ['vd8']);
+  assert.equal(vendasDe({}, [hoje, futura], { ate: '2026-12-20' }).length, 2);
+});

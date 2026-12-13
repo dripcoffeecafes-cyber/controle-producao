@@ -81,7 +81,10 @@ const dias = (a, b) => Math.abs((new Date(`${a}T12:00:00`) - new Date(`${b}T12:0
 // Lista única de vendas pagas. Pagar.me: pedidos com status paid. Mercado Pago: aprovados,
 // menos o que foi estornado, e só o que a empresa recebeu (compras e tarifas ficam de fora).
 // Betalabs: junta com o Pagar.me sem contar duas vezes (regra acima).
-export function vendasDe(docs = {}, diretas = []) {
+// Venda com data por vir (ex.: venda direta lançada com a data em que o cliente vai pagar) só conta quando o dia chegar:
+// com `ate` (hoje), fica de fora de todos os números e gráficos; até lá ela é só um a receber no fluxo.
+// Uma regra só para o card do mês, o gráfico mês a mês, o Por canal, Vendas e Clientes (Adriano, 13/12/2026).
+export function vendasDe(docs = {}, diretas = [], { ate = '' } = {}) {
   const lista = [...diretas];
   const doPagarme = [], porTransacao = new Map(), betalabs = [], doMP = new Map();
   for (const [id, doc] of Object.entries(docs)) {
@@ -193,7 +196,7 @@ export function vendasDe(docs = {}, diretas = []) {
       fonte: 'Betalabs', manual: false, situacao: String(b.status || 'Paga'), ref: String(b.id),
     });
   }
-  return lista.sort((a, b) => a.data.localeCompare(b.data));
+  return (ate ? lista.filter(v => v.data <= ate) : lista).sort((a, b) => a.data.localeCompare(b.data));
 }
 
 // ---------- datas ----------
