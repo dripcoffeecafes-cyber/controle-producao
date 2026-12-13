@@ -304,7 +304,7 @@ const atendimento = criarAtendimento({ store: () => estado.store, pode: podeFina
   tokenLogin: () => estado.acesso?.tokenLogin?.() || Promise.resolve(''),
   aoDados: () => { if (estado.area === 'painel') painel.atualizar(); } });
 // Kits: o Painel dos kits da loja de presentes num quadro (o projeto Kits confere se a pessoa é membro ativo)
-const kitsPainel = criarKitsPainel({ pode: () => estado.modo === 'conta',
+const kitsPainel = criarKitsPainel({ pode: () => estado.modo === 'conta', voltar: () => nav.voltarTopo(),
   tokenLogin: () => estado.acesso?.tokenLogin?.() || Promise.resolve('') });
 // Acesso rápido no topo do Painel: o que mais se usa, em um toque (Adriano, 12/12/2026). Cada atalho leva direto à ação.
 function atalhosDoPainel() {

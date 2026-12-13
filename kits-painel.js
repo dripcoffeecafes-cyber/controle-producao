@@ -26,7 +26,7 @@ export function lerSessao(status, d = {}, agora = Date.now()) {
 }
 
 export function criarKitsPainel(ctx) {
-  // ctx: { pode: () => boolean, tokenLogin: () => Promise<string> }
+  // ctx: { pode: () => boolean, tokenLogin: () => Promise<string>, voltar: () => void }
   const area = $('#areaPainelKits');
   const K = { abrindo: false, erro: '' };
 
@@ -53,44 +53,34 @@ export function criarKitsPainel(ctx) {
 
   const quadro = () => area.querySelector('#kitsQuadro');
 
-  // O quadro ocupa toda a área de conteúdo: do fim do título até a barra de baixo (celular) ou o fim da tela (computador)
-  function ajustarAltura() {
-    if (area.hidden) return;
-    const barra = document.querySelector('.areas');
-    let embaixo = 0;
-    if (barra && getComputedStyle(barra).position === 'fixed') {
-      const r = barra.getBoundingClientRect();
-      if (r.top > innerHeight / 2) embaixo = Math.max(0, innerHeight - r.top);
-    }
-    const topo = area.getBoundingClientRect().top + scrollY;
-    area.style.height = `${Math.max(360, Math.floor(innerHeight - topo - embaixo))}px`;
+  // Tela cheia (Adriano, 13/12/2026: "deixar o painel dos kits em tela cheia, só com um voltar no cabeçalho"):
+  // a área cobre a tela toda (CSS em tema.css) com uma faixa de cabeçalho só com o Voltar; o quadro fica com o resto.
+  const cabecalho = '<div class="kits-cab"><button type="button" class="kits-voltar" data-kits-voltar aria-label="Voltar"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Voltar</span></button></div>';
+  function montar(corpo) {
+    area.innerHTML = cabecalho + corpo;
+    area.querySelector('[data-kits-voltar]').addEventListener('click', () => ctx.voltar());
   }
-  addEventListener('resize', ajustarAltura);
-  visualViewport?.addEventListener?.('resize', ajustarAltura);
 
   function aviso(titulo, texto, tentar = true) {
-    area.innerHTML = `<div class="ge-pagina"><div class="ge-vazio-grande"><h2>${esc(titulo)}</h2><p>${esc(texto)}</p>${tentar ? '<p><button type="button" class="btn btn-primary" data-kits-tentar>Tentar de novo</button></p>' : ''}</div></div>`;
+    montar(`<div class="ge-pagina kits-aviso"><div class="ge-vazio-grande"><h2>${esc(titulo)}</h2><p>${esc(texto)}</p>${tentar ? '<p><button type="button" class="btn btn-primary" data-kits-tentar>Tentar de novo</button></p>' : ''}</div></div>`);
     area.querySelector('[data-kits-tentar]')?.addEventListener('click', () => { K.erro = ''; render(); });
   }
 
   async function render() {
-    area.classList.add('kits-area');
-    if (!ctx.pode()) { area.style.height = ''; return aviso('Kits', 'Entre no app com a sua conta para abrir o painel dos Kits.', false); }
-    if (K.erro) { area.style.height = ''; return aviso('Kits', K.erro); }
+    if (!ctx.pode()) return aviso('Kits', 'Entre no app com a sua conta para abrir o painel dos Kits.', false);
+    if (K.erro) return aviso('Kits', K.erro);
     const fr = quadro();
-    if (fr && fr.getAttribute('src') && sessaoGuardada()) { ajustarAltura(); return; } // já aberto: mantém onde a pessoa estava
+    if (fr && fr.getAttribute('src') && sessaoGuardada()) return; // já aberto: mantém onde a pessoa estava
     if (K.abrindo) return;
     K.abrindo = true;
-    area.innerHTML = '<div class="ge-pagina"><p class="ge-carregando">Abrindo o painel dos Kits…</p></div>';
+    montar('<div class="ge-pagina kits-aviso"><p class="ge-carregando">Abrindo o painel dos Kits…</p></div>');
     try {
       const url = await pedirLink();
       // allow: fotos pela câmera e área de transferência; sem sandbox para o painel poder abrir a escolha de arquivo
-      area.innerHTML = `<iframe id="kitsQuadro" class="kits-quadro" title="Painel dos Kits" referrerpolicy="no-referrer" allow="camera; clipboard-read; clipboard-write; fullscreen"></iframe>`;
+      montar(`<iframe id="kitsQuadro" class="kits-quadro" title="Painel dos Kits" referrerpolicy="no-referrer" allow="camera; clipboard-read; clipboard-write; fullscreen"></iframe>`);
       quadro().setAttribute('src', url);
-      ajustarAltura();
     } catch (e) {
       K.erro = e.message || 'O painel dos Kits não abriu agora.';
-      area.style.height = '';
       aviso('Kits', K.erro);
     } finally { K.abrindo = false; }
   }
@@ -100,8 +90,7 @@ export function criarKitsPainel(ctx) {
     try { sessionStorage.removeItem(LS_SESSAO); } catch {}
     K.erro = '';
     area.innerHTML = '';
-    area.style.height = '';
   }
 
-  return { render, ajustarAltura, esquecer };
+  return { render, esquecer };
 }
