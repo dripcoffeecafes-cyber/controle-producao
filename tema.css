@@ -1030,8 +1030,13 @@ dialog.at-tela[open] { display: flex; }
 .pn-atalho-destaque small { color: color-mix(in srgb, var(--surface) 75%, transparent); }
 .pn-atalho-destaque strong.ge-atrasado { color: #ffb4a8; }
 
-/* Kits: o Painel dos kits num quadro que ocupa toda a área de conteúdo (a altura é calculada no kits-painel.js,
-   descontando a barra de baixo do celular; o painel tem abas fixas embaixo e precisa da altura cheia) */
-#areaPainelKits { max-width: none; margin: 0; overflow: hidden; }
-#areaPainelKits .kits-quadro { display: block; width: 100%; height: 100%; border: 0; background: var(--surface); }
-body[data-area="painelkits"] { overscroll-behavior: none; }
+/* Kits: o Painel dos kits em tela cheia, só com o Voltar no cabeçalho (o painel tem abas fixas embaixo e precisa
+   da altura toda; a área cobre o topo, o menu e a barra de baixo do app) */
+#areaPainelKits { position: fixed; inset: 0; z-index: 30; max-width: none; margin: 0; display: flex; flex-direction: column; background: var(--surface); }
+#areaPainelKits[hidden] { display: none; }
+.kits-cab { flex: none; display: flex; align-items: center; padding: calc(4px + env(safe-area-inset-top)) 8px 4px; background: var(--preto); color: #F9F6F4; }
+.kits-voltar { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 4px 12px 4px 6px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+.kits-voltar:hover, .kits-voltar:active { background: rgba(255, 255, 255, .12); }
+#areaPainelKits .kits-quadro { flex: 1; display: block; width: 100%; min-height: 0; border: 0; background: var(--surface); }
+#areaPainelKits .kits-aviso { flex: 1; overflow: auto; }
+body[data-area="painelkits"] { overflow: hidden; overscroll-behavior: none; }
