@@ -1041,3 +1041,7 @@ dialog.at-tela[open] { display: flex; }
 #areaPainelKits .kits-quadro { flex: 1; display: block; width: 100%; min-height: 0; border: 0; background: var(--surface); }
 #areaPainelKits .kits-aviso { flex: 1; overflow: auto; }
 body[data-area="painelkits"] { overflow: hidden; overscroll-behavior: none; }
+
+/* Fluxo > Resumo (v122): só o Disponível hoje no topo, na largura toda; carteira, faturas e atrasados ficam num lugar só
+   (Contas e cartões e o quadro Atrasados), sem repetir */
+.ge-topo.fx-topo-so .ge-hero { grid-column: 1 / -1; }
