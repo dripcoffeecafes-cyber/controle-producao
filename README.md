@@ -168,6 +168,7 @@ Sistema de gestão dos sócios, dentro deste mesmo app (mesmo login, mesmo ender
 
 Pedido do Adriano: no celular ele não sabia onde estava, como voltar à tela anterior, e o app parecia "abrir em qualquer lugar". Regras (código em `navegacao.js`, ligado em `app.js` na seção "Navegação no celular"; estilo em `tema.css`, bloco "Navegação no celular"):
 - **Barra de baixo com 5 itens fixos**, sempre na mesma ordem, com a tela aberta marcada por uma pílula atrás do ícone. Sócios: Painel, Vendas, Fluxo, Produção, Mais. Equipe (sem o financeiro): Produção, Orçar kit, Produtos, Notas, Mais (`data-barra="g"` / `"e"` nos botões). Tocar de novo no item aberto sobe ao topo da tela.
+- **Nada alarga a página no celular** (`tema.css`, perto de `.ge-f-periodo`): o período dos filtros (atalho + duas datas) passava da largura da tela, a página ficava mais larga e a barra de baixo saía da vista ao rolar em Vendas (Adriano, 13/12/2026). O período quebra em duas linhas e `#app` corta qualquer sobra para os lados.
 - **A barra fica fora do topo no celular** (`app.js`, `lugarDaBarra`): o topo gruda no alto da tela e, com a barra dentro dele, o iPhone às vezes deixava de desenhá-la ao trocar de tela (ex.: Vendas) até rolar (Adriano, 12/12/2026). No computador ela volta ao menu lateral; a barra tem camada própria (`transform` em `styles.css`).
 - **Mais** abre uma folha com as outras telas em grupos (Gestão, Operação) e **Ajustes**; a engrenagem do topo sai no celular. O Mais fica marcado quando a tela aberta veio dele.
 - **Topo:** faixa preta com o grupo em letras pequenas (Gestão ou Operação), o título e a **seta de voltar** quando há tela anterior. Nas abas do Fluxo de caixa o topo mostra "Fluxo de caixa" em cima e a aba como título.
@@ -284,7 +285,7 @@ Substitui o painel Fluxo de Caixa BLOOMING (artefato do claude.ai), com as mesma
 
 ## Kits (painel da loja de presentes; v117, pedido do Adriano, 13/12/2026)
 - Área **Kits** em Operação (menu lateral e Mais no celular), para quem entra com a conta. Arquivo `kits-painel.js`; teste `test/kits-painel.test.js`.
-- Abre o Painel dos kits da loja de presentes em tela cheia (v118; Adriano, 13/12/2026: "deixar o painel dos kits em tela cheia, só com um voltar no cabeçalho"): cobre o topo, o menu e a barra de baixo do app, com uma faixa no alto só com o botão Voltar (volta à tela anterior, como a seta do topo); o quadro fica com o resto da altura (o painel tem abas fixas embaixo). O painel é do projeto "Online - Blooming e Drip Coffee Label" (repositório `Kits`, seção "Painel dentro do ERP de gestão" do README dele): nada do painel é copiado para cá, mudança no painel é feita lá.
+- Abre o Painel dos kits da loja de presentes em tela cheia (v120; Adriano, 13/12/2026: "deixar o painel dos kits em tela cheia, só com um voltar no cabeçalho"): cobre o topo, o menu e a barra de baixo do app, com uma faixa no alto só com o botão Voltar (volta à tela anterior, como a seta do topo); o quadro fica com o resto da altura (o painel tem abas fixas embaixo). O painel é do projeto "Online - Blooming e Drip Coffee Label" (repositório `Kits`, seção "Painel dentro do ERP de gestão" do README dele): nada do painel é copiado para cá, mudança no painel é feita lá.
 - Como abre: `POST https://kits.cafes-a81.workers.dev/api/erp/sessao` com o corpo `{firebaseToken}` (login de quem está usando, sem cabeçalho Authorization). Resposta 201 traz a `url` do painel (vale 12 h), que vai no quadro; 403 = "Acesso aos Kits não liberado para esta conta" (o painel aceita só membro ativo). O link fica só na aba aberta até 10 min antes de vencer e some ao sair da conta; nunca vai para o banco, log ou GitHub. Voltar à tela mantém o painel onde estava. Vencida a sessão, o próprio painel pede para abrir de novo.
 - Quadro sem sandbox (o painel precisa abrir a escolha de arquivo para as fotos), com câmera e área de transferência liberadas.
 - Só abre em cafes.bloomingclub.com.br (o projeto Kits libera o quadro e a sessão só ali, em `ERP_ORIGENS` e `frame-ancestors`). Se o endereço do app mudar, avisar o projeto Kits.
@@ -293,7 +294,8 @@ Substitui o painel Fluxo de Caixa BLOOMING (artefato do claude.ai), com as mesma
 
 Um lugar só para os commits de volta (as regras ficam nos assuntos acima, sem número de versão de volta). Para voltar a uma versão: pôr o `main` no commit da tabela, com o ok do Adriano, e subir a versão do `sw.js`.
 
-- **v118 (13/12/2026, Kits em tela cheia):** o painel dos Kits abre em tela cheia, só com o Voltar no cabeçalho (assunto "Kits" acima). Voltar = v117 `6c1121a`.
+- **v120 (13/12/2026, Kits em tela cheia):** o painel dos Kits abre em tela cheia, só com o Voltar no cabeçalho (assunto "Kits" acima). Voltar = v119 `9a046e3`.
+- **v119 (13/12/2026, barra de baixo em Vendas):** o período dos filtros cabe na tela do celular e a página não fica mais larga que ela, então a barra de baixo não some ao rolar (assunto "Navegação no celular" acima). Voltar = v117 `6c1121a` (não houve v118: o número ficou com os Kits em tela cheia, que saíram como v120).
 - **v117 (13/12/2026, Kits):** nova área Kits com o Painel dos kits da loja de presentes num quadro (assunto "Kits" acima). Voltar = v116 `d66a08f`.
 - **v116 (12/12/2026, barra de baixo):** no celular a barra de baixo não some mais ao abrir Vendas (assunto "Navegação no celular" acima). Voltar = v115 `329bb87`.
 - **v115 (12/12/2026, sem a página do cliente):** saiu a página Monte seu kit e tudo o que só servia a ela (assunto "Página do cliente (Monte seu kit): retirada em 12/12/2026" acima). Voltar = v114 `c70dae2`.
@@ -341,3 +343,4 @@ Um lugar só para os commits de volta (as regras ficam nos assuntos acima, sem n
 | v115 | `329bb87` |
 | v116 | `d66a08f` |
 | v117 | `6c1121a` |
+| v119 | `9a046e3` |
