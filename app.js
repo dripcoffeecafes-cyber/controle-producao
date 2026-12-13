@@ -12,6 +12,7 @@ import { criarVendaDireta } from './vendas-diretas.js';
 import { criarFluxo } from './fluxo.js';
 import { criarDre } from './dre.js';
 import { criarAtendimento } from './atendimento.js';
+import { criarKitsPainel } from './kits-painel.js';
 import { criarDashProducao } from './producao-dash.js';
 import { criarNavegacao } from './navegacao.js';
 import { ladoAberto, voltarLado, aoMudarLado } from './gestao-ui.js';
@@ -302,6 +303,9 @@ const dre = criarDre({ pode: podeFinanceiro, dados: () => fluxo.dados(), abrirLa
 const atendimento = criarAtendimento({ store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a),
   tokenLogin: () => estado.acesso?.tokenLogin?.() || Promise.resolve(''),
   aoDados: () => { if (estado.area === 'painel') painel.atualizar(); } });
+// Kits: o Painel dos kits da loja de presentes num quadro (o projeto Kits confere se a pessoa é membro ativo)
+const kitsPainel = criarKitsPainel({ pode: () => estado.modo === 'conta',
+  tokenLogin: () => estado.acesso?.tokenLogin?.() || Promise.resolve('') });
 // Acesso rápido no topo do Painel: o que mais se usa, em um toque (Adriano, 12/12/2026). Cada atalho leva direto à ação.
 function atalhosDoPainel() {
   const at = atendimento.rapido();
@@ -338,7 +342,7 @@ function mostrarFinanceiro() {
 
 // ---------------- Áreas do app (cabeçalho): Produção, Orçar kit, Produtos, Custos, Notas ----------------
 // Extração fica no menu lateral do computador; no celular, entra por Ajustes (a barra de baixo comporta 6)
-const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'direta', 'atendimento', 'producao', 'orcar', 'produtos', 'custos', 'notas', 'extracao'];
+const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'direta', 'atendimento', 'producao', 'orcar', 'produtos', 'painelkits', 'custos', 'notas', 'extracao'];
 // Título e frase de cada área (aparecem no computador, acima do conteúdo)
 const TITULOS = {
   producao: ['Produção', 'Os pedidos da equipe, do pedido à entrega.'],
@@ -357,6 +361,7 @@ const TITULOS = {
   dre: ['DRE', 'Resultado do mês a mês: receita, custos, despesas, lucro e margens.'],
   direta: ['Venda direta', 'Lance uma venda feita fora da loja: Pix, Itaú ou dinheiro.'],
   atendimento: ['Atendimento', 'O robô do WhatsApp e do Instagram: conversas, passagens para a equipe e erros.'],
+  painelkits: ['Kits', 'O Painel dos kits da loja de presentes, o mesmo do endereço direto.'],
 };
 function renderProdutos() { $('#areaProdutos').innerHTML = kits.html(); }
 // modo: 'raiz' = barra de baixo ou abertura do app; 'mais' = folha Mais do celular; '' = de dentro de outra tela (empilha)
@@ -396,6 +401,7 @@ function irPara(area, { modo = '' } = {}) {
   $('#areaFluxo').hidden = area !== 'fluxo';
   $('#areaDre').hidden = area !== 'dre';
   $('#areaAtendimento').hidden = area !== 'atendimento';
+  $('#areaPainelKits').hidden = area !== 'painelkits';
   if (area === 'orcar') kits.renderOrcar();
   if (area === 'produtos') renderProdutos();
   if (area === 'custos') custos.render();
@@ -408,6 +414,7 @@ function irPara(area, { modo = '' } = {}) {
   if (area === 'fluxo') fluxo.render();
   if (area === 'dre') dre.render();
   if (area === 'atendimento') atendimento.render();
+  if (area === 'painelkits') kitsPainel.render();
   if (area === 'extracao') extracao.render(); else extracao.esconder();
   if (mudou) { window.scrollTo({ top: 0 }); if (modo !== 'raiz') animarTela('vai'); }
   else if (modo === 'raiz') window.scrollTo({ top: 0, behavior: 'smooth' }); // tocar de novo no item da barra sobe ao topo
@@ -756,6 +763,7 @@ $('#sairConta').addEventListener('click', async () => {
   if (!confirm('Sair da sua conta neste aparelho?')) return;
   $('#dlgAjustes').close();
   atendimento.esquecer();
+  kitsPainel.esquecer();
   await estado.acesso.sair(); // a tela de entrada aparece em seguida
 });
 $('#entrarComConta').addEventListener('click', () => {
