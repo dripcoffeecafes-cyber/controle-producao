@@ -518,18 +518,11 @@ export function criarFluxo(ctx) {
     recortes = new Map(P7.linhas.concat(AT.linhas).filter(l => l.parcial).map(l => [l.id, l]));
     const totais = r => `A receber ${esc(money(r.receber))} · a pagar ${esc(money(r.pagar))}.`;
     const alerta = avisoCaixa(M);
-    // faturas de cartão em aberto neste mês
-    const CS = cartoes(), fatMes = CS.map(C => faturaDoMes(C, ym)), fatAberto = fatMes.reduce((t, f) => t + f.aberto, 0), nFat = fatMes.reduce((t, f) => t + f.abertas, 0);
-    const proxFat = fatMes.flatMap(f => f.fs.filter(x => !x.paga)).sort((a, b) => (a.data < b.data ? -1 : 1))[0];
-    const caixas = M.contas.filter(c => c.tipo === 'caixa');
     const auto = cfg('auto');
     return `
       ${alerta}${(() => { try { return htmlConferencia(conferenciaJunta(), esc); } catch { return ''; } })()}
-      <div class="ge-grade ge-topo">
-        <div class="ge-hero"><span>Disponível hoje · banco, Pagar.me e Mercado Pago</span><strong>${esc(money(G.disponivel))}</strong><small class="ge-delta">já realizado até ${esc(dm(h))}${G.carteira ? `. Com a carteira, todas as contas somam ${esc(money(G.total))}` : ''}${aLiberar(M) ? `. Mais ${esc(money(aLiberar(M)))} a liberar de vendas já feitas na Pagar.me e no Mercado Pago` : ''}</small></div>
-        ${caixas.length ? tileIr(caixas.length === 1 ? caixas[0].nome : 'Carteira', `<span class="${G.carteira < 0 ? 'fx-neg' : ''}">${esc(money(G.carteira))}</span>`, '<small class="ge-delta neutro">fora do banco; fica separada do disponível</small>', `data-fx-ir-conta="${esc(caixas[0].id)}"`, 'Ver os lançamentos da carteira') : ''}
-        ${tileIr(`Faturas de cartão em ${MES_CURTO[Number(ym.slice(5, 7)) - 1]}`, esc(money(fatAberto)), `<small class="ge-delta neutro">${nFat ? `${nFat} em aberto${proxFat ? `; a próxima vence ${dm(proxFat.data)}` : ''}` : 'nenhuma em aberto'}</small>`, 'data-fx-aba="cart"', 'Ver as faturas dos cartões')}
-        ${tileIr('Atrasados', String(AT.n), `<small class="ge-delta neutro">${AT.n ? `a receber ${esc(money(AT.receber))} · a pagar ${esc(money(AT.pagar))}` : 'nada com a data passada'}</small>`, 'data-fx-aba="agenda"', 'Ver o que está atrasado')}
+      <div class="ge-grade ge-topo fx-topo-so">
+        <div class="ge-hero"><span>Disponível hoje · banco, Pagar.me e Mercado Pago</span><strong>${esc(money(G.disponivel))}</strong><small class="ge-delta">já realizado até ${esc(dm(h))}${G.carteira ? `. Com a carteira, todas as contas somam ${esc(money(G.total))}` : ''}</small></div>
       </div>
       ${blocoContas(M)}
       <div class="ge-grade ge-2 fx-dois-meses">${quadroMes(resumoDoMes(E, M, ym), 'Este mês')}${quadroMes(resumoDoMes(E, M, prox), 'Próximo mês')}</div>
