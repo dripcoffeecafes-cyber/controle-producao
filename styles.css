@@ -900,7 +900,11 @@ body[data-area="orcar"] .toast { bottom: calc(230px + var(--safe-bottom)); }
     flex-direction: column; align-items: stretch; gap: 2px;
     padding: 30px 16px 20px;
     background: var(--preto); color: #F9F6F4; border-right: 1px solid var(--line-suave);
+    /* em tela baixa os itens não cabem: o menu rola sozinho, sem rolar a página */
+    overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .18) transparent;
   }
+  .topo-linha > * { flex-shrink: 0; }
   .marca-lateral { display: grid; justify-items: start; gap: 10px; padding: 0 10px 30px; }
   .marca-lateral img { width: 168px; height: auto; display: block; }
   .marca-lateral small { color: #A9A6A2; font-size: 10.5px; }
@@ -1026,7 +1030,7 @@ body[data-area="orcar"] .toast { bottom: calc(230px + var(--safe-bottom)); }
 .bl-larga { font-family: var(--bl-sans); font-stretch: 125%; font-variation-settings: 'wdth' 125; text-transform: uppercase; }
 
 /* no celular, a área entra por Ajustes (a barra de baixo comporta 6); no computador, fica no menu lateral */
-@media (min-width: 1024px) { .so-celular { display: none; } }
+@media (min-width: 1024px) { .so-celular, .areas .so-celular { display: none; } }
 
 #areaExtracao { padding: 6px 16px calc(var(--barra, 0px) + 32px); }
 .ex2 { display: grid; gap: 18px; }
