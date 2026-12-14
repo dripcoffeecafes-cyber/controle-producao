@@ -1044,3 +1044,21 @@ body[data-area="painelkits"] { overflow: hidden; overscroll-behavior: none; }
 /* Fluxo > Resumo (v122): só o Disponível hoje no topo, na largura toda; carteira, faturas e atrasados ficam num lugar só
    (Contas e cartões e o quadro Atrasados), sem repetir */
 .ge-topo.fx-topo-so .ge-hero { grid-column: 1 / -1; }
+
+/* Fluxo > Taxas por venda (v128) */
+.fx-tab-taxas td, .fx-tab-taxas th { white-space: nowrap; }
+.fx-num-link { font-variant-numeric: tabular-nums; text-align: inherit; }
+.fx-linha-sel td { background: var(--surface-2); }
+.fx-tx-lista > li { list-style: none; }
+.fx-tx-venda > summary { align-items: center; }
+.fx-tx-venda > summary span.fx-data { flex: none; }
+.fx-tx-venda > summary span.fx-desc { flex: 1; }
+.fx-tx-venda > summary span.fx-tx-num { flex: none; display: grid; justify-items: end; gap: 1px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fx-tx-venda > summary span.fx-tx-num span { flex: none; }
+.fx-tx-num small { font-size: 12px; font-weight: 500; color: var(--ink-2); }
+.fx-tx-det { margin: 0 0 10px 22px; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); }
+.fx-tx-conta { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 3px; font-size: 14px; max-width: 420px; }
+.fx-tx-conta li { display: flex; justify-content: space-between; gap: 12px; }
+.fx-tx-conta b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.fx-tx-conta .fx-tx-liq { border-top: 1px solid var(--line); padding-top: 4px; font-weight: 600; }
+.fx-tx-det .fx-lista { margin: 0; }

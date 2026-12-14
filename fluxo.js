@@ -17,6 +17,7 @@ import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
 import { colunas, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
 import { conferirNoApp, juntar, htmlConferencia } from './fluxo/conferencia.js';
+import { htmlTaxas } from './fluxo/taxas-tela.js';
 import * as ASSIN from './assinaturas-modelo.js';
 import { custoDoClube, mediasDoCafe } from './fluxo/projetado.js';
 import { ORIGENS, grupoDe, agrupar, assinatura, situacao, lapide, reviver, mesesDoGrupo, regrasSemSerie, parteDaRegra, regrasDeVolta, regrasComValor, aplicarRevisaoAssinaturas, sidDe, mudaValorSerie, excluiSerie, soConferir, chaveSemelhante, viaApi } from './fluxo/revisao.js';
@@ -63,7 +64,7 @@ const lerHoriz = () => { try { const n = Number(localStorage.getItem('fx-horizon
 const HORIZ_MAX = 120;
 const lerHorizFim = () => { try { const v = localStorage.getItem('fx-horizonte-fim') || ''; return /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : ''; } catch { return ''; } };
 const mesesEntre = (de, ate) => (Number(ate.slice(0, 4)) - Number(de.slice(0, 4))) * 12 + Number(ate.slice(5, 7)) - Number(de.slice(5, 7));
-const ABAS = [['hoje', 'Resumo'], ['mes', 'Mês'], ['cart', 'Cartões'], ['agenda', 'A pagar e receber'], ['proj', 'Projeção'], ['lanc', 'Lançamentos'], ['rev', 'Revisar previstos'], ['importar', 'Importar'], ['pend', 'Pendentes']];
+const ABAS = [['hoje', 'Resumo'], ['mes', 'Mês'], ['cart', 'Cartões'], ['agenda', 'A pagar e receber'], ['taxas', 'Taxas por venda'], ['proj', 'Projeção'], ['lanc', 'Lançamentos'], ['rev', 'Revisar previstos'], ['importar', 'Importar'], ['pend', 'Pendentes']];
 
 // ---------- motor de importação do painel (scripts clássicos, carregados uma vez) ----------
 export const VERSAO_MOTOR = '';
@@ -1694,7 +1695,7 @@ export function criarFluxo(ctx) {
     else integracaoAuto().then(feito => feito ? (visivel() && render()) : regrasAuto().then(f => { if (f && visivel()) render(); }));
     if (!motor().G && !soReal() && S.horiz > noBanco()) carregarMotor().then(() => { if (visivel()) render(); }).catch(() => {});
     if (S.aba === 'pend' && !motor().G) carregarMotor().then(() => { if (visivel() && S.aba === 'pend') render(); }).catch(() => {});
-    const corpo = { hoje: htmlHoje, mes: htmlMes, cart: htmlCart, agenda: htmlAgenda, proj: htmlProj, rev: htmlRev, lanc: htmlLanc, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;
+    const corpo = { hoje: htmlHoje, mes: htmlMes, taxas: () => htmlTaxas({ V: S.vendas, docs: S.col.lancamentos, ym: S.mes || monthOf(hoje()), hoje: hoje(), filtro: S.tx || {}, esc, cartao, nomeConta }), cart: htmlCart, agenda: htmlAgenda, proj: htmlProj, rev: htmlRev, lanc: htmlLanc, importar: htmlImportar, pend: htmlPend }[S.aba] || htmlHoje;
     const y = window.scrollY;
     area.innerHTML = `<div class="ge-pagina">${abas()}${htmlColeta()}${corpo()}</div>`;
     ligar();
@@ -1755,6 +1756,8 @@ export function criarFluxo(ctx) {
     $('[data-fx-horiz-mes]', area)?.addEventListener('change', mudarFimHoriz);
     $('[data-fx-horiz-ano]', area)?.addEventListener('change', mudarFimHoriz);
     $$('[data-fx-mes]', area).forEach(b => b.addEventListener('click', () => { S.mes = b.dataset.fxMes; render(); }));
+    // Taxas por venda: canal|tipo filtra a lista de vendas (vazio = todas)
+    $$('[data-fx-tx]', area).forEach(b => b.addEventListener('click', () => { const [canal, tipo] = b.dataset.fxTx.split('|'); S.tx = { canal: canal || '', tipo: tipo || '' }; render(); }));
     $$('[data-fx-mesl]', area).forEach(b => b.addEventListener('click', () => { S.mesLanc = b.dataset.fxMesl; render(); }));
     $('[data-fx-conta]', area)?.addEventListener('change', e => { S.filtroConta = e.target.value; render(); });
     $('[data-fx-tipo]', area)?.addEventListener('change', e => { S.filtroTipo = e.target.value; render(); });
@@ -1795,7 +1798,7 @@ export function criarFluxo(ctx) {
   // lançamentos (só leitura) para a aba Assinaturas saber se o Pix de uma assinatura já entrou; null enquanto não carregou
   const lancamentos = () => (carregado() ? S.col.lancamentos : null);
   // para a DRE: as coleções do fluxo (só leitura), gravar a configuração dela e abrir uma aba
-  const dados = () => (carregado() ? { lancamentos: S.col.lancamentos, categorias: S.col.categorias, contas: S.col.contas, config: S.col.config } : null);
+  const dados = () => (carregado() ? { lancamentos: S.col.lancamentos, categorias: S.col.categorias, contas: S.col.contas, config: S.col.config, vendas: S.vendas || null } : null);
   const gravarConfig = (id, d) => ctx.store().gravarFluxo('config', [{ id, dados: d }]);
   const irAba = aba => { S.aba = aba; S.armado = null; };
   // prévia: a cópia de exemplo entra também quando a primeira tela aberta é a DRE

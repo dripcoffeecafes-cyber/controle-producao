@@ -13,6 +13,7 @@
 //   "Sobra de caixa do mês", é o que entrou menos o que saiu no mês, igual à "Sobra do mês" do Fluxo. Previsto vencido
 //   conta no mês de hoje, como no Fluxo. O Resultado do mês do Fluxo é o Resultado líquido daqui, só realizado.
 import { monthOf, addMonths, validDate } from './calculo.js';
+import { linhaDaTaxa } from './taxas.js';
 
 // Linhas da DRE. sec = bloco; total = linha calculada (soma dos blocos até ela); margem = % sobre a receita líquida
 export const BLOCOS = [
@@ -37,7 +38,13 @@ export const LINHAS = [
   { id: 'rb-outras', bloco: 'rb', nome: 'Outras vendas' },
   { id: 'de-impostos', bloco: 'de', nome: 'Impostos sobre vendas (DAS)' },
   { id: 'de-devol', bloco: 'de', nome: 'Devoluções e estornos' },
-  { id: 'de-taxas', bloco: 'de', nome: 'Taxas de cartão, Pix e marketplace' },
+  // taxas de pagamento abertas por plataforma (v128, Adriano, 14/12/2026): linhaDaTaxa em fluxo/taxas.js
+  { id: 'de-taxas', bloco: 'de', nome: 'Taxas de cartão, Pix e marketplace (abertas por plataforma)' },
+  { id: 'de-tx-pagarme', bloco: 'de', nome: 'Taxas da Pagar.me nas vendas (cartão e boleto)' },
+  { id: 'de-tx-pix', bloco: 'de', nome: 'Taxas do Pix da loja (Safe2Pay)' },
+  { id: 'de-tx-ml', bloco: 'de', nome: 'Tarifas do Mercado Livre e Mercado Pago' },
+  { id: 'de-tx-saques', bloco: 'de', nome: 'Saques e mensalidade da Pagar.me' },
+  { id: 'de-tx-outras', bloco: 'de', nome: 'Outras taxas de pagamento' },
   { id: 'cmv-cafe', bloco: 'cmv', nome: 'Café' },
   { id: 'cmv-torra', bloco: 'cmv', nome: 'Torra' },
   { id: 'cmv-emb', bloco: 'cmv', nome: 'Embalagens' },
@@ -143,6 +150,8 @@ export function linhaDe(l, mapa, cats) {
   if (fonte && mapa[`${cat}@${fonte}`]) return { linha: mapa[`${cat}@${fonte}`] };
   if (!cat) return { linha: 'nc', motivo: 'sem-categoria' };
   if (ehAClassificar(cat)) return { linha: 'nc', motivo: 'a-classificar' };
+  // a linha de taxas se abre por plataforma (só quando a categoria vai para a linha padrão de taxas)
+  if (mapa[cat] === 'de-taxas' && l.tipo) return { linha: linhaDaTaxa(l) };
   if (mapa[cat]) return { linha: mapa[cat] };
   const nome = cats?.get?.(cat)?.nome || cat;
   for (const [re, linha] of PELO_NOME) if (re.test(cat) || re.test(nome)) return { linha };
@@ -170,7 +179,8 @@ export function inicioDre(contas, lancs = []) {
 }
 
 // lancs: lançamentos normalizados (normLanc); cats: Map id -> {nome, ...}; contas: normConta[]
-// op: { mapa, soReal, hoje: 'AAAA-MM-DD', de, ate: 'AAAA-MM' }. Todos os lançamentos do fluxo entram (Adriano, 08/12/2026: "pode por todos os lançamentos"), realizados e previstos;
+// op: { mapa, soReal, hoje: 'AAAA-MM-DD', de, ate: 'AAAA-MM', frete: Map id -> centavos }. frete: parte de um lançamento de tarifas do
+// Mercado Livre que é frete do envio (freteMlPorLancamento em fluxo/taxas.js): vai para a linha Fretes, o resto fica nas taxas. Todos os lançamentos do fluxo entram (Adriano, 08/12/2026: "pode por todos os lançamentos"), realizados e previstos;
 // só a transferência entre contas (e o pagamento de fatura, que é transferência) fica fora, porque o dinheiro só muda de conta.
 export function montarDre(lancs, cats, contas, op = {}) {
   const mapa = op.mapa || mapaEfetivo();
@@ -191,10 +201,15 @@ export function montarDre(lancs, cats, contas, op = {}) {
     if (!noPeriodo.has(ym)) continue;
     const { linha, motivo } = linhaDe(l, mapa, cats);
     const v = l.tipo === 'entrada' ? l.c : -l.c;
-    const L = linhas.get(linha);
-    L.mes.set(ym, (L.mes.get(ym) || 0) + v); L.total += v;
-    const item = { id: l.id, ym, v, data: l.data, descricao: l.descricao, conta: l.conta, categoria: l.categoria, status: l.status, contraparte: l.contraparte, dataCompra: l.raw?.dataCompra || '', motivo };
-    L.itens.push(item); n++;
+    // frete do Mercado Livre dentro das tarifas: a parte do frete vai para Fretes (o mesmo lançamento abre nas duas linhas)
+    const fr = linha === 'de-tx-ml' && l.tipo === 'saida' ? Math.min(op.frete?.get?.(l.id) || 0, l.c) : 0;
+    const partes = fr > 0 ? [[linha, v + fr, ''], ['dv-frete', -fr, 'frete-ml']] : [[linha, v, '']];
+    for (const [lin, val, parte] of partes) {
+      const L = linhas.get(lin);
+      L.mes.set(ym, (L.mes.get(ym) || 0) + val); L.total += val;
+      L.itens.push({ id: l.id, ym, v: val, data: l.data, descricao: parte ? `Frete do envio: ${l.descricao}` : fr ? `${l.descricao} (sem o frete do envio)` : l.descricao, conta: l.conta, categoria: l.categoria, status: l.status, contraparte: l.contraparte, dataCompra: l.raw?.dataCompra || '', motivo, parte });
+    }
+    n++;
     if (motivo === 'sem-linha') avisos.semLinha.set(l.categoria, (avisos.semLinha.get(l.categoria) || 0) + 1);
     if (motivo === 'a-classificar' || motivo === 'sem-categoria') avisos.aClassificar++;
     if (l.status === 'previsto' && hoje && l.data < hoje) avisos.previstoAtrasado++;

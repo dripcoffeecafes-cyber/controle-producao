@@ -3,6 +3,7 @@
 // formulário do fluxo. O cálculo está em fluxo/dre.js; aqui é só a tela e o editor das linhas (Ajustes).
 import { montarEstado, calcular as calcFluxo, monthOf, addMonths, MES_CURTO, MES_LONGO, mesNome, dm } from './fluxo/calculo.js';
 import { montarDre, itensDe, mapaEfetivo, linhasDasCategorias, BLOCOS, LINHAS, LINHA, TOTAIS, MAPA_PADRAO } from './fluxo/dre.js';
+import { freteMlPorLancamento } from './fluxo/taxas.js';
 import { esc, abrirLado, fecharLado, estado, baixar } from './gestao-ui.js';
 import { ligarDicas, realCompacto } from './graficos.js';
 
@@ -44,7 +45,8 @@ export function criarDre(ctx) {
     if (S.per === '12m') { ate = mh; de = addMonths(mh, -11); }
     else if (S.per === 'pers' && /^\d{4}-\d{2}$/.test(S.de) && /^\d{4}-\d{2}$/.test(S.ate) && S.de <= S.ate) { de = S.de; ate = S.ate; }
     else { const ano = S.ano || mh.slice(0, 4); de = `${ano}-01`; ate = `${ano}-12`; }
-    const R = montarDre(E.lancs, cats, E.contas, { mapa, soReal: S.soReal, hoje: hoje(), de, ate });
+    // frete do envio do Mercado Livre dentro das tarifas de cada liberação vai para Fretes (pelas vendas, v128)
+    const R = montarDre(E.lancs, cats, E.contas, { mapa, soReal: S.soReal, hoje: hoje(), de, ate, frete: freteMlPorLancamento(x.lancamentos, x.vendas || {}) });
     R.cats = E.cats; R.mapaSalvo = x.config?.get('dre')?.mapa || {};
     // saldo das contas no fim de cada mês: o mesmo cálculo do Fluxo de caixa (Visão geral, "Saldo no fim")
     try {

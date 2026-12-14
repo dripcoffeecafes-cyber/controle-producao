@@ -1,6 +1,6 @@
 // Service worker: guarda o app no aparelho para abrir rápido e funcionar sem internet.
 // Ao publicar uma nova versão, aumente o número abaixo.
-const VERSAO = 'producao-v127';
+const VERSAO = 'producao-v128';
 const ARQUIVOS = [
   './',
   'index.html',
@@ -22,7 +22,7 @@ const ARQUIVOS = [
   'relatorios.js', 'assinaturas.js', 'assinaturas-modelo.js',
   'graficos.js', 'dash.js', 'producao-dash.js',
   'vendas-modelo.js', 'vendas-diretas.js',
-  'fluxo.js', 'fluxo/calculo.js', 'fluxo/importar.js', 'fluxo/relatorios.js', 'fluxo/chaves.js', 'fluxo/rotina.js', 'fluxo/motor.js', 'fluxo/integra.js', 'fluxo/dre.js', 'fluxo/revisao.js', 'fluxo/projetado.js', 'fluxo/conferencia.js', 'dre.js',
+  'fluxo.js', 'fluxo/calculo.js', 'fluxo/importar.js', 'fluxo/relatorios.js', 'fluxo/chaves.js', 'fluxo/rotina.js', 'fluxo/motor.js', 'fluxo/integra.js', 'fluxo/dre.js', 'fluxo/revisao.js', 'fluxo/projetado.js', 'fluxo/conferencia.js', 'fluxo/taxas.js', 'fluxo/taxas-tela.js', 'dre.js',
   'tema.css',
   'acesso.js',
   'config.js',
