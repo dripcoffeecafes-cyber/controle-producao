@@ -1,4 +1,4 @@
-// Aba "Taxas por venda" do Fluxo de caixa (v128). Só monta o HTML; quem liga os cliques é o fluxo.js
+// Aba "Taxas por venda" do Fluxo de caixa (v129). Só monta o HTML; quem liga os cliques é o fluxo.js
 // (data-fx-mes, data-fx-abrir e data-fx-tx). Regras e cálculo em fluxo/taxas.js.
 import { vendasComTaxas, resumoPorCanal, outrasCobrancas, CANAIS, TIPOS } from './taxas.js';
 import { money, dm, mesNome, addMonths, monthOf } from './calculo.js';

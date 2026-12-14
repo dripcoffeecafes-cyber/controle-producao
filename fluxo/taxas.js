@@ -1,4 +1,4 @@
-// ---------- Taxas por venda (v128) ----------
+// ---------- Taxas por venda (v129) ----------
 // Funções puras, sem tela e sem Firebase. Adriano, 14/12/2026: "ter gestão sobre o que realmente está sendo cobrado de cada
 // venda bruta, o que creditou na conta". Cada venda do mês com o bruto, cada taxa, o líquido e onde e quando o dinheiro cai,
 // e o resumo por canal. Nada aqui grava ou muda lançamento: o fluxo continua igual, esta é só outra forma de olhar.

@@ -1045,7 +1045,7 @@ body[data-area="painelkits"] { overflow: hidden; overscroll-behavior: none; }
    (Contas e cartões e o quadro Atrasados), sem repetir */
 .ge-topo.fx-topo-so .ge-hero { grid-column: 1 / -1; }
 
-/* Fluxo > Taxas por venda (v128) */
+/* Fluxo > Taxas por venda (v129) */
 .fx-tab-taxas td, .fx-tab-taxas th { white-space: nowrap; }
 .fx-num-link { font-variant-numeric: tabular-nums; text-align: inherit; }
 .fx-linha-sel td { background: var(--surface-2); }

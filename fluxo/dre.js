@@ -38,7 +38,7 @@ export const LINHAS = [
   { id: 'rb-outras', bloco: 'rb', nome: 'Outras vendas' },
   { id: 'de-impostos', bloco: 'de', nome: 'Impostos sobre vendas (DAS)' },
   { id: 'de-devol', bloco: 'de', nome: 'Devoluções e estornos' },
-  // taxas de pagamento abertas por plataforma (v128, Adriano, 14/12/2026): linhaDaTaxa em fluxo/taxas.js
+  // taxas de pagamento abertas por plataforma (v129, Adriano, 14/12/2026): linhaDaTaxa em fluxo/taxas.js
   { id: 'de-taxas', bloco: 'de', nome: 'Taxas de cartão, Pix e marketplace (abertas por plataforma)' },
   { id: 'de-tx-pagarme', bloco: 'de', nome: 'Taxas da Pagar.me nas vendas (cartão e boleto)' },
   { id: 'de-tx-pix', bloco: 'de', nome: 'Taxas do Pix da loja (Safe2Pay)' },

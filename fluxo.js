@@ -1800,7 +1800,7 @@ export function criarFluxo(ctx) {
   // para a DRE: as coleções do fluxo (só leitura), gravar a configuração dela e abrir uma aba
   const dados = () => (carregado() ? { lancamentos: S.col.lancamentos, categorias: S.col.categorias, contas: S.col.contas, config: S.col.config, vendas: S.vendas || null } : null);
   const gravarConfig = (id, d) => ctx.store().gravarFluxo('config', [{ id, dados: d }]);
-  const irAba = aba => { S.aba = aba; S.armado = null; };
+  const irAba = (aba, ym) => { S.aba = aba; S.armado = null; if (/^\d{4}-\d{2}$/.test(ym || '')) { S.mes = ym; S.tx = {}; } };
   // prévia: a cópia de exemplo entra também quando a primeira tela aberta é a DRE
   const garantirDados = () => { if (carregado() && !S.col.contas.size && window.__PREVIA?.fluxoCopia && !S.copiaAuto && !S.ocupado) { S.copiaAuto = true; copiaPrevia(); } };
   return { conectar, render, conferencia: conferenciaJunta, pendentes: () => pendentes().n, abrirForm, lancarVenda: () => abrirForm(null, { venda: true }), editarVenda, caixa, lancamentos, dados, gravarConfig, irAba, garantirDados };

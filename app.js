@@ -285,7 +285,7 @@ const fluxo = criarFluxo({ store: () => estado.store, pode: podeFinanceiro, toas
 const dre = criarDre({ pode: podeFinanceiro, dados: () => fluxo.dados(), abrirLancamento: id => fluxo.abrirForm(id),
   gravarConfig: (id, d) => fluxo.gravarConfig(id, d), quem: () => quem(), toast: (...a) => toast(...a),
   carregar: () => fluxo.garantirDados(),
-  irFluxo: aba => { fluxo.irAba(aba === 'pendentes' ? 'pend' : aba); irPara('fluxo'); } });
+  irFluxo: (aba, ym) => { fluxo.irAba(aba === 'pendentes' ? 'pend' : aba, ym); irPara('fluxo'); } });
 // Atendimento: números do robô (financeiro/atendimento) e as conversas do painel do robô (mesma regra do Financeiro)
 const atendimento = criarAtendimento({ store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a),
   tokenLogin: () => estado.acesso?.tokenLogin?.() || Promise.resolve(''),
