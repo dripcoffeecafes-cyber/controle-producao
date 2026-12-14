@@ -3,7 +3,8 @@
 // Abas: Visão geral, Assinaturas (configuração de cada plano do Clube), Produtos (fichas técnicas), Insumos, Taxas e
 // Vendas (custo e sobra de cada venda). As contas estão em custos/modelo.js; aqui é só a tela e a gravação.
 // Preço é decisão do Adriano e fica na tabela: a tela nunca sugere nem muda preço, só mostra a margem sobre o preço
-// que já existe. A Betalabs é só leitura. O Orçar kit continua igual (usa o custo da aba Produtos).
+// que já existe. A Betalabs é só leitura.
+// O catálogo (coleção "itens", cadastro do antigo Orçar kit, retirado em 14/12/2026) só é lido; aqui se grava só o custo de compra.
 import * as M from './custos/modelo.js';
 import * as PR from './custos/produtos.js';
 import { esc, abrirLado, fecharLado, estado, tabela, ligarTabela } from './gestao-ui.js';
@@ -70,16 +71,6 @@ export function criarCustos(ctx) {
       ultimoSync = sem(r);
       try { await ctx.gravarConfig('clube', { ...r, atualizadoEm: new Date().toISOString(), por: ctx.quem?.() || '' }); } catch { ultimoSync = ''; }
     }, 1500);
-  }
-
-  // custo que o Orçar kit usa: o dos cafés sai das fichas (custoCalc) e cada caixa leva a montagem padrão (custoMontagem)
-  let tCat = 0;
-  function sincronizarCatalogo(C) {
-    if (!S.itens?.length || !S.docs?.size || !ctx.pode()) return;
-    const mudar = PR.custosParaCatalogo(S.itens, C.D, C.extra);
-    if (!mudar.length) return;
-    clearTimeout(tCat);
-    tCat = setTimeout(() => { for (const d of PR.custosParaCatalogo(S.itens, calc().D, calc().extra)) ctx.store().salvarDoc('itens', d).catch?.(() => {}); }, 2000);
   }
 
   // ---------- primeira vez: traz os insumos e as fichas da tela antiga ----------
@@ -186,7 +177,7 @@ export function criarCustos(ctx) {
       { sub: 'Quanto custa cada produto, item a item: toque num produto para ver e mudar a composição, incluir itens ou duplicar. Preço médio = o que foi vendido com esse nome (Betalabs, Pagar.me, Mercado Livre); o preço continua o da sua tabela.', acao: '<button type="button" class="btn btn-primary" data-cu-nova-ficha>+ Produto</button>' });
   }
 
-  // catálogo do Orçar kit (cafés e revenda): custo pela ficha do tipo ou o digitado no catálogo, preço da tabela
+  // catálogo (cafés e revenda): custo pela ficha do tipo ou o digitado no catálogo, preço da tabela
   const FONTE = { ficha: 'ficha ligada', tipo: 'ficha do tipo', catalogo: 'digitado no catálogo' };
   function vCatalogo(C) {
     if (S.itens == null) return cartao('Catálogo: cafés e revenda', estado('carregando'));
@@ -197,18 +188,17 @@ export function criarCustos(ctx) {
     const corpo = ordem.map(cat => [cat, L.filter(l => l.categoria === cat)]).filter(([, l]) => l.length).map(([cat, l]) => `<h4 class="cu-grupo">${esc(nomeCat[cat] || cat)}</h4>${tab([{ t: 'Produto' }, { t: 'Custo', num: 1 }, { t: 'Preço da tabela', num: 1 }, { t: 'Margem bruta', num: 1 }],
       l.map(x => `<tr class="ge-clicavel" data-cu-item="${esc(x.item.id)}" tabindex="0"><td>${esc(x.item.nome)}<small class="cu-sub">${x.custo == null ? 'Falta o custo: toque para informar' : x.fonte === 'catalogo' ? 'Custo digitado no catálogo' : `Pela ficha ${esc(x.ficha?.nome || '')}${x.fonte === 'tipo' ? ' (pelo tipo do produto)' : ''}`}</small></td>
         <td class="num">${x.custo == null ? badge('falta', 'ge-badge-manual') : r$(x.custo)}</td><td class="num">${x.preco ? r$(x.preco) : '—'}</td><td class="num">${x.margem == null ? '—' : pct(x.margem)}</td></tr>`))}`).join('');
-    return cartao('Catálogo: cafés e revenda', `${semCusto ? `<p class="ge-nota cu-aviso">${semCusto} ${semCusto === 1 ? 'produto está' : 'produtos estão'} sem custo. Toque para informar o custo de compra; o Orçar kit usa o mesmo valor.</p>` : ''}
-      ${corpo || estado('vazio', 'Nenhum produto no catálogo do Orçar kit.')}`,
-      { sub: 'Os mesmos produtos do Orçar kit. Café e drip usam a ficha do tipo (o café e a embalagem de Insumos): produto novo entra sozinho. Revenda usa o custo de compra digitado. Preço é o da sua tabela; a margem é antes de taxas e imposto.' });
+    return cartao('Catálogo: cafés e revenda', `${semCusto ? `<p class="ge-nota cu-aviso">${semCusto} ${semCusto === 1 ? 'produto está' : 'produtos estão'} sem custo. Toque para informar o custo de compra.</p>` : ''}
+      ${corpo || estado('vazio', 'Nenhum produto no catálogo.')}`,
+      { sub: 'Os produtos do catálogo (o cadastro do antigo Orçar kit). Café e drip usam a ficha do tipo (o café e a embalagem de Insumos): produto novo entra sozinho. Revenda usa o custo de compra digitado. Preço é o da sua tabela; a margem é antes de taxas e imposto.' });
   }
   function editarItem(id) {
     const C = calc(), it = C.itens.find(i => i.id === id); if (!it) return;
     const c = PR.custoDoItem(it, C.D, C.extra);
     if (c.ficha) { editarFicha(c.ficha.id); return; }
     const corpo = abrirLado(it.nome, `<form class="ge-form cu-form" data-f>
-      <p class="ge-nota">${esc(PR.custoDoItem(it, C.D, C.extra).categoria)} · preço da tabela ${num0(it.preco) ? r$(it.preco) : 'sem preço'} (muda em Produtos do Orçar kit)</p>
+      <p class="ge-nota">${esc(PR.custoDoItem(it, C.D, C.extra).categoria)} · preço da tabela ${num0(it.preco) ? r$(it.preco) : 'sem preço'}</p>
       <label class="ge-campo"><span>Custo de compra por unidade (R$)</span><input inputmode="decimal" name="custo" value="${esc(nBR(it.custo ?? '', 2))}" placeholder="Ex.: 32,00"></label>
-      <p class="ge-nota">É o mesmo custo do cadastro do produto no Orçar kit: mudou aqui, muda lá. Só a equipe vê.</p>
       <div data-m></div>
       <div class="vd-botoes"><span class="espaco"></span><button type="submit" class="btn btn-primary">Salvar custo</button></div></form>`, { subtitulo: 'Custo do produto' });
     const fm = $('[data-f]', corpo);
@@ -239,10 +229,9 @@ export function criarCustos(ctx) {
     const ks = PR.kitsProntos(S.kits || PR.KITS_PRONTOS, C.itens, C.D, C.extra);
     const linhas = ks.map(k => `<tr class="ge-clicavel" data-cu-kit="${esc(k.id)}" tabindex="0"><td>${esc(k.nome)}<small class="cu-sub">${esc([k.caixa?.nome, ...k.linhas.map(l => `${l.qtd > 1 ? `${l.qtd}× ` : ''}${l.nome}`)].filter(Boolean).join(' · '))}</small>${k.fora.length ? ` ${badge('item fora do catálogo', 'ge-badge-manual')}` : ''}${k.faltam.length ? ` ${badge(`falta custo de ${k.faltam.length}`, 'ge-badge-manual')}` : ''}</td>
       <td class="num">${r$(k.custo)}</td><td class="num">${r$(k.preco)}</td><td class="num">${r$(k.taxa + k.imposto)}</td><td class="num ${k.sobra < 0 ? 'fx-neg' : ''}">${k.completo ? r$(k.sobra) : '—'}</td><td class="num">${k.completo ? pct(k.margem) : '—'}</td></tr>`);
-    return cartao('Montagem padrão do kit de presente', mont, { sub: 'O que vai em todo kit além dos produtos e da caixa (papel de seda, card, fita…). A mesma para todos: mudou aqui, todos os kits mudam, inclusive no Orçar kit.' })
+    return cartao('Montagem padrão do kit de presente', mont, { sub: 'O que vai em todo kit além dos produtos e da caixa (papel de seda, card, fita…). A mesma para todos: mudou aqui, todos os kits mudam.' })
       + cartao('Kits prontos da página', tab([{ t: 'Kit' }, { t: 'Custo', num: 1 }, { t: 'Preço', num: 1 }, { t: 'Taxas + imposto', num: 1 }, { t: 'Sobra', num: 1 }, { t: 'Margem', num: 1 }], linhas),
-        { sub: `Os kits prontos de kits.bloomingclub.com.br${S.kits ? ', lidos da página agora' : ''}. Custo = produtos + caixa + montagem padrão. Preço = soma da tabela com a regra do kit (a mesma do Orçar kit). Taxas no cartão. Toque num kit para ver item a item.` })
-      + cartao('Kit que o cliente monta', `<p class="ge-nota">O Orçar kit mostra o custo, a sobra e a margem de cada orçamento com os mesmos custos daqui (cafés pela ficha, revenda pelo custo de compra, caixa com a montagem padrão).</p>${ctx.irPara ? '<div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-cu-orcar>Abrir o Orçar kit</button></div>' : ''}`);
+        { sub: `Os kits prontos de kits.bloomingclub.com.br${S.kits ? ', lidos da página agora' : ''}. Custo = produtos + caixa + montagem padrão. Preço = soma da tabela com a regra do kit. Taxas no cartão. Toque num kit para ver item a item.` });
   }
   function verKit(id) {
     const C = calc(), k = PR.kitsProntos(S.kits || PR.KITS_PRONTOS, C.itens, C.D, C.extra).find(x => x.id === id); if (!k) return;
@@ -252,7 +241,7 @@ export function criarCustos(ctx) {
       ...k.linhas.map(l => ln(l.nome, l.qtd, l.preco, l.unit, l.fonte === 'catalogo' ? 'custo de compra' : l.fonte ? 'pela ficha' : '')),
       ...(k.montagem ? [ln(k.montagem.nome, 1, null, k.montagem.custo, 'a mesma em todos os kits')] : [])];
     const regra = R.acrescimo ? `Cafés somam ${r$(R.cafes)}, abaixo de ${r$(120)}: a regra do kit soma ${r$(R.preco - R.base)} (${r$(R.base)} → ${r$(R.preco)}).` : R.taxa ? `Taxa de montagem de ${r$(R.taxa)}.` : `Cafés somam ${r$(R.cafes)}: vale a soma da tabela.`;
-    abrirLado(k.nome, `${k.fora.length ? '<p class="ge-nota cu-aviso">Um item deste kit não está mais no catálogo do Orçar kit; o kit sai da página até ser trocado.</p>' : ''}
+    abrirLado(k.nome, `${k.fora.length ? '<p class="ge-nota cu-aviso">Um item deste kit não está mais no catálogo; o kit sai da página até ser trocado.</p>' : ''}
       ${tab([{ t: 'Item' }, { t: 'Qtd.', num: 1 }, { t: 'Preço', num: 1 }, { t: 'Custo', num: 1 }], corpo)}
       <p class="ge-nota">${esc(regra)}</p>
       <p class="ge-nota cu-margem">Preço ${r$(k.preco)} − custo ${r$(k.custo)} − cartão e imposto ${r$(k.taxa + k.imposto)} = <b>${r$(k.sobra)}</b>${k.preco ? ` (${pct(k.margem)})` : ''}${k.completo ? '' : '. Falta o custo de algum item, a sobra está maior do que é.'}</p>`, { subtitulo: 'Kit pronto' });
@@ -362,7 +351,6 @@ export function criarCustos(ctx) {
     const bProd = ctx.pode() && !S.basesProd ? PR.basesQueFaltam(C.D, { agora: new Date().toISOString() }) : [];
     if (bProd.length) { S.basesProd = true; gravar(bProd, ''); }
     sincronizar(C);
-    sincronizarCatalogo(C);
     const corpo = { geral: vGeral, assinaturas: vAssinaturas, produtos: vProdutos, kits: vKits, drip: vDrip, insumos: vInsumos, taxas: vTaxas, vendas: vVendas }[S.aba](C);
     const y = window.scrollY;
     el.innerHTML = `<div class="ge-pagina cu-pagina">
@@ -383,7 +371,6 @@ export function criarCustos(ctx) {
     abrirCom('[data-cu-item]', b => editarItem(b.dataset.cuItem));
     abrirCom('[data-cu-kit]', b => verKit(b.dataset.cuKit));
     $$('[data-cu-mat]', el).forEach(b => b.addEventListener('click', () => { S.mat = b.dataset.cuMat; render(); }));
-    $('[data-cu-orcar]', el)?.addEventListener('click', () => ctx.irPara?.('orcar'));
     $('[data-cu-nova-ficha]', el)?.addEventListener('click', () => editarFicha(''));
     $('[data-cu-novo-insumo]', el)?.addEventListener('click', () => editarInsumo(''));
     $('[data-cu-busca]', el)?.addEventListener('input', e => { S.busca = e.target.value; const p = e.target.selectionStart; render(); const i = $('[data-cu-busca]', area()); i?.focus(); i?.setSelectionRange(p, p); });
@@ -619,7 +606,7 @@ export function criarCustos(ctx) {
     if (!ctx.pode() || !st?.onFluxo) return [];
     S.itens = null;
     const fins = [st.onFluxo('custos', m => { S.docs = m; memo = null; if (visivel()) render(); }, err => { S.erro = err; S.docs = undefined; if (visivel()) render(); })];
-    // produtos do Orçar kit (cafés, revenda e caixas): os mesmos do catálogo
+    // catálogo (cafés, revenda e caixas): coleção "itens", só leitura aqui, menos o custo de compra
     if (st.onColecao) fins.push(st.onColecao('itens', l => { S.itens = l || []; memo = null; if (visivel()) render(); }, () => { S.itens = []; if (visivel()) render(); }));
     return fins;
   }

@@ -1,6 +1,6 @@
 // Service worker: guarda o app no aparelho para abrir rápido e funcionar sem internet.
 // Ao publicar uma nova versão, aumente o número abaixo.
-const VERSAO = 'producao-v124';
+const VERSAO = 'producao-v125';
 const ARQUIVOS = [
   './',
   'index.html',
@@ -13,7 +13,6 @@ const ARQUIVOS = [
   'musica.js',
   'moedores.js',
   'store.js',
-  'kits.js',
   'custos.js', 'custos/modelo.js', 'custos/produtos.js',
   'notas.js',
   'financeiro.js', 'atendimento.js', 'kits-painel.js',
@@ -26,7 +25,6 @@ const ARQUIVOS = [
   'fluxo.js', 'fluxo/calculo.js', 'fluxo/importar.js', 'fluxo/relatorios.js', 'fluxo/chaves.js', 'fluxo/rotina.js', 'fluxo/motor.js', 'fluxo/integra.js', 'fluxo/dre.js', 'fluxo/revisao.js', 'fluxo/projetado.js', 'fluxo/conferencia.js', 'dre.js',
   'tema.css',
   'acesso.js',
-  'regras-kit.js',
   'config.js',
   'manifest.webmanifest',
   'marca/logo-blooming-club.svg',

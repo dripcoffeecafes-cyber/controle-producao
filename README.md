@@ -108,7 +108,7 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
 | `graficos.js` | Gráficos em SVG sem biblioteca: colunas empilhadas, ranking, barra de partes, dica ao tocar |
 | `tema.css` | Visual do sistema de gestão (entra depois do `styles.css`) |
 | `producao-dash.js` | Painel do topo da Produção (números, entregas dos próximos 14 dias, etapas); só lê os pedidos |
-| `dash.js` | Peças do painel do topo de Notas, Produtos e Extração (números, cartões, barras); só contam o que cada tela já tem, nada é gravado |
+| `dash.js` | Peças do painel do topo de Notas e Extração (números, cartões, barras); só contam o que cada tela já tem, nada é gravado |
 | `gestao/index.html` | O endereço `/gestao` abre o app |
 | `fluxo.js` | Área Fluxo de caixa (telas, migração do painel antigo, importação de extratos, conciliação automática do Pagar.me e do Mercado Pago) |
 | `fluxo/calculo.js` | Contas do fluxo: saldos, previstos, resultado do mês, leitura da cópia do painel (funções puras) |
@@ -122,7 +122,6 @@ Se cadastrou pedidos antes de configurar o Firebase, abra o app no mesmo aparelh
 | `fluxo/conferencia.js` | Conferência automática: o número da tela contra o número pronto da fonte, e o aviso que junta com a do coletor (funções puras) |
 | `navegacao.js` | Navegação no celular: barra de baixo, Mais, seta de voltar e pilha de telas |
 | `acesso.js` | Login (e-mail e senha ou Google), perfis da equipe e acesso à Gestão |
-| `kits.js`, `regras-kit.js` | Orçar kit e Produtos; regra de preço do kit |
 | `notas.js` | Área Notas (anotações e pendências) |
 | `extracao.js`, `balanca.js`, `receitas.js`, `estudio.js`, `moedores.js`, `musica.js` | Área Extração: balança Timemore por Bluetooth, receitas, moedores e música de fundo |
 | `test/` | Testes automáticos (ver "Testes das contas de dinheiro") |
@@ -133,24 +132,18 @@ No ar desde 07/12/2026. Cada tela mantém tudo o que já fazia; o painel só mos
 
 - **Produção:** ver "Painel no topo" acima.
 - **Notas:** pendentes, atrasadas, para os próximos 7 dias, anotações e pendências feitas em 30 dias; pendências por prazo e por etiqueta.
-- **Produtos:** quantos produtos (caixas e itens), sem foto e sem preço; por categoria e o que falta no cadastro. Não sugere nem muda preço.
 - **Custos:** refeita do zero em 08/12/2026 e passou para a Gestão (só sócios); ver a seção "Custos" abaixo.
 - **Extração:** preparos salvos, proporção, tempo e nota médios; preparos por método e cafés mais preparados.
-- **Orçar kit:** segue como tela de montagem (caixa, itens, enviar), no visual novo, sem painel: lá o que importa é o kit que está sendo montado.
 
 ## Página do cliente (Monte seu kit): retirada em 12/12/2026
 
-Adriano, 12/12/2026: "Pode retirar e apagar esse segmento". Saíram a página pública `kit/` (o endereço `/kit/` não abre mais), a tela "Pedidos da página" (a antiga Leads), o bloco "Página do cliente" em Ajustes e a marca "Mostrar na página do cliente" nos produtos. No Firestore saem as coleções `catalogo` (cópia pública dos produtos) e `solicitacoes` (pedidos da página), as regras das duas e a coleção `leads`; a cópia antes de apagar e a troca das regras estão no README do `gestao-coletor`. Ficam o Orçar kit (montado pela equipe) e os custos dos kits de presente em Custos.
+Adriano, 12/12/2026: "Pode retirar e apagar esse segmento". Saíram a página pública `kit/` (o endereço `/kit/` não abre mais), a tela "Pedidos da página" (a antiga Leads), o bloco "Página do cliente" em Ajustes e a marca "Mostrar na página do cliente" nos produtos. No Firestore saem as coleções `catalogo` (cópia pública dos produtos) e `solicitacoes` (pedidos da página), as regras das duas e a coleção `leads`; a cópia antes de apagar e a troca das regras estão no README do `gestao-coletor`. Os custos dos kits de presente ficaram em Custos (o Orçar kit e Produtos saíram depois, em 14/12/2026: ver abaixo).
 
-## Kits de presente (áreas Orçar kit e Produtos)
+## Orçar kit e Produtos: retirados em 14/12/2026
 
-- **Produtos e preços:** cada produto tem foto, categoria (Cafés, Acessórios, Xícaras ou Caixas), preço de venda e custo opcional. O preço pode ser trocado direto na lista, para a atualização do mês.
-- **Caixas:** são os produtos da categoria Caixas (antiga "Outros"; os documentos salvos não mudam). Cada caixa tem duas fotos: a foto do item (aparece entre os itens do kit) e a foto principal do orçamento (campo `fotoPrincipal`, o kit montado com a caixa). Dá para usar como principal uma foto da coleção antiga `caixas`, que fica só para leitura.
-- **Regra dos cafés:** se os produtos da categoria Cafés no kit somam menos de R$ 120, o valor do kit sobe 10%. Com R$ 120 ou mais em cafés, vale o preço cadastrado de cada item. Kit sem café também leva os 10%.
-- **Montar kit:** escolha a caixa, depois os itens (+ / −), a quantidade de kits e o desconto. O valor soma a caixa e os itens; a margem aparece só para a equipe.
-  - **Gerar imagem:** cria a imagem para o cliente ("Kit Blooming Club Cafés", caixa, foto principal 4:3 com a legenda de demonstração, itens em cartões com foto e quantidade, valores). Com até 5 itens a imagem tem 1080×1440 (3:4); com mais itens entra mais uma linha de cartões e a imagem cresce em altura, sem mexer na foto principal. Dá para enviar direto pelo compartilhar do celular, baixar ou copiar o texto.
-  - **Criar pedido:** abre o pedido já com cliente, descrição e valor.
-- Os dados ficam em `equipes/{chave}/caixas` e `equipes/{chave}/itens`, cobertos pelas mesmas regras do Firestore.
+Adriano, 14/12/2026: "Pode retirar o segmento orçar kit e produtos do erp". Os kits de presente passaram para o projeto Kits (área **Kits**, o Painel dos kits num quadro) e o resumo do que as duas telas faziam ficou com aquele projeto. Saíram as telas Orçar kit (montar o kit, gerar a imagem para o cliente, criar pedido a partir do orçamento) e Produtos (cadastro com foto, categoria, preço e custo), o `kits.js`, o `regras-kit.js` (a regra de preço do kit foi para `custos/produtos.js`, que é quem ainda usa) e a gravação automática de `custoCalc` / `custoMontagem` nos `itens`, que só servia ao Orçar kit.
+
+Nada foi apagado no Firestore: `equipes/{chave}/itens` (catálogo) e `equipes/{chave}/caixas` (fotos antigas) continuam lá. A tela **Custos** segue lendo os `itens` (catálogo de cafés e revenda, kits prontos e custo de cada venda) e grava só o custo de compra digitado ali. O preço dos itens não é mais editado no app (preço é da tabela do Adriano; os campos `custoCalc`, `custoMontagem` e `fotoPrincipal` ficaram nos documentos, sem uso).
 
 ## Gestão (Painel, Vendas, Clientes, Recebíveis, Venda direta)
 
@@ -167,7 +160,7 @@ Sistema de gestão dos sócios, dentro deste mesmo app (mesmo login, mesmo ender
 ### Navegação no celular (08/12/2026)
 
 Pedido do Adriano: no celular ele não sabia onde estava, como voltar à tela anterior, e o app parecia "abrir em qualquer lugar". Regras (código em `navegacao.js`, ligado em `app.js` na seção "Navegação no celular"; estilo em `tema.css`, bloco "Navegação no celular"):
-- **Barra de baixo com 5 itens fixos**, sempre na mesma ordem, com a tela aberta marcada por uma pílula atrás do ícone. Sócios: Painel, Vendas, Fluxo, Produção, Mais. Equipe (sem o financeiro): Produção, Orçar kit, Produtos, Notas, Mais (`data-barra="g"` / `"e"` nos botões). Tocar de novo no item aberto sobe ao topo da tela.
+- **Barra de baixo com 5 itens fixos**, sempre na mesma ordem, com a tela aberta marcada por uma pílula atrás do ícone. Sócios: Painel, Vendas, Fluxo, Produção, Mais. Equipe (sem o financeiro): Produção, Kits, Notas, Extração, Mais (desde a v125, 14/12/2026) (`data-barra="g"` / `"e"` nos botões). Tocar de novo no item aberto sobe ao topo da tela.
 - **Nada alarga a página no celular** (`tema.css`, perto de `.ge-f-periodo`): o período dos filtros (atalho + duas datas) passava da largura da tela, a página ficava mais larga e a barra de baixo saía da vista ao rolar em Vendas (Adriano, 13/12/2026). O período quebra em duas linhas e `#app` corta qualquer sobra para os lados.
 - **A barra fica fora do topo no celular** (`app.js`, `lugarDaBarra`): o topo gruda no alto da tela e, com a barra dentro dele, o iPhone às vezes deixava de desenhá-la ao trocar de tela (ex.: Vendas) até rolar (Adriano, 12/12/2026). No computador ela volta ao menu lateral; a barra tem camada própria (`transform` em `styles.css`).
 - **Mais** abre uma folha com as outras telas em grupos (Gestão, Operação) e **Ajustes**; a engrenagem do topo sai no celular. O Mais fica marcado quando a tela aberta veio dele.
@@ -244,9 +237,8 @@ Substitui o painel Fluxo de Caixa BLOOMING (artefato do claude.ai), com as mesma
 - **Primeira vez:** com `fluxo/banco/custos` vazio, a tela traz os insumos e as fichas da tela antiga (`equipes/<chave>/custos_insumos` e `custos_produtos`, que ficam como estavam) e monta as fichas-base Café 250g (café + pouch + etiqueta), Drip Coffee 1 sachê (10 g + sachê + filtro), Drip Coffee 100g (10 sachês + caixa) e Box de envio padrão (caixa, cards, papel, etiqueta de transporte, mimo; a ficha antiga "Box do Clube (caixa e o que vai junto)" é renomeada ao abrir a tela, `renomearBox`).
 - **Dados:** `fluxo/banco/custos` (um documento por coisa: `i-<id>` insumo, `p-<id>` ficha, `a-<id do plano>` configuração de assinatura, `taxas`, `compras`, `meta`). A regra do Firestore de `fluxo/` já cobre (só sócios).
 - **Outros produtos, revenda e kits (no ar desde 09/12/2026, v91; Adriano, 09/12/2026: "agora precisamos evoluir para os outros produtos e os produtos de revendas e chegar na precificacao dos kits de presente e dos kits de drip coffee ... e precisamos estar preparados para o lançamento de novos produtos, isso deve estar automatizado"):** contas em `custos/produtos.js`.
-  - **Catálogo (Produtos > "Catálogo: cafés e revenda"):** os mesmos produtos do Orçar kit (coleção `itens`). Café e drip usam a ficha do tipo pelo nome (`fichaPeloTipo` em `custos/modelo.js`: pacote 250 g, caixa de drip, drip 1 sachê, drip personalizado caixa com 10); revenda (acessórios, xícaras, caixas) usa o custo de compra digitado (o mesmo campo `custo` do cadastro do Orçar kit; dá para digitar na própria tela Custos). Preço = o da tabela; margem antes de taxas. Produto novo no catálogo entra sozinho.
-  - **Kits de presente:** ficha-base "Montagem padrão do kit de presente" (`papel: 'kit'`, a mesma em todos os kits). Kits prontos de `kits.bloomingclub.com.br/loja.js` (a tela lê o arquivo; sem internet usa a cópia `KITS_PRONTOS`): custo = produtos + caixa + montagem; preço pela regra do kit (`precoDoKit`, a mesma do Orçar kit); taxas no cartão; sobra e margem.
-  - **Orçar kit ligado:** a tela grava em cada item do catálogo `custoCalc` (café e drip, pela ficha) e, nas caixas, `custoMontagem` (a montagem padrão). O Orçar kit usa `custoCalc` quando existe, senão o custo digitado, e soma a montagem no custo da caixa. Os dois campos não vão para o catálogo público.
+  - **Catálogo (Produtos > "Catálogo: cafés e revenda"):** a coleção `itens` (cadastro do antigo Orçar kit; aqui só se grava o custo de compra). Café e drip usam a ficha do tipo pelo nome (`fichaPeloTipo` em `custos/modelo.js`: pacote 250 g, caixa de drip, drip 1 sachê, drip personalizado caixa com 10); revenda (acessórios, xícaras, caixas) usa o custo de compra digitado (campo `custo` do item, digitado na própria tela Custos). Preço = o da tabela; margem antes de taxas. Produto novo no catálogo entra sozinho.
+  - **Kits de presente:** ficha-base "Montagem padrão do kit de presente" (`papel: 'kit'`, a mesma em todos os kits). Kits prontos de `kits.bloomingclub.com.br/loja.js` (a tela lê o arquivo; sem internet usa a cópia `KITS_PRONTOS`): custo = produtos + caixa + montagem; preço pela regra do kit (`precoDoKit` em `custos/produtos.js`: cafés abaixo de R$ 120 somam 10%); taxas no cartão; sobra e margem.
   - **Drip personalizado:** uma ficha por material (`sache-kc`, `sache-kp`, `sache-bp`: café 10 g + filtro + sachê + 2 lados impressos, a arte na frente e o fundo padrão no verso; o Kraft Clássico usa o Drip de 1 sachê) e "Embalagem e envio do pedido de drip" (`pedido-drip`, uma por pedido: "Caixa de envio dos drips (50 sachês)", uma a cada 50 sachês (`SACHES_POR_CAIXA`), e "Cartão de envio A6", um por pedido; do briefing do projeto da Drip: "Os 50 drips vão em uma caixa, com o cartão de envio A6"). Margem em cada faixa da tabela do site (personalizado e arte pronta/com o seu texto, por material) e do Kit de Natal (20 sachês: 12 kraft premium + 8 branco premium). A tabela é lida de `driplabel.bloomingclub.com.br` (`catalogo/modelos.json` e a constante `M` da página inicial); sem internet vale a cópia `TABELA_DRIP` de 09/12/2026. Custo por sachê na menor quantidade da faixa, com a embalagem do pedido (caixas para essa quantidade + cartão) dividida pelos sachês.
   - **Vendas:** item sem ficha ligada usa a ficha do tipo ou o custo de compra do catálogo (selo "pelo tipo"); só fica "sem ficha" o que não dá para reconhecer.
   - **Bases criadas uma vez por versão** (`basesQueFaltam`, marca `meta.basesV`; só acrescenta o que falta e só ajusta o que ninguém mexeu): insumos Sachê 10x15 Kraft Premium, Branco Premium, Caixa de envio dos drips (50 sachês) e Cartão de envio A6 com custo em branco (Adriano, 09/12/2026: "Os produtos, eu cadastro depois"; a tela avisa o que falta), as três fichas de sachê, a embalagem do pedido de drip (caixa + cartão), o Drip personalizado (caixa com 10) e a montagem padrão do kit (papel de seda + card).
@@ -295,6 +287,7 @@ Substitui o painel Fluxo de Caixa BLOOMING (artefato do claude.ai), com as mesma
 
 Um lugar só para os commits de volta (as regras ficam nos assuntos acima, sem número de versão de volta). Para voltar a uma versão: pôr o `main` no commit da tabela, com o ok do Adriano, e subir a versão do `sw.js`.
 
+- **v125 (14/12/2026, Orçar kit e Produtos retirados):** saem as telas Orçar kit e Produtos; na barra de baixo da equipe entram Kits e Extração; a coleção `itens` fica no banco e a tela Custos segue lendo (assunto "Orçar kit e Produtos: retirados" acima). Voltar = v124 `6f47ee4`.
 - **v124 (13/12/2026, faturamento igual no card e no gráfico):** venda com data por vir só entra nas vendas quando o dia chega, então o card do mês, o Por canal e a barra do mês no gráfico mostram o mesmo valor (assunto "Data da venda" acima). Voltar = v123 `72bde07`.
 - **v123 (13/12/2026, menu lateral rola):** no computador o menu lateral rola para baixo quando a tela é baixa, e o botão Mais (do celular) sai dele (assunto "Onde fica no menu" acima). Voltar = v122 `9d2f970`.
 - **v122 (13/12/2026, Resumo sem repetição):** saem do topo do Fluxo > Resumo os quadros Carteira, Faturas de cartão e Atrasados e o total a liberar do Disponível hoje, que repetiam Contas e cartões e o quadro Atrasados (assunto "Fluxo de caixa" acima). Voltar = v121 `29c6113`.

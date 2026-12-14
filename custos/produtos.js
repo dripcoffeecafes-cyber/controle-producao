@@ -5,17 +5,30 @@
 // Funções puras, para a tela (custos.js) e para os testes no node. Mesma regra de sempre: preço é da tabela do Adriano;
 // aqui só aparece o custo e a margem sobre o preço que já existe. Nada sugere nem muda preço.
 //
-// - Catálogo (itens do Orçar kit, coleção "itens"): cafés usam a ficha do tipo (pacote 250 g, caixa de drip, drip 1 sachê,
+// - Catálogo (coleção "itens", o cadastro do antigo Orçar kit): cafés usam a ficha do tipo (pacote 250 g, caixa de drip, drip 1 sachê,
 //   drip personalizado), herdando o café e a embalagem; revenda (acessórios, xícaras, caixas) usa o custo digitado no catálogo.
 //   Produto novo no catálogo entra sozinho.
 // - Kit de presente = itens + caixa + a "Montagem padrão do kit de presente" (uma ficha só, igual para todos os kits: mudou ela,
-//   todos os kits mudam). Preço pela regra do kit (regras-kit.js), igual ao Orçar kit.
+//   todos os kits mudam). Preço pela regra do kit (precoDoKit, logo abaixo).
 // - Drip da Drip Coffee Label: uma ficha por material (sachê impresso), mais a embalagem do pedido, e a margem em cada faixa
 //   da tabela do site (personalizado, arte pronta e com o seu texto, Kit de Natal).
 import { num, sa, custoFicha, custoLinhas, custoDoNome, taxasDaVenda } from './modelo.js';
-import { categoriaDe, ehCaixa, precoDoKit } from '../regras-kit.js';
 
 const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
+
+// Regra do kit de presente (veio do Orçar kit, retirado em 14/12/2026; o catálogo continua na coleção "itens").
+// Categorias fixas: um produto na categoria Caixas é a caixa do kit. Drip vira Cafés; outra categoria antiga vira Caixas.
+const CAIXAS = 'Caixas', CATEGORIAS = ['Cafés', 'Acessórios', 'Xícaras', CAIXAS];
+export const categoriaDe = c => CATEGORIAS.includes(c) ? c : (c === 'Drip' ? 'Cafés' : CAIXAS);
+// Regra dos cafés: se os cafés do kit somam menos de R$ 120, o valor do kit sobe 10% (kit sem café também).
+const LIMITE_CAFES = 120, ACRESCIMO_CAFES = 10;
+// linhas: [{ preco, qtd, categoria }] -> valor do kit (antes de desconto) e o detalhe da regra dos cafés
+export function precoDoKit(linhas, precoCaixa) {
+  const base = r2(linhas.reduce((s, l) => s + (Number(l.preco) || 0) * l.qtd, 0) + (Number(precoCaixa) || 0));
+  const cafes = r2(linhas.filter(l => categoriaDe(l.categoria) === 'Cafés').reduce((s, l) => s + (Number(l.preco) || 0) * l.qtd, 0));
+  const acrescimo = cafes < LIMITE_CAFES ? ACRESCIMO_CAFES : 0;
+  return { base, cafes, acrescimo, preco: r2(base * (1 + acrescimo / 100)) };
+}
 export const fichaPorPapel = (D, papel) => [...D.fichas.values()].find(f => f.papel === papel) || null;
 
 // ---------- fichas-base que faltam (criadas uma vez; ele confere e muda) ----------
@@ -79,7 +92,7 @@ export function basesQueFaltam(D, { agora = '' } = {}) {
   return ops;
 }
 
-// ---------- catálogo (itens do Orçar kit) ----------
+// ---------- catálogo (coleção "itens") ----------
 export function custoDoItem(item, D, extra = {}) {
   const cat = categoriaDe(item?.categoria);
   const c = custoDoNome(item?.nome, D, extra, { catalogo: [item], categoria: cat });
@@ -92,21 +105,6 @@ export function catalogoComCusto(itens = [], D, extra = {}) {
     return { item: i, ...c, preco, margem: preco && c.custo != null ? (preco - c.custo) / preco : null };
   }).sort((a, b) => a.categoria.localeCompare(b.categoria, 'pt-BR') || String(a.item.nome).localeCompare(String(b.item.nome), 'pt-BR'));
 }
-// o que o Orçar kit lê: custo que vem das fichas (cafés) e o custo da montagem padrão em cada caixa. Só o que mudou.
-export function custosParaCatalogo(itens = [], D, extra = {}) {
-  const mont = fichaPorPapel(D, 'kit'), vMont = mont ? r2(custoFicha(mont, D, extra).total) : '';
-  const out = [];
-  for (const i of itens) {
-    if (!i?.id) continue;
-    const c = custoDoItem(i, D, extra);
-    const calc = c.fonte === 'ficha' || c.fonte === 'tipo' ? c.custo : '';
-    const montagem = ehCaixa(i) ? vMont : '';
-    const igual = (a, b) => (a === '' || a == null ? '' : r2(a)) === (b === '' || b == null ? '' : r2(b));
-    if (!igual(i.custoCalc, calc) || !igual(i.custoMontagem, montagem)) out.push({ ...i, custoCalc: calc, custoMontagem: montagem });
-  }
-  return out;
-}
-
 // ---------- kits de presente ----------
 // Kits prontos da página do kit (cópia de kits.bloomingclub.com.br/loja.js em 09/12/2026; a tela lê a página quando dá).
 export const KITS_PRONTOS = [
