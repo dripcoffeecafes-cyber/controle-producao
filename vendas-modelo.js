@@ -78,6 +78,22 @@ export function mesmaVendaDireta(d, b) {
 }
 const dias = (a, b) => Math.abs((new Date(`${a}T12:00:00`) - new Date(`${b}T12:00:00`)) / 864e5);
 
+// Pedido lançado à mão na Betalabs (sem canal da loja, fora assinatura) pode ser pago por Pix, depósito ou TED no Sicredi
+// ou por um link de cartão gerado direto na Pagar.me (Adriano, 14/12/2026: o pedido 736 da Valéria Nieto, de 12/12, foi
+// pago pelo link em 14/12 e contava duas vezes). O link não leva a transação para a Betalabs, então o pagamento é
+// reconhecido assim: mesmo cliente (primeiro e último nome, sem acento), mesmo valor (total ou valor pago com juros
+// do parcelamento) e pago de 3 dias antes até 30 dias depois do pedido. É a mesma venda: conta uma vez, pelo Pagar.me.
+const nomes = t => semAcento(t).replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean);
+export const pedidoManual = b => !b?.canal && !b?.assinatura?.id && !(b?.assinaturas || []).length;
+export function linkDoPedidoManual(b, p) {
+  const nb = nomes(b?.cliente?.nome), np = nomes(p?.cliente?.nome);
+  if (!nb.length || !np.length || nb[0] !== np[0] || nb.at(-1) !== np.at(-1)) return false;
+  const t = Math.round(n(b.total) * 100);
+  if (!(t > 0) || (Math.round(n(p.total) * 100) !== t && Math.round(n(p.pago) * 100) !== t)) return false;
+  const d = (new Date(`${p.data}T12:00:00`) - new Date(`${b.data}T12:00:00`)) / 864e5;
+  return d >= -3 && d <= 30;
+}
+
 // Lista única de vendas pagas. Pagar.me: pedidos com status paid. Mercado Pago: aprovados,
 // menos o que foi estornado, e só o que a empresa recebeu (compras e tarifas ficam de fora).
 // Betalabs: junta com o Pagar.me sem contar duas vezes (regra acima).
@@ -98,7 +114,7 @@ export function vendasDe(docs = {}, diretas = [], { ate = '' } = {}) {
           canal: itens.some(i => ehClube(i.nome)) ? 'clube' : 'loja',
           valor, liquido: null, forma: p.forma || null, itens,
           cliente: null, // o cliente vem só da Betalabs (quando o pedido casa com ela)
-          fonte: 'Pagar.me', manual: false, situacao: 'Paga', ref: String(p.id),
+          fonte: 'Pagar.me', manual: false, situacao: 'Paga', ref: String(p.id), _pg: p,
         };
         lista.push(v); doPagarme.push(v);
         for (const c of p.cobrancas || []) if (c.transacao) porTransacao.set(String(c.transacao), v);
@@ -182,6 +198,11 @@ export function vendasDe(docs = {}, diretas = [], { ate = '' } = {}) {
       .filter(x => !usados.has(x) && Math.abs(x.valor - total) < 0.01 && dias(x.data, b.data) <= 1)
       .sort((x, y) => dias(x.data, b.data) - dias(y.data, b.data))[0] : null;
     if (v) { juntar(v, b); continue; }
+    // pedido manual pago pelo link de cartão da Pagar.me (regra em linkDoPedidoManual)
+    const link = pedidoManual(b) ? doPagarme
+      .filter(x => !usados.has(x) && linkDoPedidoManual(b, x._pg))
+      .sort((x, y) => dias(x.data, b.data) - dias(y.data, b.data))[0] : null;
+    if (link) { juntar(link, b); continue; }
     if (!betalabsPago(b) || total <= 0) continue;
     const d = diretas.find(x => !x.betalabs && mesmaVendaDireta(x, b));
     if (d) { d.betalabs = String(b.id); if (b.cliente?.id) d.cliente = { id: `bl:${b.cliente.id}`, nome: b.cliente.nome || 'Cliente sem nome' }; continue; }
@@ -196,6 +217,7 @@ export function vendasDe(docs = {}, diretas = [], { ate = '' } = {}) {
       fonte: 'Betalabs', manual: false, situacao: String(b.status || 'Paga'), ref: String(b.id),
     });
   }
+  for (const v of doPagarme) delete v._pg;
   return (ate ? lista.filter(v => v.data <= ate) : lista).sort((a, b) => a.data.localeCompare(b.data));
 }
 

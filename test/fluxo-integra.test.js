@@ -65,3 +65,17 @@ test('previsto manual vivo segura a assinatura do mês; tirado da previsão, o P
   assert.equal(depois.itens.length, 1); assert.equal(depois.itens[0].id, '20261205-b118');
   assert.equal(depois.itens[0].depois.valor, 139); assert.equal(depois.itens[0].depois.fonte, 'betalabs-assinatura');
 });
+
+// Adriano, 14/12/2026: pedido manual pode ser pago por Pix/depósito/TED no Sicredi ou por link de cartão da Pagar.me.
+test('pedido manual pago pelo link da Pagar.me não vira a receber no Sicredi; sem pagamento ainda, fica previsto no Sicredi mesmo marcado cartão', () => {
+  const p = ped(736, { canal: null, formaTipo: 'credit card', total: 497.89, data: '2026-12-12', cliente: { id: 9, nome: 'Valéria Nieto' } });
+  const link = { id: 'or_link', status: 'paid', data: '2026-12-14', total: 497.89, pago: 497.89, cliente: { nome: 'Valeria nieto' } };
+  assert.equal(desejadosPedidosBetalabs({ pedidos: [p], pagarme: [link] }).length, 0);
+  const aguardando = desejadosPedidosBetalabs({ pedidos: [p], pagarme: [{ ...link, status: 'pending' }] });
+  assert.equal(aguardando.length, 1);
+  assert.equal(aguardando[0].doc.conta, 'sicredi');
+  // Pix ou depósito manual pago pelo link: também sai do Sicredi
+  assert.equal(desejadosPedidosBetalabs({ pedidos: [{ ...p, formaTipo: 'payment on shipping', pagamento: 'Deposito' }], pagarme: [link] }).length, 0);
+  // um link paga um pedido só
+  assert.equal(desejadosPedidosBetalabs({ pedidos: [p, { ...p, id: 737 }], pagarme: [link] }).length, 1);
+});

@@ -11,6 +11,8 @@
 //    pela Betalabs): ver desejadosPedidosBetalabs(). Dono, 08/12/2026: "tudo que a gente fizer na Beta Labs ali conta";
 //    o dinheiro cai na Pagar.me se for cartão ou boleto, ou no Sicredi se for Pix, um pouco menor por causa da taxa.
 
+import { pedidoManual, linkDoPedidoManual } from '../vendas-modelo.js';
+
 export const CONTA_FLUXO = { sicredi: 'sicredi', itau: 'carteira', dinheiro: 'carteira', outra: 'carteira' };
 const FORMA_DA_CONTA = { sicredi: 'pix', itau: 'transferencia', dinheiro: 'dinheiro', outra: 'outro' };
 const NOME_CONTA_VD = { sicredi: 'Pix no Sicredi', itau: 'Itaú do sócio', dinheiro: 'dinheiro', outra: 'outra conta' };
@@ -55,32 +57,42 @@ export function desejadosVendas({ diretas = [], hoje, desde = INTEGRA_DESDE }) {
 // na entrega, depósito, pedido manual) caem no Sicredi: vira previsto no Sicredi e só passa a realizado quando o extrato
 // mostra o dinheiro (conciliação na importação, ou Recebido > "É este"). Pedido de assinatura fica com as assinaturas (motor).
 // O "pago" da Betalabs não decide nada: em pedido manual a loja quase nunca marca pago, e quem confirma é o extrato.
+// Pedido lançado à mão (sem canal) pode ser pago por Pix, depósito ou TED no Sicredi ou por link de cartão gerado direto na
+// Pagar.me, qualquer que seja a forma escrita no pedido (Adriano, 14/12/2026). Pago pelo link (mesmo cliente e valor, regra
+// linkDoPedidoManual em vendas-modelo.js): o recebível da Pagar.me já é o a receber e o previsto no Sicredi sai. Ainda sem
+// pagamento: fica previsto no Sicredi, mesmo marcado cartão, até o dinheiro aparecer no extrato ou o link ser pago.
 // Pedido negado ou cancelado não entra; se sair da Betalabs ou for cancelado depois, o previsto criado aqui sai.
 export const BL_PEDIDOS_DESDE = '2026-12-01'; // os anteriores já estão no fluxo pelos extratos e pelo painel antigo
 const NEGADO = /negad|cancel|reembols|estorn|devolv/i;
 const CARTAO = t => /credit|cr[eé]dito|card|cart/i.test(String(t || ''));
 const BOLETO = t => /slip|boleto/i.test(String(t || ''));
-export function desejadosPedidosBetalabs({ pedidos = [], desde = BL_PEDIDOS_DESDE }) {
-  const out = [], vistos = new Set();
+export function desejadosPedidosBetalabs({ pedidos = [], pagarme = [], desde = BL_PEDIDOS_DESDE }) {
+  const out = [], vistos = new Set(), links = new Set();
+  const pagos = pagarme.filter(x => x?.status === 'paid' && x.data);
   for (const p of pedidos) {
     if (!p?.id || vistos.has(String(p.id))) continue; vistos.add(String(p.id));
     if (p.assinatura || (p.assinaturas || []).length) continue;           // assinatura: fica com o motor
     if (!p.data || p.data < desde || NEGADO.test(p.status || '')) continue;
     const forma = `${p.formaTipo || ''} ${p.pagamento || ''}`;
-    if (CARTAO(forma)) continue;                                          // cartão: o recebível da Pagar.me já é o a receber
+    const manual = pedidoManual(p) && !p.transacao;
+    if (CARTAO(forma) && !manual) continue;                               // cartão: o recebível da Pagar.me já é o a receber
     const boleto = BOLETO(forma);
+    if (manual && !boleto) {                                              // pago pelo link de cartão da Pagar.me: não é a receber no Sicredi
+      const link = pagos.filter(x => !links.has(x.id) && linkDoPedidoManual(p, x))
+        .sort((x, y) => Math.abs(Date.parse(x.data) - Date.parse(p.data)) - Math.abs(Date.parse(y.data) - Date.parse(p.data)))[0];
+      if (link) { links.add(link.id); continue; }
+    }
     const valor = Math.round(Number(p.total || 0) * 100) / 100; if (!(valor > 0)) continue;
     const quem = p.cliente?.nome ? String(p.cliente.nome).trim() : '';
     const itens = (p.itens || []).map(i => `${i.qtd || 1}x ${i.nome || 'item ' + (i.produto || '')}`.trim()).join(', ');
-    const manual = !p.canal; // pedido lançado à mão na Betalabs (nota, kit, B2B); com canal = loja do site
     out.push({ k: `bl-${p.id}`, doc: {
-      tipo: 'entrada', categoria: manual ? 'vendas-b2b' : 'vendas-avulsas', conta: boleto ? 'pagarme' : 'sicredi', valor,
+      tipo: 'entrada', categoria: pedidoManual(p) ? 'vendas-b2b' : 'vendas-avulsas', conta: boleto ? 'pagarme' : 'sicredi', valor,
       data: p.pagoEm && p.pagoEm >= p.data ? p.pagoEm : p.data, status: 'previsto', forma: boleto ? 'boleto' : 'pix',
       ...(boleto && p.transacao ? { transacao: String(p.transacao) } : {}),
       ...(quem ? { contraparte: quem } : {}),
       descricao: `Pedido ${p.id} da Betalabs` + (quem ? `: ${quem}` : ''),
       origem: 'integracao', fonte: 'betalabs-pedido', pedidoBetalabs: String(p.id),
-      obs: `Entrou sozinho pelo pedido ${p.id} da Betalabs (${dm(p.data)}, ${p.formaTipo || p.pagamento || 'sem forma'}, ${manual ? 'lançado à mão' : 'loja do site'})`
+      obs: `Entrou sozinho pelo pedido ${p.id} da Betalabs (${dm(p.data)}, ${p.formaTipo || p.pagamento || 'sem forma'}, ${pedidoManual(p) ? 'lançado à mão' : 'loja do site'})`
         + (itens ? `: ${linha1(itens)}` : '') + (boleto ? '. Boleto: fica previsto na Pagar.me até o boleto ser pago; a taxa sai em lançamento próprio.' : '. Fica previsto até o extrato do Sicredi mostrar o dinheiro; a taxa sai em lançamento próprio.'),
     } });
   }

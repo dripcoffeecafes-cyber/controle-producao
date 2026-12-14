@@ -74,3 +74,27 @@ test('venda com data por vir só conta quando o dia chegar (card do mês e gráf
   assert.deepEqual(vendasDe({}, [hoje, futura], { ate: '2026-12-13' }).map(v => v.id), ['vd8']);
   assert.equal(vendasDe({}, [hoje, futura], { ate: '2026-12-20' }).length, 2);
 });
+
+// Adriano, 14/12/2026: pedido manual da Betalabs pago pelo link de cartão da Pagar.me é um pedido só (caso Valéria Nieto).
+test('pedido manual pago pelo link da Pagar.me dias depois conta uma vez (pedido 736 de 12/12, link pago em 14/12)', () => {
+  const link = { id: 'or_link', codigo: 'pl_x', status: 'paid', data: '2026-12-14', total: 497.89, pago: 497.89, forma: 'credit_card',
+    cliente: { id: 'c1', nome: 'Valeria nieto' }, itens: [{ nome: 'Valéria Nieto', qtd: 70, preco: 6.9 }], cobrancas: [{ transacao: '4707788282' }] };
+  const ped = bl(736, 497.89, '2026-12-12', { status: 'Enviada', canal: null, formaTipo: 'credit card', cliente: { id: 9, nome: 'Valéria Nieto' } });
+  const v = vendasDe({ 'pagarme_2026-12': { pedidos: [link] }, 'betalabs_2026-12': { pedidos: [ped] } });
+  assert.equal(v.length, 1);
+  assert.equal(v[0].betalabs, '736');
+  assert.equal(v[0].valor, 497.89);
+  assert.deepEqual(v[0].cliente, { id: 'bl:9', nome: 'Valéria Nieto' });
+  assert.equal(v[0]._pg, undefined);
+});
+
+test('link da Pagar.me de outro cliente, de outro valor ou de mais de 30 dias não junta com o pedido manual', () => {
+  const ped = bl(740, 300, '2026-12-01', { canal: null, cliente: { id: 9, nome: 'Valéria Nieto' } });
+  const link = (nome, total, data) => ({ id: `or_${nome}${total}${data}`, status: 'paid', data, total, pago: total, cliente: { nome }, itens: [], cobrancas: [] });
+  for (const l of [link('Ana Nieto', 300, '2026-12-05'), link('Valeria Nieto', 299, '2026-12-05'), link('Valeria Nieto', 300, '2027-01-05')]) {
+    assert.equal(vendasDe({ 'pagarme_2026-12': { pedidos: [l] }, 'betalabs_2026-12': { pedidos: [ped] } }).length, 2);
+  }
+  // pedido da loja do site (com canal) segue a regra antiga de 1 dia
+  const site = bl(741, 300, '2026-12-01', { canal: 'Loja', cliente: { id: 9, nome: 'Valéria Nieto' } });
+  assert.equal(vendasDe({ 'pagarme_2026-12': { pedidos: [link('Valeria Nieto', 300, '2026-12-05')] }, 'betalabs_2026-12': { pedidos: [site] } }).length, 2);
+});
