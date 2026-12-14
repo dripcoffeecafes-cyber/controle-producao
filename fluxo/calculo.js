@@ -128,6 +128,10 @@ export function calcular(S, hoje, fora = null) {
     if (l.ref < gr.ref) gr.ref = l.ref;
     if (l.atraso > 0) gr.aguard++; else if (!gr.prox || l.data < gr.prox) gr.prox = l.data;
   }
+  // a liberar de cada conta por relatório, de TODO o período (sem o corte do "Planejado até"): o que já foi vendido e ainda
+  // vai cair, menos as taxas e estornos já lançados. Adriano, 14/12/2026: no Resumo, o total a liberar de todas as vendas.
+  const aLiberar = new Map();
+  for (const l of S.lancs) if (l.status === 'previsto' && l.tipo !== 'transferencia' && ehRel(l.conta) && jaVendido(l)) aLiberar.set(l.conta, (aLiberar.get(l.conta) || 0) + (l.tipo === 'entrada' ? l.c : -l.c));
   const pagarF = pagar.filter(l => !ehCartao(l.conta) && !ehRel(l.conta)), receberF = receber.filter(l => !ehCartao(l.conta) && !ehRel(l.conta));
   for (const f of faturas.values()) {
     f.itens.sort(porCompra); f.c = f.sai - f.ent;
@@ -190,7 +194,7 @@ export function calcular(S, hoje, fora = null) {
     for (let i = 1; i <= nd; i++) { const d = ym + '-' + pad(i); am += (real.get(d) || 0) + (prev.get(d) || 0); if (i === 1 || am < p.min) { p.min = am; p.minData = d; } }
     p.c = am; mensal.push(p);
   }
-  return { hoje, horiz, reserva, contas, cMap, catMap, saldos, serie, mensal, saldoHoje, projHoje, movs, meses, pagar, receber, rp: resumo(pagar), rr: resumo(receber), abaixo, menor, lim30, em30: p30 ? p30.c : pr, semConta, semCat, fim };
+  return { hoje, horiz, reserva, contas, cMap, catMap, saldos, serie, mensal, saldoHoje, projHoje, movs, meses, pagar, receber, aLiberar, rp: resumo(pagar), rr: resumo(receber), abaixo, menor, lim30, em30: p30 ? p30.c : pr, semConta, semCat, fim };
 }
 
 // ---------- recortes de A pagar e A receber: o que vence num prazo e o que está atrasado ----------

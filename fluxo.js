@@ -439,9 +439,10 @@ export function criarFluxo(ctx) {
     } catch (e) { vivos = []; }
     return (memoConf = juntar(S.confDoc, vivos, hoje()));
   }
-  // Pagar.me e Mercado Pago: o que já foi vendido e ainda vai cair na conta (a linha "a liberar" de A pagar e receber, sem a
-  // previsão dos próximos meses). Adriano, 13/12/2026: "coloca junto a previsão de entrada já realizada".
-  const aLiberar = (M, id) => M.receber.filter(l => l.relatorio && !l.soPrevisao && (!id || l.conta === id)).reduce((t, l) => t + l.c, 0);
+  // Pagar.me e Mercado Pago: tudo o que já foi vendido e ainda vai cair na conta, de todo o período (M.aLiberar em
+  // fluxo/calculo.js). Adriano, 13/12/2026: "coloca junto a previsão de entrada já realizada"; 14/12: "o valor a liberar
+  // ou receber de todo o periodo, pois é a tela de resumo" (até a v126 seguia o "Planejado até").
+  const aLiberar = (M, id) => Math.max(0, M.aLiberar.get(id) || 0);
   function blocoContas(M) {
     const ult = ultimoMovimento(), CS = new Map(cartoes().map(c => [c.conta, c])), ym = monthOf(hoje());
     const linhas = M.contas.map(c => {

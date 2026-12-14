@@ -100,3 +100,10 @@ test('fatura aberta: despesa recorrente ainda não cobrada fica separada do que 
   const f = faturasDosCartoes(E, HOJE).find(c => c.conta === 'cartao-a').faturas[0];
   assert.equal(f.c, 25500); assert.equal(f.aEntrar, 5500); assert.equal(f.nAEntrar, 1); assert.equal(f.nBanco, 1);
 });
+
+test('a liberar de todo o período, sem o corte do "Planejado até" (Adriano, 14/12/2026)', () => {
+  const d = new Map([...docs, ['j4', L('entrada', '2027-01-08', 250, 'pagarme', { status: 'previsto', chaves: ['pg|2|C|1'] })], ['j5', L('saida', '2027-01-08', 10, 'pagarme', { status: 'previsto', chaves: ['pg|2|T|1'] })]]);
+  const curto = calcular(montarEstado({ contas, categorias, docs: d, config: { geral: { horizonteFim: '2026-12-31' } } }), HOJE);
+  assert.equal(curto.aLiberar.get('pagarme'), 84000); // 600 de dez + 250 − 10 de jan (j2/j3 são só previsão, ficam fora)
+  assert.equal(curto.receber.find(l => l.id === 'rel:pagarme').c, 60000); // A pagar e receber segue o período escolhido
+});
