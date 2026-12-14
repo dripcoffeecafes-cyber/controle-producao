@@ -115,6 +115,7 @@ export function vendasDe(docs = {}, diretas = [], { ate = '' } = {}) {
           valor, liquido: null, forma: p.forma || null, itens,
           cliente: null, // o cliente vem só da Betalabs (quando o pedido casa com ela)
           fonte: 'Pagar.me', manual: false, situacao: 'Paga', ref: String(p.id), _pg: p,
+          transacoes: (p.cobrancas || []).map(c => c.transacao).filter(Boolean).map(String), // liga ao lançamento do fluxo (pg|transação|...)
         };
         lista.push(v); doPagarme.push(v);
         for (const c of p.cobrancas || []) if (c.transacao) porTransacao.set(String(c.transacao), v);
@@ -149,6 +150,7 @@ export function vendasDe(docs = {}, diretas = [], { ate = '' } = {}) {
       valor, liquido: liq, forma: formasP.length > 1 ? 'misto' : formasP[0], itens, cliente: null,
       fonte: 'Mercado Pago', manual: false, situacao: 'Aprovada',
       ref: ps.length > 1 && p.pedido ? String(p.pedido) : String(p.id),
+      pagamentos: ps.map(x => String(x.id)), // liga ao lançamento do fluxo (mpl|pagamento)
     };
     v.mes = v.data.slice(0, 7);
     if (ps.length > 1) v.partes = ps.map(x => ({ id: String(x.id), forma: x.forma || null, valor: valorDe(x), liquido: x.liquido != null ? n(x.liquido) : null }));
@@ -167,6 +169,7 @@ export function vendasDe(docs = {}, diretas = [], { ate = '' } = {}) {
     if (b.assinatura?.id) v.assinatura = String(b.assinatura.id);
     if (doClube(b)) v.canal = 'clube';
     if (b.custo != null) v.custo = n(b.custo);
+    if (b.transacao && !(v.transacoes || []).includes(String(b.transacao))) v.transacoes = [...(v.transacoes || []), String(b.transacao)];
   };
   // A API de pedidos da Betalabs traz de cada item só o código, a quantidade e o preço (sem o nome).
   // Pedido de assinatura (primeira cobrança ou renovação) é do Clube e o item leva o nome do plano.
@@ -219,6 +222,49 @@ export function vendasDe(docs = {}, diretas = [], { ate = '' } = {}) {
   }
   for (const v of doPagarme) delete v._pg;
   return (ate ? lista.filter(v => v.data <= ate) : lista).sort((a, b) => a.data.localeCompare(b.data));
+}
+
+// ---------- venda <-> lançamento do fluxo de caixa ----------
+// Adriano, 14/12/2026: "quando eu clico numa venda ou despesa o sistema levar para as informações ... tudo precisa estar
+// interligado". A venda e o lançamento se acham pelas mesmas marcas que a integração já grava no lançamento:
+// venda direta (int|vd-id), pedido da Betalabs (int|bl-id, pedidoBetalabs), transação da Pagar.me (pg|transação|...),
+// pagamento do Mercado Pago (mpl|id, mpv|id ou o número na observação) e assinatura do Clube (int|ass-id-AAAA-MM).
+// Funções puras: nada é gravado.
+export function marcasDoLancamento(d) {
+  const out = new Set();
+  if (!d) return out;
+  for (const k of d.chaves || []) {
+    let m;
+    if ((m = /^int\|vd-(.+)$/.exec(k))) out.add(`vd:${m[1]}`);
+    else if ((m = /^int\|bl-([^|]+)/.exec(k))) out.add(`bl:${m[1]}`);
+    else if ((m = /^int\|ass-(.+)-\d{4}-\d{2}$/.exec(k))) out.add(`ass:${m[1]}`);
+    else if ((m = /^pg\|([^|]+)\|/.exec(k))) out.add(`pg:${m[1]}`);
+    else if ((m = /^mp[lv]\|(.+)$/.exec(k))) out.add(`mp:${m[1]}`);
+  }
+  if (d.pedidoBetalabs) out.add(`bl:${d.pedidoBetalabs}`);
+  if (/^mercado-?pago$/.test(d.conta || '')) for (const x of `${d.obs || ''} ${d.descricao || ''}`.match(/\b\d{10,13}\b/g) || []) out.add(`mp:${x}`);
+  return out;
+}
+export function marcasDaVenda(v) {
+  const out = new Set();
+  if (!v) return out;
+  if (v.id.startsWith('vd-')) out.add(`vd:${v.id.slice(3)}`);
+  const bl = v.betalabs || (v.id.startsWith('bl-') ? v.id.slice(3) : '');
+  if (bl) out.add(`bl:${bl}`);
+  for (const t of v.transacoes || []) out.add(`pg:${t}`);
+  for (const p of v.pagamentos || (v.id.startsWith('mp-') ? [v.id.slice(3)] : [])) out.add(`mp:${p}`);
+  return out;
+}
+// índice marca -> ids, para achar rápido nos dois sentidos
+export function indicePorMarca(lista, marcasDe) {
+  const ix = new Map();
+  for (const [id, x] of lista) for (const m of marcasDe(x)) (ix.get(m) || ix.set(m, new Set()).get(m)).add(id);
+  return ix;
+}
+export function idsPorMarcas(marcas, indice) {
+  const out = new Set();
+  for (const m of marcas) for (const id of indice.get(m) || []) out.add(id);
+  return [...out];
 }
 
 // ---------- datas ----------

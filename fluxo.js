@@ -13,7 +13,7 @@ import {
   diaNoMes, planoRepeticoes, repeticoesVirtuais, normLanc, vencendoAte, atrasadosDe, noMes, faturasDosCartoes, saldosPorGrupo, resumoDoMes,
 } from './fluxo/calculo.js';
 import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturasBetalabs, planoAssinaturasMes } from './fluxo/integra.js';
-import { diretasDe, CONTAS as CONTAS_VENDA } from './vendas-modelo.js';
+import { diretasDe, CONTAS as CONTAS_VENDA, marcasDoLancamento, indicePorMarca, idsPorMarcas } from './vendas-modelo.js';
 import { colunas, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
 import { conferirNoApp, juntar, htmlConferencia } from './fluxo/conferencia.js';
@@ -1397,6 +1397,7 @@ export function criarFluxo(ctx) {
         <div class="grid2"><label>Competência (opcional)<input type="month" name="competencia"></label><span></span></div>
         </div>
         <div class="fx-origem" id="fxOrigem" hidden><p class="ge-nota" id="fxOrigemTxt"></p><button type="button" class="btn" data-fx-origem>Abrir</button></div>
+        <div class="fx-origem" id="fxLigado" hidden><p class="ge-nota" id="fxLigadoTxt"></p><div class="vd-botoes" id="fxLigadoBotoes"></div></div>
         <label>Observação<input name="obs" autocomplete="off"></label>
         <p class="erro" id="fxErro" role="alert"></p>
       </div>
@@ -1438,6 +1439,44 @@ export function criarFluxo(ctx) {
   const lancDaVenda = vid => { for (const [id, d] of S.col.lancamentos || []) if ((d?.chaves || []).includes(`int|vd-${vid}`)) return [id, d]; return null; };
   // previsto que nasceu sozinho: das regras (gravado ou calculado) ou da integração (vendas e pedidos)
   const autoPrev = d => !!d && d.status === 'previsto' && !d.repeteDe && (d.origem === 'regras' || d.origem === 'integracao' || d.virtual === 'regras');
+  // de onde veio o dinheiro: a venda (ou as vendas) e a assinatura que o lançamento traz (Adriano, 14/12/2026: "tudo precisa
+  // estar interligado"). Quem acha é o Painel (ctx.ligacoes), pelas mesmas marcas que a integração grava no lançamento.
+  function mostrarLigacoes(d) {
+    const box = $('#fxLigado', dlg), bot = $('#fxLigadoBotoes', dlg);
+    let L = null;
+    try { L = d && ctx.ligacoes ? ctx.ligacoes(d) : null; } catch { L = null; }
+    const vs = L?.vendas || [], subs = L?.assinaturas || [];
+    box.hidden = !vs.length && !subs.length;
+    if (box.hidden) { bot.innerHTML = ''; return; }
+    const nomeV = v => `${(v.itens || [])[0]?.nome || 'Venda'}${v.cliente?.nome ? `, ${v.cliente.nome}` : ''}`;
+    $('#fxLigadoTxt', dlg).textContent = vs.length > 1 ? `Este lançamento junta ${vs.length} vendas (${money(vs.reduce((t, v) => t + (Number(v.valor) || 0), 0))}).`
+      : vs.length ? `Venda: ${nomeV(vs[0])}, ${money(vs[0].valor)}.` : 'Veio de uma assinatura do Clube.';
+    const botoes = [];
+    if (vs.length === 1) botoes.push(['Ver a venda', () => ctx.abrirVenda(vs[0].id)]);
+    else if (vs.length > 1) botoes.push([`Ver as ${vs.length} vendas`, () => ctx.abrirVendasDe(vs.map(v => v.id), `${dm(d.data)} · ${d.descricao || 'lançamento'}`)]);
+    for (const sid of subs.slice(0, 2)) botoes.push([subs.length > 1 ? `Assinatura ${sid}` : 'Ver a assinatura', () => ctx.abrirAssinatura(sid)]);
+    bot.innerHTML = botoes.map((b, i) => `<button type="button" class="btn" data-fx-ligado="${i}">${esc(b[0])}</button>`).join('');
+    $$('[data-fx-ligado]', bot).forEach(b => b.addEventListener('click', () => { dlg.close(); botoes[Number(b.dataset.fxLigado)][1](); }));
+  }
+  // o caminho de volta: os lançamentos que trazem uma venda (marcas de marcasDaVenda), para a ficha da venda
+  let ixLanc = null;
+  const linhaLanc = ([id, d]) => ({ id, data: d.data, descricao: d.descricao || '', valor: Number(d.valor) || 0, tipo: d.tipo, status: d.status, conta: nomeConta(d.conta),
+    vendas: [...marcasDoLancamento(d)].filter(m => /^(pg|mp|bl|vd):/.test(m)).length });
+  // lançamentos que passam no teste (ex.: Recebíveis, um dia de uma conta), na ordem da data
+  function lancamentosOnde(teste) {
+    if (!carregado()) return null;
+    return [...S.col.lancamentos].filter(([id, d]) => d && !d.excluido && !d.pulado && teste(d, id))
+      .sort(([, a], [, b]) => (a.data || '').localeCompare(b.data || '')).map(linhaLanc);
+  }
+  function lancamentosDaVenda(marcas) {
+    if (!carregado()) return null;
+    if (!ixLanc || ixLanc.versao !== S.versao) {
+      const vivos = [...S.col.lancamentos].filter(([, d]) => d && !d.excluido && !d.pulado);
+      ixLanc = { versao: S.versao, ix: indicePorMarca(vivos, marcasDoLancamento) };
+    }
+    return idsPorMarcas(marcas, ixLanc.ix).map(id => [id, S.col.lancamentos.get(id)]).filter(([, d]) => d)
+      .sort(([, a], [, b]) => (a.data || '').localeCompare(b.data || '')).map(linhaLanc);
+  }
   function abrirForm(id = null, op = {}) {
     montarDialogo();
     let d = id ? docDe(id) : null;
@@ -1457,6 +1496,7 @@ export function criarFluxo(ctx) {
     $('#fxOrigemTxt', dlg).textContent = pid ? 'Este lançamento entrou sozinho de um pedido da Produção. Para mudar, mude o pedido: o fluxo acompanha.' : '';
     $('[data-fx-origem]', dlg).hidden = !origemAberta; $('[data-fx-origem]', dlg).textContent = 'Abrir o pedido';
     $('#fxSalvar', dlg).hidden = !!pid; bA.hidden = bA.hidden || !!pid;
+    mostrarLigacoes(d);
     // repetir: no lançamento novo (todo mês, todo ano ou em parcelas) e no lançamento-base de uma repetição
     const vez = !!d?.repeteDe, nota = $('#fxNotaRep', dlg);
     $('#fxRepete', dlg).hidden = vez || !!d?.parcelas || virt === 'regras' || (!!d && d.status === 'realizado' && !d.repete);
@@ -1800,5 +1840,5 @@ export function criarFluxo(ctx) {
   const irAba = aba => { S.aba = aba; S.armado = null; };
   // prévia: a cópia de exemplo entra também quando a primeira tela aberta é a DRE
   const garantirDados = () => { if (carregado() && !S.col.contas.size && window.__PREVIA?.fluxoCopia && !S.copiaAuto && !S.ocupado) { S.copiaAuto = true; copiaPrevia(); } };
-  return { conectar, render, conferencia: conferenciaJunta, pendentes: () => pendentes().n, abrirForm, lancarVenda: () => abrirForm(null, { venda: true }), editarVenda, caixa, lancamentos, dados, gravarConfig, irAba, garantirDados };
+  return { conectar, render, conferencia: conferenciaJunta, pendentes: () => pendentes().n, abrirForm, lancamentosDaVenda, lancamentosOnde, lancarVenda: () => abrirForm(null, { venda: true }), editarVenda, caixa, lancamentos, dados, gravarConfig, irAba, garantirDados };
 }

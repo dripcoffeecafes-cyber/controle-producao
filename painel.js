@@ -21,7 +21,7 @@ export function criarPainel(ctx) {
   // ctx: { store: () => store, pode: () => boolean, irPara: area => void, hoje?: () => 'AAAA-MM-DD', toast?: texto => void, quem?: () => nome,
   //        abrirAssinatura?: (id, { voltar }) => void, lancarVenda?: () => void, editarVenda?: idDaVenda => void,
   //        caixa?: () => ({ saldo, pagar7, receber7, atrasados (quantos), atrasadosReceber, atrasadosPagar }) | null }
-  const S = { docs: undefined, receb: undefined, erro: null, periodo: 'mes', canal: '', lanc: [], pedidos: [], versao: 0,
+  const S = { grupos: new Map(), docs: undefined, receb: undefined, erro: null, periodo: 'mes', canal: '', lanc: [], pedidos: [], versao: 0,
     vf: null, vord: { col: 'data', dir: 'desc' }, vlim: 100, vsel: '',
     cf: { busca: '', de: '', ate: '', tipo: [], uf: [], canal: [], totalMin: '', totalMax: '', pedidosMin: '', pedidosMax: '', compra: [], novo: [], voltou: [] }, cord: { col: 'total', dir: 'desc' }, clim: 100, csel: '' };
   const hoje = () => (ctx.hoje ? ctx.hoje() : M.hojeISO());
@@ -85,9 +85,10 @@ export function criarPainel(ctx) {
     let c = null;
     try { c = ctx.caixa?.() || null; } catch { c = null; }
     if (!c) return '';
-    const item = (val, rot, extra = '') => `<div class="ge-clicavel" role="button" tabindex="0" data-ir="fluxo" title="Abrir o Fluxo de caixa"><strong${extra}>${esc(realCompacto(val))}</strong><span>${esc(rot)}</span></div>`;
+    // cada número abre a parte do Fluxo que o forma: saldo e 7 dias no Resumo (Contas e Próximos 7 dias), atrasados em A pagar e receber
+    const item = (val, rot, aba, dica) => `<div class="ge-clicavel" role="button" tabindex="0" data-ir-fluxo="${aba}" title="${esc(dica)}"><strong>${esc(realCompacto(val))}</strong><span>${esc(rot)}</span></div>`;
     return cartao('Caixa', `<div class="ge-mini ge-mini-4 ge-caixa">
-        ${item(c.saldo, 'saldo nas contas')}${item(c.receber7, 'a receber em 7 dias')}${item(c.pagar7, 'a pagar em 7 dias')}<div class="ge-clicavel" role="button" tabindex="0" data-ir="fluxo" title="Atrasados: ${esc(realCompacto(c.atrasadosReceber || 0))} a receber e ${esc(realCompacto(c.atrasadosPagar || 0))} a pagar. Abrir o Fluxo de caixa"><strong${Number(c.atrasados) > 0 ? ' class="ge-atrasado"' : ''}>${Number(c.atrasados) || 0}</strong><span>${Number(c.atrasados) === 1 ? 'atrasado' : 'atrasados'}</span></div>
+        ${item(c.saldo, 'saldo nas contas', 'hoje', 'Ver o saldo de cada conta')}${item(c.receber7, 'a receber em 7 dias', 'hoje', 'Ver o que entra nos próximos 7 dias')}${item(c.pagar7, 'a pagar em 7 dias', 'hoje', 'Ver o que sai nos próximos 7 dias')}<div class="ge-clicavel" role="button" tabindex="0" data-ir-fluxo="agenda" title="Atrasados: ${esc(realCompacto(c.atrasadosReceber || 0))} a receber e ${esc(realCompacto(c.atrasadosPagar || 0))} a pagar. Abrir o Fluxo de caixa"><strong${Number(c.atrasados) > 0 ? ' class="ge-atrasado"' : ''}>${Number(c.atrasados) || 0}</strong><span>${Number(c.atrasados) === 1 ? 'atrasado' : 'atrasados'}</span></div>
       </div>`, { sub: 'Contas da empresa e o que vence nos próximos 7 dias, sem os atrasados', acao: ver('Fluxo de caixa', 'fluxo') });
   }
   // conferência automática contra as fontes (a mesma do Fluxo): aqui só aparece quando algum número não bate
@@ -158,7 +159,8 @@ export function criarPainel(ctx) {
     const cadastro = C.lerCadastro(docs);
     const assinaturas = A.montar(A.lerAssinaturas(docs), A.pedidosDeAssinatura(docs), hoje());
     const U = C.unificar(vendas, cadastro, assinaturas);
-    cacheLig = { chave, vendas, cadastro, assinaturas, cadastroEm: docs.clientes_betalabs?.atualizado || '', assinaturasEm: docs.assinaturas_betalabs?.atualizado || '', ...U };
+    const ixMarcas = M.indicePorMarca(vendas.map(v => [v.id, v]), M.marcasDaVenda);
+    cacheLig = { chave, vendas, ixMarcas, cadastro, assinaturas, cadastroEm: docs.clientes_betalabs?.atualizado || '', assinaturasEm: docs.assinaturas_betalabs?.atualizado || '', ...U };
     return cacheLig;
   }
   const nomeForma = M.nomeForma;
@@ -181,6 +183,7 @@ export function criarPainel(ctx) {
       { campo: 'valor', rotulo: 'Valor R$', tipo: 'faixa', de: v => v.valor },
       { campo: 'cliente', rotulo: 'Cliente', tipo: 'opcoes', semLista: true, de: v => deVenda.get(v.id) || '', opcoes: [...porId.values()].filter(c => (S.vf.cliente || []).includes(c.id)).map(c => ({ v: c.id, t: c.nome })) },
       { campo: 'produto', rotulo: 'Produto', tipo: 'opcoes', semLista: true, de: v => (v.itens || []).map(i => i.nome.trim()), opcoes: (S.vf.produto || []).map(x => ({ v: x, t: x })) },
+      { campo: 'grupo', rotulo: 'Do lançamento', tipo: 'opcoes', semLista: true, de: v => [...S.grupos].filter(([, g]) => g.ids.has(v.id)).map(([k]) => k), opcoes: [...S.grupos].map(([k, g]) => ({ v: k, t: g.rotulo })) },
     ];
   }
   function colunasVendas() {
@@ -266,6 +269,7 @@ export function criarPainel(ctx) {
       <h3 class="ge-lado-h">Itens</h3>
       ${U.tabela([{ id: 'nome', nome: 'Item', tipo: 'texto', valor: i => i.nome }, { id: 'qtd', nome: 'Qtd.', tipo: 'numero', valor: i => i.qtd }, { id: 'valor', nome: 'Valor', tipo: 'moeda', valor: i => i.valor }], (v.itens || []).map((i, k) => ({ ...i, id: String(k) })), { clicavel: false })}
       ${v.obs ? `<p class="ge-nota">${esc(v.obs)}</p>` : ''}
+      ${htmlNoFluxo(v)}
       ${podeEditar || sid ? `<div class="vd-botoes">${podeEditar ? `<button type="button" class="btn" data-editar-venda>Editar lançamento</button>` : ''}${sid ? '<button type="button" class="btn" data-ver-assinatura>Ver assinatura</button>' : ''}</div>` : ''}
       <p class="ge-nota">${!v.manual ? 'Vem da fonte por leitura automática: o app não altera nada lá.' : v.origem === 'pedido' ? `Pedido da Produção marcado como pago. ${podeEditar ? 'Para mudar, toque em Abrir o pedido.' : 'Para mudar, abra o pedido na Produção.'}` : podeEditar ? 'Lançada no app. Para mudar, toque em Editar lançamento.' : 'Lançada no app. Para mudar, abra a tela Venda direta.'}</p>`;
     const corpo = U.abrirLado(v.itens?.[0]?.nome || 'Venda', html, { voltar, subtitulo: `${U.dataBR(v.data)} · ${M.NOME_CANAL[v.canal]}`, aoFechar: () => { S.vsel = ''; marcarSelecao(); } });
@@ -275,6 +279,34 @@ export function criarPainel(ctx) {
     corpo.querySelector('[data-lado-filtrar]')?.addEventListener('click', e => { filtrarVendasDoCliente(e.currentTarget.dataset.ladoFiltrar); });
     corpo.querySelector('[data-editar-venda]')?.addEventListener('click', () => { U.fecharLado(); ctx.editarVenda(v.id); });
     corpo.querySelector('[data-ver-assinatura]')?.addEventListener('click', () => ctx.abrirAssinatura(sid, { voltar: () => abrirVenda(id, { voltar }) }));
+    corpo.querySelectorAll('[data-lado-lanc]').forEach(b => b.addEventListener('click', () => ctx.abrirLancamento(b.dataset.ladoLanc)));
+  }
+  // os lançamentos do fluxo de caixa que trazem esta venda (a entrada, a liberação da Pagar.me ou do Mercado Pago, a taxa)
+  function htmlNoFluxo(v) {
+    if (typeof ctx.lancamentosDaVenda !== 'function' || typeof ctx.abrirLancamento !== 'function') return '';
+    const ls = ctx.lancamentosDaVenda(M.marcasDaVenda(v));
+    if (ls == null) return '';
+    const linha = l => `<li><button type="button" class="ge-li-filtro" data-lado-lanc="${esc(l.id)}" title="Abrir o lançamento"><span>${esc(U.dataBR(l.data))} · ${esc(l.descricao)}<small class="ge-sub">${esc(l.conta)} · ${l.status === 'previsto' ? 'previsto' : 'já aconteceu'}${l.vendas > 1 ? ` · junta ${l.vendas} vendas` : ''}</small></span><b class="${l.tipo === 'saida' ? 'fx-neg' : ''}">${l.tipo === 'saida' ? '− ' : ''}${esc(real(l.valor))}</b></button></li>`;
+    return `<h3 class="ge-lado-h">No fluxo de caixa</h3>${ls.length ? `<ul class="ge-lista-canais ge-lista-clique">${ls.map(linha).join('')}</ul><p class="ge-nota">Toque para abrir o lançamento.</p>`
+      : '<p class="ge-vazio">Nenhum lançamento do fluxo traz esta venda ainda: o dinheiro entra quando a Pagar.me ou o Mercado Pago libera, ou quando o extrato do banco mostra. Venda de antes do fluxo integrado entrou pelo extrato, sem a marca da venda.</p>'}`;
+  }
+  // de um lançamento do fluxo: as vendas e as assinaturas que ele traz (o Fluxo mostra os botões no formulário)
+  function ligacoesDoLancamento(d) {
+    const { vendas, ixMarcas, assinaturas } = ligados();
+    const marcas = M.marcasDoLancamento(d);
+    const ids = new Set(M.idsPorMarcas(marcas, ixMarcas));
+    const subs = [...marcas].filter(m => m.startsWith('ass:')).map(m => m.slice(4)).filter(sid => assinaturas.some(a => String(a.id) === sid));
+    return { vendas: vendas.filter(v => ids.has(v.id)), assinaturas: subs };
+  }
+  // abre Vendas só com estas vendas (etiqueta "Do lançamento", que sai no × como os outros filtros)
+  function abrirVendasDe(ids, rotulo) {
+    S.grupos.set('g1', { ids: new Set(ids), rotulo });
+    const F = U.filtroVazio(defVendas());
+    F.grupo = ['g1'];
+    S.vf = F; S.vlim = 100;
+    U.fecharLado();
+    ctx.irPara('vendas');
+    rolarAte('vendas', '#listaVendas');
   }
   // assinatura do Clube de onde veio a venda: o código que a Betalabs grava no pedido ou, se faltar, o pedido nos ciclos da assinatura
   function assinaturaDaVenda(v) {
@@ -524,6 +556,7 @@ export function criarPainel(ctx) {
       });
     }
     area.querySelectorAll('[data-ir]').forEach(b => b.addEventListener('click', () => ctx.irPara(b.dataset.ir)));
+    area.querySelectorAll('[data-ir-fluxo]').forEach(b => b.addEventListener('click', () => (ctx.irFluxo ? ctx.irFluxo(b.dataset.irFluxo) : ctx.irPara('fluxo'))));
     area.querySelectorAll('[data-atalho]').forEach(b => b.addEventListener('click', () => ctx.atalho?.(b.dataset.atalho)));
     area.querySelectorAll('[data-vendas]').forEach(b => b.addEventListener('click', () => abrirVendas(JSON.parse(b.dataset.vendas))));
     area.querySelectorAll('[data-clientes]').forEach(b => b.addEventListener('click', () => abrirClientes(JSON.parse(b.dataset.clientes))));
@@ -573,5 +606,5 @@ export function criarPainel(ctx) {
   // redesenha a tela aberta (ex.: quando os números do Caixa mudam)
   const atualizar = () => { if (atual && areas[atual] && !areas[atual].hidden) render(atual); };
 
-  return { conectar, render, dados, abrirVenda, abrirCliente, abrirVendas, abrirClientes, atualizar, estadoDados: () => ({ carregando: S.docs === undefined, erro: S.erro }) };
+  return { conectar, render, dados, abrirVenda, abrirCliente, abrirVendas, abrirClientes, ligacoesDoLancamento, abrirVendasDe, atualizar, estadoDados: () => ({ carregando: S.docs === undefined, erro: S.erro }) };
 }
