@@ -1,6 +1,5 @@
 import { criarStoreLocal, criarStoreFirebase, pedidosLocais, limparPedidosLocais } from './store.js';
 import { criarAcesso, mensagemErro } from './acesso.js';
-import { criarKits } from './kits.js';
 import { criarCustos } from './custos.js';
 import { criarNotas } from './notas.js';
 import { criarExtracao } from './extracao.js';
@@ -214,17 +213,6 @@ function vazio(titulo, texto) {
 
 function render() { renderResumo(); renderLista(); }
 
-// ---------------- Kits de presente ----------------
-const kits = criarKits({
-  store: () => estado.store,
-  toast: (...a) => toast(...a),
-  quem: () => quem(),
-  irPara: area => irPara(area),
-  // pedido criado a partir do orçamento: volta para a Produção e abre o formulário preenchido
-  abrirPedido: (preencher, extra) => { irPara('producao'); abrirForm(null, preencher, extra); },
-  aoMudar: () => { if (estado.area === 'produtos') renderProdutos(); },
-});
-
 // ---------------- Custos (precificação) ----------------
 // Custos (refeita em 08/12/2026): só sócios; lê vendas e assinaturas do painel e o fluxo (compras de café, impostos e
 // taxas); grava fluxo/banco/custos e o resumo que o projetado do fluxo usa (fluxo/banco/config/clube)
@@ -234,7 +222,6 @@ const custos = criarCustos({
   gravarConfig: (id, d) => fluxo.gravarConfig(id, d),
   toast: (...a) => toast(...a),
   quem: () => quem(),
-  irPara: area => irPara(area),
 });
 
 // ---------------- Notas (anotações e pendências) ----------------
@@ -340,14 +327,12 @@ function mostrarFinanceiro() {
   if (GESTAO.includes(estado.area) && !podeFinanceiro()) irPara('producao', { modo: 'raiz' });
 }
 
-// ---------------- Áreas do app (cabeçalho): Produção, Orçar kit, Produtos, Custos, Notas ----------------
-// Extração fica no menu lateral do computador; no celular, entra por Ajustes (a barra de baixo comporta 6)
-const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'direta', 'atendimento', 'producao', 'orcar', 'produtos', 'painelkits', 'custos', 'notas', 'extracao'];
+// ---------------- Áreas do app (cabeçalho): Produção, Custos, Notas ----------------
+// No celular, o que não está na barra de baixo abre pela folha Mais
+const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'direta', 'atendimento', 'producao', 'painelkits', 'custos', 'notas', 'extracao'];
 // Título e frase de cada área (aparecem no computador, acima do conteúdo)
 const TITULOS = {
   producao: ['Produção', 'Os pedidos da equipe, do pedido à entrega.'],
-  orcar: ['Orçar kit', 'Monte o kit e gere a imagem para o cliente no WhatsApp.'],
-  produtos: ['Produtos', 'Preços e fotos que entram no orçamento dos kits.'],
   custos: ['Custos', 'Quanto custa cada produto e cada assinatura do Clube, e quanto sobra.'],
   notas: ['Notas', 'Pendências para não esquecer e anotações de como cada coisa foi feita.'],
   extracao: ['Extração', 'Receitas guiadas em tela cheia para gravar: com a balança Timemore ou só pelo método.'],
@@ -363,7 +348,6 @@ const TITULOS = {
   atendimento: ['Atendimento', 'O robô do WhatsApp e do Instagram: conversas, passagens para a equipe e erros.'],
   painelkits: ['Kits', 'O Painel dos kits da loja de presentes, o mesmo do endereço direto.'],
 };
-function renderProdutos() { $('#areaProdutos').innerHTML = kits.html(); }
 // modo: 'raiz' = barra de baixo ou abertura do app; 'mais' = folha Mais do celular; '' = de dentro de outra tela (empilha)
 function irPara(area, { modo = '' } = {}) {
   if (!AREAS.includes(area) || (GESTAO.includes(area) && !podeFinanceiro())) area = 'producao';
@@ -386,8 +370,6 @@ function irPara(area, { modo = '' } = {}) {
   $('#lista').hidden = !producao;
   $('#novoPedido').hidden = !producao;
   $('#novaNota').hidden = area !== 'notas';
-  $('#areaOrcar').hidden = area !== 'orcar';
-  $('#areaProdutos').hidden = area !== 'produtos';
   $('#areaCustos').hidden = area !== 'custos';
   $('#areaNotas').hidden = area !== 'notas';
   $('#areaExtracao').hidden = area !== 'extracao';
@@ -402,8 +384,6 @@ function irPara(area, { modo = '' } = {}) {
   $('#areaDre').hidden = area !== 'dre';
   $('#areaAtendimento').hidden = area !== 'atendimento';
   $('#areaPainelKits').hidden = area !== 'painelkits';
-  if (area === 'orcar') kits.renderOrcar();
-  if (area === 'produtos') renderProdutos();
   if (area === 'custos') custos.render();
   if (area === 'notas') notas.render();
   if (area === 'financeiro') financeiro.render();
@@ -424,10 +404,10 @@ function irPara(area, { modo = '' } = {}) {
 $$('.areas button[data-area]').forEach(b => b.addEventListener('click', () => irPara(b.dataset.area, { modo: 'raiz' })));
 
 // ---------------- Navegação no celular ----------------
-// Barra de baixo: sócios veem Painel, Vendas, Fluxo de caixa, Produção e Mais; sem a gestão, Produção, Orçar kit,
-// Produtos, Notas e Mais. O resto abre pela folha Mais, por cima da tela em que se estava (com a seta de voltar).
+// Barra de baixo: sócios veem Painel, Vendas, Fluxo de caixa, Produção e Mais; sem a gestão, Produção, Kits, Notas,
+// Extração e Mais. O resto abre pela folha Mais, por cima da tela em que se estava (com a seta de voltar).
 const BARRA_GESTAO = ['painel', 'vendas', 'fluxo', 'producao'];
-const BARRA_EQUIPE = ['producao', 'orcar', 'produtos', 'notas'];
+const BARRA_EQUIPE = ['producao', 'painelkits', 'notas', 'extracao'];
 function naBarra(area) { return (podeFinanceiro() ? BARRA_GESTAO : BARRA_EQUIPE).includes(area); }
 const inicioApp = () => (podeFinanceiro() ? 'painel' : 'producao');
 const ehCelular = () => matchMedia('(max-width: 1023px)').matches;
@@ -584,9 +564,8 @@ async function alternar(id, tipo) {
 const dlg = $('#dlgPedido');
 const form = $('#formPedido');
 
-function abrirForm(p, preencher, extra) {
+function abrirForm(p) {
   estado.editando = p ? p.id : null;
-  estado.extraNovo = p ? null : extra || null;
   form.reset();
   $('#formErro').textContent = '';
   $('#formTitulo').textContent = p ? 'Editar pedido' : 'Novo pedido';
@@ -608,14 +587,6 @@ function abrirForm(p, preencher, extra) {
   $(`input[name=prioridade][value="${d.prioridade || 3}"]`, form).checked = true;
   $(`input[name=pagamento][value="${d.pagamento || 'nao'}"]`, form).checked = true;
   $(`input[name=prazoTipo][value="${d.prazoTipo === 'prevista' ? 'prevista' : 'confirmada'}"]`, form).checked = true;
-  // vindo do montador de kits: descrição, valor e observação já preenchidos
-  if (!p && preencher) {
-    if (preencher.cliente) form.cliente.value = preencher.cliente;
-    if (preencher.contato) form.contato.value = formatarTelefone(preencher.contato);
-    if (preencher.descricao) form.descricao.value = preencher.descricao;
-    if (preencher.valor) form.valor.value = numeroParaCampo(preencher.valor);
-    if (preencher.obs) form.obs.value = preencher.obs;
-  }
   atualizarCamposCondicionais();
 
   $('#formMeta').textContent = p?.atualizadoEm
@@ -669,7 +640,7 @@ form.addEventListener('submit', async e => {
   const valor = lerNumero(form.valor.value);
   const pagamento = form.pagamento.value;
   const p = {
-    ...(existente || estado.extraNovo || {}),
+    ...(existente || {}),
     id: existente?.id || novoId(),
     cliente,
     ref: form.ref.value.trim(),
@@ -967,7 +938,6 @@ function conectarDados() {
     estado.store.onPedidos(lista => { estado.pedidos = lista; render(); },
       err => toast(err?.code === 'permission-denied' ? erroPermissao() : 'Erro ao carregar pedidos')),
     estado.store.onConfig(cfg => { estado.config = cfg; render(); }),
-    ...kits.conectar(),
     ...custos.conectar(),
     ...notas.conectar(),
     ...extracao.conectar(),

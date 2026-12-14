@@ -49,7 +49,7 @@ export function criarStoreLocal() {
     onConfig(cb) { ouvintesCfg.add(cb); cb(config); return () => ouvintesCfg.delete(cb); },
     async salvarConfig(c) { config = c; gravarLocal(LS_CONFIG, c); ouvintesCfg.forEach(cb => cb(c)); },
 
-    // Coleções extras (itens e kits): mesma ideia dos pedidos
+    // Coleções extras (notas, receitas, catálogo "itens"...): mesma ideia dos pedidos
     onColecao(nome, cb) { const c = colecaoLocal(nome); c.ouvintes.add(cb); cb([...c.docs]); return () => c.ouvintes.delete(cb); },
     async salvarDoc(nome, d) {
       const c = colecaoLocal(nome);
@@ -160,7 +160,7 @@ export async function criarStoreFirebase(firebaseConfig, chave) {
     },
     async salvarConfig(c) { await fs.setDoc(docConfig, c, { merge: true }); },
 
-    // Coleções extras (itens e kits) ficam ao lado dos pedidos: equipes/{chave}/{nome}
+    // Coleções extras (notas, receitas, catálogo "itens"...) ficam ao lado dos pedidos: equipes/{chave}/{nome}
     onColecao(nome, cb, onErro) {
       return fs.onSnapshot(fs.collection(db, 'equipes', chave, nome),
         snap => cb(snap.docs.map(d => ({ ...d.data(), id: d.id }))),
