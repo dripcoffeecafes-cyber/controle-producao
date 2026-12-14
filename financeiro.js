@@ -100,7 +100,9 @@ export function criarFinanceiro(ctx) {
       return '';
     }).filter(Boolean);
     const cor = { pagarme: 'clube', mercadopago: 'ml' };
-    const linhas = t.dias.map(x => `<tr data-dia="${esc(x.data)}"><td>${esc(diaLegivel(x.data))}</td>${nomes.map(n => `<td class="num">${x[n] ? esc(real(x[n])) : '<span class="ge-fraco">–</span>'}</td>`).join('')}<td class="num"><b>${esc(real(x.total))}</b></td></tr>`);
+    // cada valor do dia abre os lançamentos do fluxo de caixa daquele dia e daquela conta (e de lá, as vendas)
+    const celula = (x, n) => (x[n] ? (ctx.abrirDia ? `<td class="num"><button type="button" class="ge-link" data-fin-dia="${esc(x.data)}|${esc(n)}" title="Ver os lançamentos deste dia no fluxo">${esc(real(x[n]))}</button></td>` : `<td class="num">${esc(real(x[n]))}</td>`) : '<td class="num"><span class="ge-fraco">–</span></td>');
+    const linhas = t.dias.map(x => `<tr data-dia="${esc(x.data)}"><td>${esc(diaLegivel(x.data))}</td>${nomes.map(n => celula(x, n)).join('')}<td class="num"><b>${esc(real(x.total))}</b></td></tr>`);
 
     area.innerHTML = `<div class="ge-pagina">
       ${avisos.length ? `<p class="fin-aviso">${avisos.map(esc).join(' ')}</p>` : ''}
@@ -112,7 +114,7 @@ export function criarFinanceiro(ctx) {
       </div>
       ${t.dias.length ? `<section class="ge-cartao"><header><div><h3>Quando o dinheiro cai</h3><p>Por dia, nos próximos 60 dias. Toque num dia para achá-lo na tabela.</p></div></header><div class="ge-g fin-g"></div>${legenda(nomes.map(n => ({ id: cor[n], nome: FONTES[n] })))}</section>` : ''}
       <div class="ge-grade ge-2-1">
-        <section class="ge-cartao" id="finDias"><header><div><h3>Dia a dia</h3><p>Pela data em que cai na conta</p></div></header>
+        <section class="ge-cartao" id="finDias"><header><div><h3>Dia a dia</h3><p>Pela data em que cai na conta. Toque num valor para ver os lançamentos e as vendas dele.</p></div></header>
           ${t.dias.length ? `<div class="ge-tabela-caixa"><table class="ge-tabela fin-dias"><thead><tr><th>Dia</th>${nomes.map(n => `<th class="num">${esc(FONTES[n])}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${linhas.join('')}</tbody></table></div>` : '<p class="ge-vazio">Nada a receber nos próximos 60 dias.</p>'}
         </section>
         <section class="ge-cartao" id="finFontes"><header><div><h3>Por fonte</h3><p>A receber em até 60 dias</p></div></header>
@@ -124,6 +126,7 @@ export function criarFinanceiro(ctx) {
     const g = area.querySelector('.fin-g');
     if (g) { ligarDicas(); desenhar(g, t.dias); obs?.observe(g); cliqueColunas(g, i => { const x = t.dias[i]; if (x) marcar(d => d === x.data); }); }
     area.querySelectorAll('[data-marcar]').forEach(b => b.addEventListener('click', () => { const n = Number(b.dataset.marcar), ate = somarDias(hojeISO(), n - 1); marcar(d => d <= ate); }));
+    area.querySelectorAll('[data-fin-dia]').forEach(b => b.addEventListener('click', () => { const [dia, fonte] = b.dataset.finDia.split('|'); ctx.abrirDia(dia, fonte, FONTES[fonte] || fonte); }));
     area.querySelector('[data-ir-fonte]')?.addEventListener('click', () => area.querySelector('#finFontes')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 

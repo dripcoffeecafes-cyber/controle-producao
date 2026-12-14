@@ -103,10 +103,10 @@ export function criarAtendimento(ctx) {
         ${PERIODOS.map(x => `<button type="button" role="radio" aria-checked="${A.periodo === x.id}" data-at-periodo="${x.id}">${esc(x.nome)}</button>`).join('')}
       </div></div>
       <div class="ge-grade ge-topo">
-        <div class="ge-hero"><span>Conversas ${A.periodo === '1' ? 'hoje' : `nos últimos ${A.periodo} dias`}</span><strong>${num(r.conversas)}</strong><small class="ge-delta">${num(r.novos)} ${r.novos === 1 ? 'contato novo' : 'contatos novos'}</small></div>
+        <div class="ge-hero ge-clicavel" role="button" tabindex="0" data-at-conversas title="Abrir as conversas"><span>Conversas ${A.periodo === '1' ? 'hoje' : `nos últimos ${A.periodo} dias`}</span><strong>${num(r.conversas)}</strong><small class="ge-delta">${num(r.novos)} ${r.novos === 1 ? 'contato novo' : 'contatos novos'}</small></div>
         <div class="ge-tile"><span>Resolvidas pelo robô</span><strong>${num(r.robo)}</strong><small class="ge-delta neutro">${r.conversas ? `${r.roboPct}% das conversas` : 'sem conversas'}</small></div>
         <div class="ge-tile"><span>Passaram para a equipe</span><strong>${num(r.equipe)}</strong><small class="ge-delta neutro">conversas com a equipe no período</small></div>
-        <div class="ge-tile${r.agora ? ' pd-alerta' : ''}"><span>Com a equipe agora</span><strong>${num(r.agora)}</strong><small class="ge-delta neutro">robô em silêncio nessas conversas</small></div>
+        <div class="ge-tile ge-clicavel${r.agora ? ' pd-alerta' : ''}" role="button" tabindex="0" data-at-conversas title="Abrir as conversas"><span>Com a equipe agora</span><strong>${num(r.agora)}</strong><small class="ge-delta neutro">robô em silêncio nessas conversas</small></div>
       </div>
       ${comDias ? `<section class="ge-cartao"><header><div><h3>Conversas por dia</h3><p>Quantas conversas tiveram mensagem do cliente em cada dia, e quantas passaram para a equipe</p></div></header><div class="ge-g at-g-dias"></div>${legenda([{ id: 'clube', nome: 'Conversas' }, { id: 'ml', nome: 'Passaram para a equipe' }])}</section>` : ''}
       <div class="ge-grade ge-2-1">
@@ -144,6 +144,8 @@ export function criarAtendimento(ctx) {
   function ligar() {
     ligarDicas();
     area.querySelector('[data-at-abrir]')?.addEventListener('click', abrir);
+    // os números das conversas abrem as conversas (o painel do robô)
+    area.querySelectorAll('[data-at-conversas]').forEach(b => { b.addEventListener('click', () => { if (!A.abrindo) abrir(); }); b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!A.abrindo) abrir(); } }); });
     area.querySelectorAll('[data-at-periodo]').forEach(b => b.addEventListener('click', () => { A.periodo = b.dataset.atPeriodo; render(); }));
     obs?.disconnect();
     area.querySelectorAll('.ge-g').forEach(g => obs?.observe(g));

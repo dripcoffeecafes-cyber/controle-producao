@@ -284,11 +284,11 @@ export function criarCustos(ctx) {
       const u = M.UNIDADES[i.unidade] || M.UNIDADES.un;
       return `<tr class="ge-clicavel" data-cu-insumo="${esc(i.id)}" tabindex="0"><td>${esc(i.nome)}${i.origem === 'fluxo' ? ` ${badge('compras do fluxo', 'ge-badge-api')}` : ''}<small class="cu-sub">${i.obs ? esc(i.obs) : ''}</small></td><td class="num">${r$(M.custoDeCompra(i, extra))} / ${esc(u.nome)}</td><td class="num">${nBR(i.perda || 0, 1)}%</td></tr>`;
     }), false)}`).join('');
-    const comp = compras.length ? tab([{ t: 'Data' }, { t: 'Compra' }, { t: 'Valor', num: 1 }, { t: 'kg', num: 1 }], compras.map(c => `<tr><td>${dm(c.data)}</td><td>${esc(c.descricao)}</td><td class="num">${r$(c.valor)}</td>
+    const comp = compras.length ? tab([{ t: 'Data' }, { t: 'Compra' }, { t: 'Valor', num: 1 }, { t: 'kg', num: 1 }], compras.map(c => `<tr><td>${dm(c.data)}</td><td>${ctx.abrirLancamento ? `<button type="button" class="ge-link" data-cu-lanc="${esc(c.id)}" title="Abrir o lançamento no fluxo de caixa">${esc(c.descricao)}</button>` : esc(c.descricao)}</td><td class="num">${r$(c.valor)}</td>
       <td class="num"><input class="cu-kg" inputmode="decimal" data-cu-kg="${esc(c.id)}" value="${esc(nBR(c.kg ?? '', 3))}" placeholder="kg" aria-label="kg desta compra"></td></tr>`)) : '<p class="ge-vazio">Nenhuma compra de café (categoria Café) nos últimos 6 meses do fluxo.</p>';
     return `${cartao('Insumos', corpo || estado('vazio', 'Nenhum insumo ainda.'), { sub: 'O que compramos, com o custo por unidade de compra (kg, litro, unidade). Toque para mudar.', acao: '<button type="button" class="btn btn-primary" data-cu-novo-insumo>+ Insumo</button>' })}
       ${cartao('Café pelas compras do fluxo', `<p class="ge-nota">${cafe.porKg ? `<b>${r$(cafe.porKg)} por kg</b>: ${r$(cafe.valor)} em ${nBR(cafe.kg, 1)} kg (${cafe.usadas} compra${cafe.usadas === 1 ? '' : 's'}).` : 'Ainda sem kg nas compras para calcular.'}${cafe.semKg ? ` ${cafe.semKg} compra${cafe.semKg === 1 ? '' : 's'} sem kg fica${cafe.semKg === 1 ? '' : 'm'} de fora: escreva o kg na linha.` : ''}</p>${comp}`,
-        { sub: 'Lançamentos realizados da categoria Café nos últimos 6 meses. O kg vem da descrição (ex.: "45 kg"); dá para corrigir aqui. O insumo marcado "compras do fluxo" usa esse valor.' })}`;
+        { sub: 'Lançamentos realizados da categoria Café nos últimos 6 meses. O kg vem da descrição (ex.: "45 kg"); dá para corrigir aqui. O insumo marcado "compras do fluxo" usa esse valor. Toque na compra para abrir o lançamento.' })}`;
   }
 
   function vTaxas(C) {
@@ -331,8 +331,8 @@ export function criarCustos(ctx) {
     const tot = linhas.reduce((a, l) => ({ v: a.v + (l.v.valor || 0), s: a.s + l.c.sobra }), { v: 0, s: 0 });
     return `${cartao(`Custo e sobra das vendas`, `<div class="ge-filtros"><div class="ge-segmento" role="radiogroup" aria-label="Período">${[[7, '7 dias'], [30, '30 dias'], [90, '90 dias']].map(([d, t]) => `<button type="button" role="radio" aria-checked="${d === S.dias}" data-cu-dias="${d}">${t}</button>`).join('')}</div>
         <span class="ge-nota">${linhas.length} vendas, ${r$(tot.v)}, sobra ${r$(tot.s)} (${pct(tot.v ? tot.s / tot.v : null)})</span></div>
-      <div data-cu-vtab>${tabela(cols, linhas, { chave: l => l.v.id, ordem: S.vord, limite: 200, clicavel: false, vazio: 'Sem vendas no período.' })}</div>`,
-      { sub: 'Custo pela ficha de cada item (ou pela configuração da assinatura), taxas pela forma de pagamento. "pelo tipo": produto sem ficha própria que usa a ficha do tipo (café 250 g, drip) ou o custo de compra do catálogo.' })}
+      <div data-cu-vtab>${tabela(cols, linhas, { chave: l => l.v.id, ordem: S.vord, limite: 200, clicavel: !!ctx.abrirVenda, vazio: 'Sem vendas no período.' })}</div>`,
+      { sub: 'Custo pela ficha de cada item (ou pela configuração da assinatura), taxas pela forma de pagamento. "pelo tipo": produto sem ficha própria que usa a ficha do tipo (café 250 g, drip) ou o custo de compra do catálogo. Toque numa venda para ver os detalhes dela.' })}
       ${sem.size ? cartao('Itens vendidos sem ficha', `<ul class="cu-sem">${[...sem].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([n, q]) => `<li><span>${esc(n)}</span><em>${q} venda${q === 1 ? '' : 's'}</em><button type="button" class="ge-link" data-cu-ligar="${esc(n)}">Ligar a um produto</button></li>`).join('')}</ul>`, { sub: 'A sobra dessas vendas não conta o custo do item. Ligue o nome vendido a uma ficha.' }) : ''}`;
   }
 
@@ -377,7 +377,8 @@ export function criarCustos(ctx) {
     $$('[data-cu-dias]', el).forEach(b => b.addEventListener('click', () => { S.dias = Number(b.dataset.cuDias); render(); }));
     $$('[data-cu-ligar]', el).forEach(b => b.addEventListener('click', () => ligarNome(b.dataset.cuLigar)));
     const vt = $('[data-cu-vtab]', el);
-    if (vt) ligarTabela(vt, { ordem: S.vord, aoOrdenar: o => { S.vord = o; render(); }, aoFiltrar: () => {}, aoAbrir: () => {}, aoMais: () => {} });
+    if (vt) ligarTabela(vt, { ordem: S.vord, aoOrdenar: o => { S.vord = o; render(); }, aoFiltrar: () => {}, aoAbrir: id => ctx.abrirVenda?.(id), aoMais: () => {} });
+    $$('[data-cu-lanc]', el).forEach(b => b.addEventListener('click', () => ctx.abrirLancamento(b.dataset.cuLanc)));
     $$('[data-cu-kg]', el).forEach(i => i.addEventListener('change', async () => {
       const v = lerNum(i.value), compras = { ...(C.D.compras || {}) };
       if (v === '') delete compras[i.dataset.cuKg]; else compras[i.dataset.cuKg] = v;
