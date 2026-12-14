@@ -14,7 +14,7 @@ import { criarAtendimento } from './atendimento.js';
 import { criarKitsPainel } from './kits-painel.js';
 import { criarDashProducao } from './producao-dash.js';
 import { criarNavegacao } from './navegacao.js';
-import { ladoAberto, voltarLado, aoMudarLado } from './gestao-ui.js';
+import { ladoAberto, voltarLado, aoMudarLado, abrirLado, esc as escUi, dataBR } from './gestao-ui.js';
 
 // ---------------- Utilidades ----------------
 const $ = (s, el = document) => el.querySelector(s);
@@ -219,6 +219,7 @@ function render() { renderResumo(); renderLista(); }
 const custos = criarCustos({
   store: () => estado.store, pode: () => podeFinanceiro(),
   painel: () => painel.dados(), fluxo: () => fluxo.dados(), carregarFluxo: () => fluxo.garantirDados(),
+  abrirVenda: id => painel.abrirVenda(id), abrirLancamento: id => fluxo.abrirForm(id),
   gravarConfig: (id, d) => fluxo.gravarConfig(id, d),
   toast: (...a) => toast(...a),
   quem: () => quem(),
@@ -241,7 +242,22 @@ const extracao = criarExtracao({
 // ---------------- Financeiro (recebíveis) ----------------
 // Só com a conta e com financeiro: true no perfil (o administrador liga em Ajustes > Equipe).
 function podeFinanceiro() { return estado.modo === 'conta' && estado.perfil?.financeiro === true; }
-const financeiro = criarFinanceiro({ store: () => estado.store, pode: podeFinanceiro });
+const financeiro = criarFinanceiro({ store: () => estado.store, pode: podeFinanceiro,
+  // um valor do dia abre os lançamentos do fluxo daquele dia e daquela conta (Pagar.me ou Mercado Pago)
+  abrirDia: (dia, fonte, nome) => {
+    const conta = fonte === 'pagarme' ? 'pagarme' : 'mercado-pago';
+    abrirLancamentosLado(nome, dataBR(dia), fluxo.lancamentosOnde(d => d.data === dia && d.conta === conta && d.tipo !== 'transferencia'),
+      'Aqui o valor é o líquido (já sem as taxas); no fluxo a liberação entra pelo valor bruto e as taxas saem em lançamento próprio. Toque num lançamento para abrir e, de lá, ver as vendas.');
+  } });
+// painel ao lado com uma lista de lançamentos do fluxo; tocar abre o lançamento (e dele, a venda)
+function abrirLancamentosLado(titulo, sub, linhas, nota = '') {
+  const real = v => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const html = linhas == null ? '<p class="ge-carregando">Carregando o fluxo de caixa…</p>'
+    : linhas.length ? `<ul class="ge-lista-canais ge-lista-clique">${linhas.map(l => `<li><button type="button" class="ge-li-filtro" data-lado-lanc="${escUi(l.id)}"><span>${escUi(l.descricao)}<small class="ge-sub">${escUi(l.conta)} · ${l.status === 'previsto' ? 'previsto' : 'já aconteceu'}${l.vendas > 1 ? ` · junta ${l.vendas} vendas` : ''}</small></span><b class="${l.tipo === 'saida' ? 'fx-neg' : ''}">${l.tipo === 'saida' ? '− ' : ''}${escUi(real(l.valor))}</b></button></li>`).join('')}</ul>`
+      : '<p class="ge-vazio">Nenhum lançamento no fluxo de caixa neste dia. A coleta cria a liberação no fluxo; se acabou de vender, ela aparece na próxima leitura.</p>';
+  const corpo = abrirLado(titulo, `${html}${nota ? `<p class="ge-nota">${escUi(nota)}</p>` : ''}`, { subtitulo: sub });
+  corpo.querySelectorAll('[data-lado-lanc]').forEach(b => b.addEventListener('click', () => fluxo.abrirForm(b.dataset.ladoLanc)));
+}
 // Painéis de gestão (Painel, Vendas, Clientes): mesma regra do Financeiro
 // Sistema único: cada número leva ao que o gerou, e a venda se lança numa tela só (a do Fluxo de caixa), que grava a venda
 // e a entrada no fluxo juntas.
@@ -250,6 +266,8 @@ const editarVenda = id => fluxo.editarVenda(String(id).replace(/^vd-/, ''));
 const painel = criarPainel({ store: () => estado.store, pode: podeFinanceiro, irPara: a => irPara(a), toast: (...a) => toast(...a), quem: () => quem(),
   abrirAssinatura: (id, op) => assinaturas.abrir(id, op),
   lancarVenda: () => fluxo.lancarVenda(), editarVenda, caixa: () => fluxo.caixa(), conferencia: () => fluxo.conferencia(),
+  // venda -> lançamentos do fluxo que a trazem; número do Caixa -> a aba do Fluxo que o forma
+  lancamentosDaVenda: marcas => fluxo.lancamentosDaVenda(marcas), abrirLancamento: id => fluxo.abrirForm(id), irFluxo: aba => irFluxo(aba),
   atalhos: () => atalhosDoPainel(), atalho: id => abrirAtalho(id),
   aoDados: () => { if (estado.area === 'relatorios') relatorios.render(); if (estado.area === 'assinaturas') assinaturas.render(); if (estado.area === 'custos') custos.redesenhar(); } });
 // Assinaturas: gestão do Clube com os mesmos dados ligados do painel (assinaturas da Betalabs, só leitura)
@@ -278,6 +296,9 @@ const fluxo = criarFluxo({ store: () => estado.store, pode: podeFinanceiro, toas
   empresas: () => estado.config.empresas,
   nomesClientes: () => (painel.dados()?.clientes || []).map(c => c.nome).sort((a, b) => a.localeCompare(b, 'pt-BR')),
   abrirPedido: id => abrirPedidoPorId(id),
+  // lançamento -> a venda, as vendas ou a assinatura que ele traz (achadas pelo Painel, que tem as vendas ligadas)
+  ligacoes: d => painel.ligacoesDoLancamento(d), abrirVenda: id => painel.abrirVenda(id),
+  abrirVendasDe: (ids, rotulo) => painel.abrirVendasDe(ids, rotulo), abrirAssinatura: sid => assinaturas.abrir(sid),
   // o Painel mostra o caixa: redesenha quando o fluxo muda
   aoMudar: () => { if (estado.area === 'painel') painel.atualizar(); if (estado.area === 'assinaturas') assinaturas.render(); if (estado.area === 'dre') dre.render(); if (estado.area === 'custos') custos.redesenhar(); },
 });
@@ -285,7 +306,8 @@ const fluxo = criarFluxo({ store: () => estado.store, pode: podeFinanceiro, toas
 const dre = criarDre({ pode: podeFinanceiro, dados: () => fluxo.dados(), abrirLancamento: id => fluxo.abrirForm(id),
   gravarConfig: (id, d) => fluxo.gravarConfig(id, d), quem: () => quem(), toast: (...a) => toast(...a),
   carregar: () => fluxo.garantirDados(),
-  irFluxo: (aba, ym) => { fluxo.irAba(aba === 'pendentes' ? 'pend' : aba, ym); irPara('fluxo'); } });
+  irFluxo: (aba, ym) => irFluxo(aba === 'pendentes' ? 'pend' : aba, ym) });
+function irFluxo(aba, ym) { fluxo.irAba(aba, ym); if (estado.area === 'fluxo') fluxo.render(); else irPara('fluxo'); window.scrollTo?.({ top: 0 }); }
 // Atendimento: números do robô (financeiro/atendimento) e as conversas do painel do robô (mesma regra do Financeiro)
 const atendimento = criarAtendimento({ store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a),
   tokenLogin: () => estado.acesso?.tokenLogin?.() || Promise.resolve(''),
