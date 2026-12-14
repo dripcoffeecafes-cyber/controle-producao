@@ -242,6 +242,9 @@ export function marcasDoLancamento(d) {
     else if ((m = /^mp[lv]\|(.+)$/.exec(k))) out.add(`mp:${m[1]}`);
   }
   if (d.pedidoBetalabs) out.add(`bl:${d.pedidoBetalabs}`);
+  // liberação do Mercado Pago pelo coletor: extrato.id "mp-AAAA-MM-DD-id1+id2" (a entrada) e "...-taxa" (as tarifas)
+  const ext = /^mp-\d{4}-\d{2}-\d{2}-(.+?)(?:-taxa)?$/.exec(String(d.extrato?.id || ''));
+  if (ext) for (const x of ext[1].split('+')) if (x) out.add(`mp:${x}`);
   if (/^mercado-?pago$/.test(d.conta || '')) for (const x of `${d.obs || ''} ${d.descricao || ''}`.match(/\b\d{10,13}\b/g) || []) out.add(`mp:${x}`);
   return out;
 }

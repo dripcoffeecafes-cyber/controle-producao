@@ -1444,7 +1444,7 @@ export function criarFluxo(ctx) {
   function mostrarLigacoes(d) {
     const box = $('#fxLigado', dlg), bot = $('#fxLigadoBotoes', dlg);
     let L = null;
-    try { L = d && ctx.ligacoes ? ctx.ligacoes(d) : null; } catch { L = null; }
+    try { L = d && ctx.ligacoes ? ctx.ligacoes(comIrmaos(d)) : null; } catch { L = null; }
     const vs = L?.vendas || [], subs = L?.assinaturas || [];
     box.hidden = !vs.length && !subs.length;
     if (box.hidden) { bot.innerHTML = ''; return; }
@@ -1457,6 +1457,16 @@ export function criarFluxo(ctx) {
     for (const sid of subs.slice(0, 2)) botoes.push([subs.length > 1 ? `Assinatura ${sid}` : 'Ver a assinatura', () => ctx.abrirAssinatura(sid)]);
     bot.innerHTML = botoes.map((b, i) => `<button type="button" class="btn" data-fx-ligado="${i}">${esc(b[0])}</button>`).join('');
     $$('[data-fx-ligado]', bot).forEach(b => b.addEventListener('click', () => { dlg.close(); botoes[Number(b.dataset.fxLigado)][1](); }));
+  }
+  // as taxas da liberação da Pagar.me (extrato.id "pagarme-AAAA-MM-DD") não trazem as transações: são as das entradas do mesmo
+  // dia (extrato.id "pagarme-AAAA-MM-DD-lote" ou "-0611"). O lançamento das taxas leva as marcas delas, e a venda acha as taxas.
+  const diaPagarme = d => (/^pagarme-(\d{4}-\d{2}-\d{2})(?:-|$)/.exec(String(d?.extrato?.id || '')) || [])[1] || '';
+  const ehTaxaDoDia = d => /^pagarme-\d{4}-\d{2}-\d{2}$/.test(String(d?.extrato?.id || '')) && d.tipo === 'saida';
+  function comIrmaos(d) {
+    if (!ehTaxaDoDia(d) || !carregado()) return d;
+    const dia = diaPagarme(d), chaves = [...(d.chaves || [])];
+    for (const [, x] of S.col.lancamentos) if (x && x !== d && x.tipo === 'entrada' && diaPagarme(x) === dia) chaves.push(...(x.chaves || []));
+    return { ...d, chaves };
   }
   // o caminho de volta: os lançamentos que trazem uma venda (marcas de marcasDaVenda), para a ficha da venda
   let ixLanc = null;
@@ -1474,7 +1484,10 @@ export function criarFluxo(ctx) {
       const vivos = [...S.col.lancamentos].filter(([, d]) => d && !d.excluido && !d.pulado);
       ixLanc = { versao: S.versao, ix: indicePorMarca(vivos, marcasDoLancamento) };
     }
-    return idsPorMarcas(marcas, ixLanc.ix).map(id => [id, S.col.lancamentos.get(id)]).filter(([, d]) => d)
+    const ids = new Set(idsPorMarcas(marcas, ixLanc.ix));
+    const dias = new Set([...ids].map(id => S.col.lancamentos.get(id)).filter(d => d?.conta === 'pagarme' && d.tipo === 'entrada').map(diaPagarme).filter(Boolean));
+    if (dias.size) for (const [id, d] of S.col.lancamentos) if (d && !d.excluido && ehTaxaDoDia(d) && dias.has(diaPagarme(d))) ids.add(id);
+    return [...ids].map(id => [id, S.col.lancamentos.get(id)]).filter(([, d]) => d)
       .sort(([, a], [, b]) => (a.data || '').localeCompare(b.data || '')).map(linhaLanc);
   }
   function abrirForm(id = null, op = {}) {

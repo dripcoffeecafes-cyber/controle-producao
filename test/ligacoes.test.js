@@ -50,3 +50,8 @@ test('venda direta e assinatura têm a marca; despesa comum não liga a nada', (
   assert.ok(marcasDoLancamento(lancs[5][1]).has('ass:9007'));
   assert.equal(marcasDoLancamento(lancs[6][1]).size, 0);
 });
+
+test('tarifas da liberação do Mercado Pago (extrato mp-data-ids-taxa) ligam às vendas da liberação', () => {
+  const m = marcasDoLancamento({ tipo: 'saida', conta: 'mercado-pago', extrato: { id: 'mp-2026-11-03-181149630279+181149630280-taxa' } });
+  assert.ok(m.has('mp:181149630279') && m.has('mp:181149630280'));
+});
