@@ -3,6 +3,7 @@
 // formulário do fluxo. O cálculo está em fluxo/dre.js; aqui é só a tela e o editor das linhas (Ajustes).
 import { montarEstado, calcular as calcFluxo, monthOf, addMonths, MES_CURTO, MES_LONGO, mesNome, dm } from './fluxo/calculo.js';
 import { montarDre, itensDe, mapaEfetivo, linhasDasCategorias, BLOCOS, LINHAS, LINHA, TOTAIS, MAPA_PADRAO } from './fluxo/dre.js';
+import { freteMlPorLancamento } from './fluxo/taxas.js';
 import { esc, abrirLado, fecharLado, estado, baixar } from './gestao-ui.js';
 import { ligarDicas, realCompacto } from './graficos.js';
 
@@ -44,7 +45,8 @@ export function criarDre(ctx) {
     if (S.per === '12m') { ate = mh; de = addMonths(mh, -11); }
     else if (S.per === 'pers' && /^\d{4}-\d{2}$/.test(S.de) && /^\d{4}-\d{2}$/.test(S.ate) && S.de <= S.ate) { de = S.de; ate = S.ate; }
     else { const ano = S.ano || mh.slice(0, 4); de = `${ano}-01`; ate = `${ano}-12`; }
-    const R = montarDre(E.lancs, cats, E.contas, { mapa, soReal: S.soReal, hoje: hoje(), de, ate });
+    // frete do envio do Mercado Livre dentro das tarifas de cada liberação vai para Fretes (pelas vendas, v129)
+    const R = montarDre(E.lancs, cats, E.contas, { mapa, soReal: S.soReal, hoje: hoje(), de, ate, frete: freteMlPorLancamento(x.lancamentos, x.vendas || {}) });
     R.cats = E.cats; R.mapaSalvo = x.config?.get('dre')?.mapa || {};
     // saldo das contas no fim de cada mês: o mesmo cálculo do Fluxo de caixa (Visão geral, "Saldo no fim")
     try {
@@ -287,9 +289,13 @@ export function criarDre(ctx) {
             <small>${esc(nomesContas.get(i.conta) || i.conta || 'sem conta')} · ${esc(cats.get(i.categoria)?.nome || i.categoria || 'sem categoria')}${i.status === 'previsto' ? ' · <em>previsto</em>' : ''}${i.dataCompra ? ` · compra ${esc(dm(i.dataCompra))}` : ''}${i.motivo === 'sem-linha' ? ' · categoria sem linha' : ''}</small></span>
           <span class="dre-item-v ${i.v < 0 ? 'fx-neg' : 'fx-ent'}">${esc(r$(i.v))}</span></button></li>`).join('')}</ul></section>`;
     }).join('');
+    // taxas de pagamento: leva às vendas que as formaram (Fluxo > Taxas por venda, no mesmo mês)
+    const deTaxa = itens.some(i => /^de-tx-|^de-taxas$/.test(i.linha) || i.parte === 'frete-ml');
+    const irVendas = deTaxa ? `<p class="ge-nota"><button type="button" class="btn" data-dre-taxas="${esc(ym || D.meses[D.meses.length - 1])}">Ver as vendas e cada taxa</button> Abre Fluxo > Taxas por venda${ym ? ` em ${esc(mesTitulo(ym))}` : ''}: lá a taxa está por venda (mês da venda); aqui está no dia em que o dinheiro caiu.</p>` : '';
     const nota = chave === 'nc' ? '<p class="ge-nota">Lançamentos "A classificar" ganham categoria no Fluxo de caixa (Pendentes). Categoria sem linha ganha linha em "Linhas da DRE".</p>' : '';
-    const corpo = abrirLado(nomeDe(chave), `<div class="dre-lado-resumo"><span>${itens.length} ${itens.length === 1 ? 'lançamento' : 'lançamentos'}</span><b class="${total < 0 ? 'fx-neg' : ''}">${esc(r$(total))}</b></div>${nota}${itens.length ? grupos : '<p class="ge-vazio">Nenhum lançamento.</p>'}<p class="ge-nota">Toque num lançamento para abrir no Fluxo de caixa.</p>`, { subtitulo: quando, largo: true });
+    const corpo = abrirLado(nomeDe(chave), `<div class="dre-lado-resumo"><span>${itens.length} ${itens.length === 1 ? 'lançamento' : 'lançamentos'}</span><b class="${total < 0 ? 'fx-neg' : ''}">${esc(r$(total))}</b></div>${nota}${itens.length ? grupos : '<p class="ge-vazio">Nenhum lançamento.</p>'}${irVendas}<p class="ge-nota">Toque num lançamento para abrir no Fluxo de caixa.</p>`, { subtitulo: quando, largo: true });
     $$('[data-dre-lanc]', corpo).forEach(b => b.addEventListener('click', () => ctx.abrirLancamento?.(b.dataset.dreLanc)));
+    $$('[data-dre-taxas]', corpo).forEach(b => b.addEventListener('click', () => { fecharLado?.(); ctx.irFluxo?.('taxas', b.dataset.dreTaxas); }));
   }
 
   // ---------- Ajustes > Linhas da DRE ----------

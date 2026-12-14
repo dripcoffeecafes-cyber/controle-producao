@@ -306,8 +306,8 @@ const fluxo = criarFluxo({ store: () => estado.store, pode: podeFinanceiro, toas
 const dre = criarDre({ pode: podeFinanceiro, dados: () => fluxo.dados(), abrirLancamento: id => fluxo.abrirForm(id),
   gravarConfig: (id, d) => fluxo.gravarConfig(id, d), quem: () => quem(), toast: (...a) => toast(...a),
   carregar: () => fluxo.garantirDados(),
-  irFluxo: aba => irFluxo(aba === 'pendentes' ? 'pend' : aba) });
-function irFluxo(aba) { fluxo.irAba(aba); if (estado.area === 'fluxo') fluxo.render(); else irPara('fluxo'); window.scrollTo?.({ top: 0 }); }
+  irFluxo: (aba, ym) => irFluxo(aba === 'pendentes' ? 'pend' : aba, ym) });
+function irFluxo(aba, ym) { fluxo.irAba(aba, ym); if (estado.area === 'fluxo') fluxo.render(); else irPara('fluxo'); window.scrollTo?.({ top: 0 }); }
 // Atendimento: números do robô (financeiro/atendimento) e as conversas do painel do robô (mesma regra do Financeiro)
 const atendimento = criarAtendimento({ store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a),
   tokenLogin: () => estado.acesso?.tokenLogin?.() || Promise.resolve(''),
