@@ -128,6 +128,13 @@ export function calcular(S, hoje, fora = null) {
     if (l.ref < gr.ref) gr.ref = l.ref;
     if (l.atraso > 0) gr.aguard++; else if (!gr.prox || l.data < gr.prox) gr.prox = l.data;
   }
+  // vendas já feitas que ainda não caíram, por conta, de TODO o período (sem o corte do "Planejado até"). Adriano, 14/12/2026:
+  // "o valor a liberar ou receber de todo o periodo, pois é a tela de resumo" e "as vendas da carteira que ainda não creditaram".
+  // Conta por relatório (Pagar.me, Mercado Pago): o já vendido, menos as taxas e estornos lançados. Outras contas (banco,
+  // dinheiro): venda direta e pedido da Betalabs com data por vir, menos a taxa deles. Previsão (assinatura, regra) não entra.
+  const vendaFeita = l => ehRel(l.conta) ? jaVendido(l) : ['venda-direta', 'betalabs-pedido'].includes(l.raw.fonte);
+  const aLiberar = new Map();
+  for (const l of S.lancs) if (l.status === 'previsto' && l.tipo !== 'transferencia' && !ehCartao(l.conta) && cMap.has(l.conta) && vendaFeita(l)) aLiberar.set(l.conta, (aLiberar.get(l.conta) || 0) + (l.tipo === 'entrada' ? l.c : -l.c));
   const pagarF = pagar.filter(l => !ehCartao(l.conta) && !ehRel(l.conta)), receberF = receber.filter(l => !ehCartao(l.conta) && !ehRel(l.conta));
   for (const f of faturas.values()) {
     f.itens.sort(porCompra); f.c = f.sai - f.ent;
@@ -190,7 +197,7 @@ export function calcular(S, hoje, fora = null) {
     for (let i = 1; i <= nd; i++) { const d = ym + '-' + pad(i); am += (real.get(d) || 0) + (prev.get(d) || 0); if (i === 1 || am < p.min) { p.min = am; p.minData = d; } }
     p.c = am; mensal.push(p);
   }
-  return { hoje, horiz, reserva, contas, cMap, catMap, saldos, serie, mensal, saldoHoje, projHoje, movs, meses, pagar, receber, rp: resumo(pagar), rr: resumo(receber), abaixo, menor, lim30, em30: p30 ? p30.c : pr, semConta, semCat, fim };
+  return { hoje, horiz, reserva, contas, cMap, catMap, saldos, serie, mensal, saldoHoje, projHoje, movs, meses, pagar, receber, aLiberar, rp: resumo(pagar), rr: resumo(receber), abaixo, menor, lim30, em30: p30 ? p30.c : pr, semConta, semCat, fim };
 }
 
 // ---------- recortes de A pagar e A receber: o que vence num prazo e o que está atrasado ----------
