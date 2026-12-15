@@ -1244,7 +1244,7 @@ export function criarFluxo(ctx) {
   function planoVendas() {
     if (S.diretas === undefined || !carregado()) return null;
     const diretas = S.diretas || [];
-    // pedidos da Betalabs (fora as assinaturas): a receber no Sicredi; cartão e boleto já vêm pelo recebível da Pagar.me
+    // pedidos da Betalabs (fora as assinaturas): a receber no Sicredi; cartão, boleto e o Pix do site (desde 08/12/2026) vêm pelo recebível da Pagar.me
     const V = S.vendas, pedidosBL = V ? Object.keys(V).filter(id => /^betalabs_\d{4}-\d{2}$/.test(id)).flatMap(id => V[id]?.pedidos || []) : [];
     const pedidosPG = V ? Object.keys(V).filter(id => /^pagarme_\d{4}-\d{2}$/.test(id)).flatMap(id => V[id]?.pedidos || []) : [];
     const desejados = desejadosVendas({ diretas: diretasDe(diretas), hoje: hoje(), ...(cfg('auto').vendasDesde ? { desde: cfg('auto').vendasDesde } : {}) })
@@ -1259,7 +1259,7 @@ export function criarFluxo(ctx) {
     // Pix de assinatura sem previsto e repasse da Safe2Pay; roda sobre o banco já com o resultado acima
     const subs = []; for (let i = 1; i <= (V?.assinaturas_betalabs?.partes || 0); i++) subs.push(...(V[`assinaturas_betalabs_p${i}`]?.assinaturas || []));
     const docs = new Map(S.col.lancamentos); for (const x of p.itens) x.depois ? docs.set(x.id, x.depois) : docs.delete(x.id);
-    const a = planoAssinaturasMes({ subs, pedidos: pedidosBL, docs, hoje: hoje(), agora, taxaSafe2Pay });
+    const a = planoAssinaturasMes({ subs, pedidos: pedidosBL, docs, hoje: hoje(), agora, taxaSafe2Pay, pagarme: pedidosPG });
     const porId = new Map(p.itens.map(x => [x.id, x]));
     for (const x of a.itens) { const y = porId.get(x.id); if (y) y.depois = x.depois; else { p.itens.push(x); porId.set(x.id, x); } }
     return { itens: p.itens, analisar: [...p.analisar, ...a.analisar] };

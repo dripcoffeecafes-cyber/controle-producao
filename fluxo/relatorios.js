@@ -87,7 +87,7 @@ const RelatoriosBC = (() => {
       const itens = [];
       for (const l of linhas.slice(h.i + 1)) {
         const pg = brData(l[h.idx("Data de pagamento")]); if (!pg) continue;
-        const metodo = /boleto/i.test(String(l[h.idx("Método de Pagamento")] || "")) ? "boleto" : "cartao";
+        const mp = String(l[h.idx("Método de Pagamento")] || ""), metodo = /boleto/i.test(mp) ? "boleto" : /pix/i.test(mp) ? "pix" : "cartao";
         itens.push({ pagamento: pg, criacao: brData(l[h.idx("Data de criação")]), tipo: String(l[h.idx("Descrição da Operação")] || ""), transacao: String(l[h.idx("ID da Transação")] || ""), metodo,
           bruto: valor(l[h.idx("Entrada")]) + valor(l[h.idx("Saída")]), taxa: -valor(l[h.idx("Taxa total da operação")]), liquido: valor(l[h.idx("Entrada líquida")]) + valor(l[h.idx("Saida líquida")]) });
       }
@@ -138,9 +138,9 @@ const RelatoriosBC = (() => {
     const conta = arq.conta; const daConta = docsDaConta(docs, conta);
     if (arq.formato === "pagarme-recebiveis") {
       const grupos = new Map();
-      for (const it of arq.itens) { const g = grupos.get(it.pagamento) || { data: it.pagamento, bruto: 0, taxas: 0, liquido: 0, n: 0, transacoes: [], boleto: 0, estornos: 0, criacoes: [] }; g.bruto += it.bruto; g.taxas += it.taxa; g.liquido += it.liquido; if (it.tipo === "Estorno") g.estornos++; else g.n++; if (it.metodo === "boleto") g.boleto += it.bruto; if (!g.transacoes.includes(it.transacao + (it.tipo === "Estorno" ? " (estorno)" : ""))) g.transacoes.push(it.transacao + (it.tipo === "Estorno" ? " (estorno)" : "")); if (it.criacao && !g.criacoes.includes(it.criacao)) g.criacoes.push(it.criacao); grupos.set(it.pagamento, g); }
+      for (const it of arq.itens) { const g = grupos.get(it.pagamento) || { data: it.pagamento, bruto: 0, taxas: 0, liquido: 0, n: 0, transacoes: [], boleto: 0, pix: 0, estornos: 0, criacoes: [] }; g.bruto += it.bruto; g.taxas += it.taxa; g.liquido += it.liquido; if (it.tipo === "Estorno") g.estornos++; else g.n++; if (it.metodo === "boleto") g.boleto += it.bruto; if (it.metodo === "pix") g.pix += it.bruto; if (!g.transacoes.includes(it.transacao + (it.tipo === "Estorno" ? " (estorno)" : ""))) g.transacoes.push(it.transacao + (it.tipo === "Estorno" ? " (estorno)" : "")); if (it.criacao && !g.criacoes.includes(it.criacao)) g.criacoes.push(it.criacao); grupos.set(it.pagamento, g); }
       for (const g of [...grupos.values()].sort((a, b) => (a.data < b.data ? -1 : 1))) {
-        const it = { mov: { data: g.data, bruto: g.bruto, taxas: g.taxas, liquido: g.liquido, n: g.n, estornos: g.estornos, transacoes: g.transacoes, boleto: g.boleto, criacoes: g.criacoes, lote: g.criacoes.length > 0 && g.criacoes.every((c) => c.slice(8) === "05") }, conta, acao: "novo", cands: [], nota: "" };
+        const it = { mov: { data: g.data, bruto: g.bruto, taxas: g.taxas, liquido: g.liquido, n: g.n, estornos: g.estornos, transacoes: g.transacoes, boleto: g.boleto, pix: g.pix, criacoes: g.criacoes, lote: g.criacoes.length > 0 && g.criacoes.every((c) => c.slice(8) === "05") }, conta, acao: "novo", cands: [], nota: "" };
         if (g.bruto === 0) { it.acao = "ignorar"; it.nota = "Cobranças estornadas no mesmo dia (" + g.transacoes.join(", ") + "): sem efeito no caixa" + (g.liquido ? " (resíduo de antecipação de R$ " + brl(-g.liquido) + " que não aparece no extrato de movimentações)" : "") + "."; itens.push(it); continue; }
         const mesmoDia = daConta.filter(([, d]) => d.data === g.data && d.tipo !== "transferencia");
         let entradas = mesmoDia.filter(([, d]) => d.tipo === "entrada" && cent(d.valor) === g.bruto).slice(0, 1), taxas = mesmoDia.filter(([, d]) => d.tipo === "saida" && d.categoria === "taxas-pagamento" && cent(d.valor) === g.taxas).slice(0, 1);
@@ -255,10 +255,11 @@ const RelatoriosBC = (() => {
       if (formato === "pagarme-recebiveis") {
         if (it.acao === "conciliar" || it.acao === "conciliar-com") { for (const id of it.alvos || it.cands) realizar(id, { obs: ((docs.get(id).obs ? docs.get(id).obs + " " : "") + "Confirmado no extrato de recebíveis da Pagar.me (" + arquivo + ").").trim() }); continue; }
         if (it.acao !== "novo") continue;
-        const status = m.data <= hoje ? "realizado" : "previsto", forma = m.boleto === m.bruto ? "boleto" : "cartao-credito";
+        // Pix do site cobrado pela Pagar.me desde 08/12/2026 (liberado no mesmo dia): entra no mesmo lançamento do dia, com a forma no texto
+        const status = m.data <= hoje ? "realizado" : "previsto", forma = m.boleto === m.bruto ? "boleto" : m.pix && m.pix === m.bruto ? "pix" : "cartao-credito";
         const obs = "Extrato de recebíveis da Pagar.me (" + arquivo + "): " + m.n + " cobrança(s)" + (m.estornos ? " e " + m.estornos + " estorno(s)" : "") + " de " + (m.criacoes || []).map(dm).join(", ") + ", transações " + m.transacoes.join(", ") + ". Valor bruto; taxas em lançamento próprio." + (m.lote ? "" : " Cobrança fora do lote do dia 5 (assinante nova na adesão ou cobrança avulsa): não liga ao orçamento do mês.");
         const idE = proximoP(docs, m.data, ids); const base = { data: m.data, conta: "pagarme", status, origem: "extrato", criadoEm: agora, extrato: Object.assign({}, marca, { id: "pagarme-" + m.data }) };
-        const e = Object.assign({}, base, { tipo: "entrada", categoria: "assinaturas", valor: reais(m.bruto), forma, descricao: (m.n === 1 ? "Assinatura " : "Assinaturas ") + (forma === "boleto" ? "por boleto" : "no cartão") + (m.lote ? ", lote do dia 5" : ", cobrança de " + (m.criacoes || []).map(dm).join(", ")) + ", a liberar na Pagar.me em " + dm(m.data) + " (" + m.n + ")", obs });
+        const e = Object.assign({}, base, { tipo: "entrada", categoria: "assinaturas", valor: reais(m.bruto), forma, descricao: (forma === "pix" ? "Pix do site" : (m.n === 1 ? "Assinatura " : "Assinaturas ") + (forma === "boleto" ? "por boleto" : m.pix ? "no cartão e Pix" : "no cartão")) + (m.lote ? ", lote do dia 5" : ", cobrança de " + (m.criacoes || []).map(dm).join(", ")) + ", a liberar na Pagar.me em " + dm(m.data) + " (" + m.n + ")", obs });
         const orc = m.lote ? orcamentoAss(docs, forma, m.data) : ""; if (orc) e.orcamentoDe = orc;
         out.push({ id: idE, antes: null, depois: e });
         if (m.taxas) out.push({ id: proximoP(docs, m.data, ids), antes: null, depois: Object.assign({}, base, { tipo: "saida", categoria: "taxas-pagamento", contraparte: "Pagar.me", forma: "outro", valor: reais(m.taxas), descricao: "Taxas Pagar.me da liquidação de " + dm(m.data), obs: "Operação e antecipação das cobranças liquidadas em " + dm(m.data) + " (" + arquivo + ")." }) });

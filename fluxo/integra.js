@@ -61,14 +61,42 @@ export function desejadosVendas({ diretas = [], hoje, desde = INTEGRA_DESDE }) {
 // Pagar.me, qualquer que seja a forma escrita no pedido (Adriano, 14/12/2026). Pago pelo link (mesmo cliente e valor, regra
 // linkDoPedidoManual em vendas-modelo.js): o recebível da Pagar.me já é o a receber e o previsto no Sicredi sai. Ainda sem
 // pagamento: fica previsto no Sicredi, mesmo marcado cartão, até o dinheiro aparecer no extrato ou o link ser pago.
+// Pix do site (Adriano, 15/12/2026: "quando o pedido é feito pelo site o pix vai automaticamente pela pagar.me, apenas para
+// pedidos cadastrados manualmente no beta labs o pix cai na sicredi"): desde PIX_SITE_PAGARME_DESDE o Pix da loja é cobrado
+// pela Pagar.me (antes ia pela Safe2Pay e caía no Sicredi). Pago: o recebível da Pagar.me (liberado no mesmo dia, taxa no
+// lançamento de taxas do dia) já é o dinheiro, então aqui não cria nada. Ainda não pago: previsto na Pagar.me até o Pix ser
+// pago (sai sozinho quando a Betalabs dá o pedido como negado, o que acontece quando o Pix vence).
 // Pedido negado ou cancelado não entra; se sair da Betalabs ou for cancelado depois, o previsto criado aqui sai.
 export const BL_PEDIDOS_DESDE = '2026-12-01'; // os anteriores já estão no fluxo pelos extratos e pelo painel antigo
+// Medido em 15/12/2026 (vendas/pagarme e vendas/betalabs de jul a dez): a 1ª cobrança Pix do site na Pagar.me é de 08/12 (não
+// paga, como as de 11 e 14/12); o 1º Pix pago é de 15/12 (R$ 106,20, taxa R$ 0,95, liberado no mesmo dia). O último Pix do site
+// pela Safe2Pay é o pedido de 01/12 (repasse de 02/12). Pix do site antes desta data segue a regra antiga (Sicredi).
+export const PIX_SITE_PAGARME_DESDE = '2026-12-08';
+const PIX_T = t => /pix/i.test(String(t || ''));
+const nomes2 = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/).filter(Boolean);
+// Cobrança Pix paga na Pagar.me que é deste pedido da Betalabs: pela transação ou, sem ela, mesmo valor até `maxDias` do pedido
+// (e mesmo primeiro nome, quando os dois têm nome). `pagos` = cobranças Pix pagas { id, transacao, valor, data, nome }; cada uma serve a um pedido.
+export function pixPagoNaPagarme(p, pagos, usados, maxDias = 3) {
+  const livres = (pagos || []).filter(x => x && !usados.has(x.id));
+  if (p?.transacao) { const t = livres.find(x => x.transacao && String(x.transacao) === String(p.transacao)); if (t) return t; }
+  const v = cent(p?.total), nb = nomes2(p?.cliente?.nome)[0];
+  if (!(v > 0) || !p?.data) return null;
+  return livres.filter(x => cent(x.valor) === v && Math.abs(dias(x.data, p.data)) <= maxDias && (!nb || !x.nome || nomes2(x.nome)[0] === nb))
+    .sort((a, b) => Math.abs(dias(a.data, p.data)) - Math.abs(dias(b.data, p.data)))[0] || null;
+}
+// cobranças Pix pagas dos pedidos da Pagar.me (vendas/pagarme_AAAA-MM)
+export function pixPagosPagarme(pedidosPG = []) {
+  const out = [];
+  for (const o of pedidosPG || []) for (const c of o?.cobrancas || []) if (c && c.status === 'paid' && PIX_T(c.forma))
+    out.push({ id: String(c.id), transacao: c.transacao ? String(c.transacao) : '', valor: Number(c.pago ?? c.valor) || 0, data: c.pagoEm || o.data, nome: o.cliente?.nome || '' });
+  return out;
+}
 const NEGADO = /negad|cancel|reembols|estorn|devolv/i;
 const CARTAO = t => /credit|cr[eé]dito|card|cart/i.test(String(t || ''));
 const BOLETO = t => /slip|boleto/i.test(String(t || ''));
 export function desejadosPedidosBetalabs({ pedidos = [], pagarme = [], desde = BL_PEDIDOS_DESDE }) {
-  const out = [], vistos = new Set(), links = new Set();
-  const pagos = pagarme.filter(x => x?.status === 'paid' && x.data);
+  const out = [], vistos = new Set(), links = new Set(), pixUsados = new Set();
+  const pagos = pagarme.filter(x => x?.status === 'paid' && x.data), pixPg = pixPagosPagarme(pagarme);
   for (const p of pedidos) {
     if (!p?.id || vistos.has(String(p.id))) continue; vistos.add(String(p.id));
     if (p.assinatura || (p.assinaturas || []).length) continue;           // assinatura: fica com o motor
@@ -77,6 +105,8 @@ export function desejadosPedidosBetalabs({ pedidos = [], pagarme = [], desde = B
     const manual = pedidoManual(p) && !p.transacao;
     if (CARTAO(forma) && !manual) continue;                               // cartão: o recebível da Pagar.me já é o a receber
     const boleto = BOLETO(forma);
+    const pixPagarme = !manual && !boleto && PIX_T(forma) && p.data >= PIX_SITE_PAGARME_DESDE; // Pix do site: cobrado pela Pagar.me
+    if (pixPagarme) { const pg = pixPagoNaPagarme(p, pixPg, pixUsados); if (pg) { pixUsados.add(pg.id); continue; } }
     if (manual && !boleto) {                                              // pago pelo link de cartão da Pagar.me: não é a receber no Sicredi
       const link = pagos.filter(x => !links.has(x.id) && linkDoPedidoManual(p, x))
         .sort((x, y) => Math.abs(Date.parse(x.data) - Date.parse(p.data)) - Math.abs(Date.parse(y.data) - Date.parse(p.data)))[0];
@@ -86,14 +116,16 @@ export function desejadosPedidosBetalabs({ pedidos = [], pagarme = [], desde = B
     const quem = p.cliente?.nome ? String(p.cliente.nome).trim() : '';
     const itens = (p.itens || []).map(i => `${i.qtd || 1}x ${i.nome || 'item ' + (i.produto || '')}`.trim()).join(', ');
     out.push({ k: `bl-${p.id}`, doc: {
-      tipo: 'entrada', categoria: pedidoManual(p) ? 'vendas-b2b' : 'vendas-avulsas', conta: boleto ? 'pagarme' : 'sicredi', valor,
+      tipo: 'entrada', categoria: pedidoManual(p) ? 'vendas-b2b' : 'vendas-avulsas', conta: boleto || pixPagarme ? 'pagarme' : 'sicredi', valor,
       data: p.pagoEm && p.pagoEm >= p.data ? p.pagoEm : p.data, status: 'previsto', forma: boleto ? 'boleto' : 'pix',
       ...(boleto && p.transacao ? { transacao: String(p.transacao) } : {}),
       ...(quem ? { contraparte: quem } : {}),
       descricao: `Pedido ${p.id} da Betalabs` + (quem ? `: ${quem}` : ''),
       origem: 'integracao', fonte: 'betalabs-pedido', pedidoBetalabs: String(p.id),
       obs: `Entrou sozinho pelo pedido ${p.id} da Betalabs (${dm(p.data)}, ${p.formaTipo || p.pagamento || 'sem forma'}, ${pedidoManual(p) ? 'lançado à mão' : 'loja do site'})`
-        + (itens ? `: ${linha1(itens)}` : '') + (boleto ? '. Boleto: fica previsto na Pagar.me até o boleto ser pago; a taxa sai em lançamento próprio.' : '. Fica previsto até o extrato do Sicredi mostrar o dinheiro; a taxa sai em lançamento próprio.'),
+        + (itens ? `: ${linha1(itens)}` : '') + (boleto ? '. Boleto: fica previsto na Pagar.me até o boleto ser pago; a taxa sai em lançamento próprio.'
+          : pixPagarme ? '. Pix do site, cobrado pela Pagar.me: fica previsto até o Pix ser pago; pago, o recebível da Pagar.me entra no lugar e a taxa sai no lançamento de taxas do dia.'
+          : '. Fica previsto até o extrato do Sicredi mostrar o dinheiro; a taxa sai em lançamento próprio.'),
     } });
   }
   return out;
@@ -363,7 +395,10 @@ export function ciclosDoMes({ subs = [], pedidos = [], ym, hoje, docs = null, pa
   return { mes: ym, linhas, total: linhas.reduce((t, x) => t + cent(x.valor), 0) / 100 };
 }
 
-export function planoAssinaturasMes({ subs = [], pedidos = [], docs, hoje, agora, taxaSafe2Pay = 0 }) {
+// pagarme: pedidos da Pagar.me (vendas/pagarme_AAAA-MM). Pix de assinatura cobrado pela Pagar.me (se a loja passar a cobrar
+// a renovação por Pix lá também, como o Pix do site desde 08/12/2026): o dinheiro entra pelo recebível, então o Pix previsto no
+// Sicredi vai a zero e não se cria outro (mesmo valor até 10 dias do pedido do ciclo, ou a mesma transação).
+export function planoAssinaturasMes({ subs = [], pedidos = [], docs, hoje, agora, taxaSafe2Pay = 0, pagarme = [] }) {
   const itens = [], analisar = [];
   if (!subs.length || !pedidos.length) return { itens, analisar }; // Betalabs não lida nesta rodada: não mexe em nada
   const ym = hoje.slice(0, 7), mmaa = `${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
@@ -411,7 +446,8 @@ export function planoAssinaturasMes({ subs = [], pedidos = [], docs, hoje, agora
   // o que foi tirado da previsão (lápide) não cobre a assinatura: se o Pix do mês está em aberto na Betalabs, ele entra por aqui
   const prevMes = [...D].filter(([, d]) => d && !d.excluido && d.tipo === 'entrada' && d.categoria === 'assinaturas' && String(d.data || '').slice(0, 7) === ym);
   const subDoPrev = (id, d) => assinaturaDoLancamento(id, d, ciclo, sub);
-  const cobertos = new Set();
+  const cobertos = new Set(), pixPg = pixPagosPagarme(pagarme), pixUsados = new Set();
+  const pixPelaPagarme = p => { if (!p || !PIX(`${p.formaTipo || ''} ${p.pagamento || ''}`) || NEGADO.test(p.status || '')) return null; const x = pixPagoNaPagarme(p, pixPg, pixUsados, 10); if (x) pixUsados.add(x.id); return x; };
   for (const [id, d] of prevMes) {
     if (d.fonte === 'betalabs-assinatura' || (!d.contraparte && !/-b\d+$/.test(id))) continue; // os criados aqui seguem o pedido (abaixo)
     if (!['sicredi', 'carteira'].includes(d.conta)) continue;
@@ -421,6 +457,11 @@ export function planoAssinaturasMes({ subs = [], pedidos = [], docs, hoje, agora
     if (p && CARTAO(`${p.formaTipo || ''} ${p.pagamento || ''}`) && pagoBL(p)) {
       muda(id, docs.get(id) || null, { ...d, orcamento: 0, valor: 0, alteradoEm: agora,
         obs: `${d.obs ? d.obs + ' ' : ''}${quem(p, sub.get(sid))} pagou o ciclo de ${mmaa} no cartão (pedido ${p.id} da Betalabs): o dinheiro entra pela Pagar.me, então este Pix não conta (v79).` });
+      continue;
+    }
+    if (d.conta === 'sicredi' && pixPelaPagarme(p)) {
+      muda(id, docs.get(id) || null, { ...d, orcamento: 0, valor: 0, alteradoEm: agora,
+        obs: `${d.obs ? d.obs + ' ' : ''}${quem(p, sub.get(sid))} pagou o Pix do ciclo de ${mmaa} pela Pagar.me (pedido ${p.id} da Betalabs): o dinheiro entra pelo recebível da Pagar.me, então este Pix no Sicredi não conta (v130).` });
     }
   }
   const desejo = new Set();
@@ -428,6 +469,7 @@ export function planoAssinaturasMes({ subs = [], pedidos = [], docs, hoje, agora
     const s = sub.get(sid);
     if (cobertos.has(sid) || !ativa(s) || !PIX(`${p.formaTipo || ''} ${p.pagamento || ''}`) || NEGADO.test(p.status || '')) continue;
     const v = cent(p.total); if (!(v > 0)) continue;
+    if (pixPelaPagarme(p)) continue; // Pix pago pela Pagar.me: o recebível já é o dinheiro
     // já existe neste mês um Pix de assinatura dessa pessoa com esse valor (lançado à mão ou pelo extrato): não cria outro
     if (prevMes.some(([, d]) => d.fonte !== 'betalabs-assinatura' && d.conta === 'sicredi' && mesmoNome(d.contraparte, p?.cliente?.nome) && cent(d.orcamento != null ? d.orcamento : d.valor) === v)) continue;
     const id = `${ym.replace('-', '')}05-b${sid.replace(/\W/g, '')}`, k = CHAVE(`ass-${sid}-${ym}`); desejo.add(k);
