@@ -57,7 +57,7 @@ const RotinaBC = (() => {
     const imp = { arquivo: nome, formato: fmt, rotulo: NOMES[fmt] || fmt, conta: arq.conta || null, lidas: f.lidas, jaExistiam: f.jaExistiam, novas: f.novas.length, semEfeito: f.fora.length };
     const chaveDaLinha = new Map(f.novas.map((x) => [x.row, x.k]));
     let w = [], extratoAte = null, prop = null;
-    aplica(CH.realizarVistas(arq, f.vistas, { docs, hoje, agora })); const baixadas = escrever.length;
+    aplica(CH.realizarVistas(arq, f.vistas, { docs, hoje, agora, vendas: ctx.vendas || null })); const baixadas = escrever.length;
     if (fmt === "ofx" || fmt === "fatura" || fmt === "fatura-itau") {
       const ehFatura = fmt !== "ofx";
       if (ehFatura) { imp.vencimentoArquivo = arq.venc; const vp = CH.vencNoPainel(f.vistas, docs); if (vp && arq.venc && Math.abs(new Date(vp) - new Date(arq.venc)) < 12 * 864e5) novo.venc = vp;
@@ -138,7 +138,7 @@ const RotinaBC = (() => {
       w = CH.montarConta(prop, { docs, agora, hoje }, nome); aplica(w);
       imp.saldoArquivo = arq.saldo; imp.saldoPainel = saldoPainel(arq.conta);
     } else if (fmt === "pagarme-recebiveis") {
-      const r = CH.proporPagarme(novo, arq, { docs, hoje, agora, precos, arquivo: nome });
+      const r = CH.proporPagarme(novo, arq, { docs, hoje, agora, precos, arquivo: nome, vendas: ctx.vendas || null });
       w = r.out; aplica(w); analisar.push(...r.analisar); prop = { itens: [] };
     } else {
       prop = REL.propor(novo, { docs, R, hoje, contas, legado });

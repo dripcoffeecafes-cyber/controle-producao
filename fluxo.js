@@ -13,7 +13,7 @@ import {
   diaNoMes, planoRepeticoes, repeticoesVirtuais, normLanc, vencendoAte, atrasadosDe, noMes, faturasDosCartoes, saldosPorGrupo, resumoDoMes,
 } from './fluxo/calculo.js';
 import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturasBetalabs, planoAssinaturasMes } from './fluxo/integra.js';
-import { diretasDe, CONTAS as CONTAS_VENDA, marcasDoLancamento, indicePorMarca, idsPorMarcas } from './vendas-modelo.js';
+import { diretasDe, CONTAS as CONTAS_VENDA, marcasDoLancamento, indicePorMarca, idsPorMarcas, vendasLojaPorTransacao } from './vendas-modelo.js';
 import { colunas, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
 import { conferirNoApp, juntar, htmlConferencia } from './fluxo/conferencia.js';
@@ -282,6 +282,8 @@ export function criarFluxo(ctx) {
   }
   const pendenteAuto = k => {
     const F = FONTES[k], d = F.dado(), auto = cfg('auto');
+    // a Pagar.me espera Vendas chegar (é Vendas que diz se a cobrança é venda da loja ou do Clube)
+    if (k === 'pagarme' && S.vendas === undefined && ctx.store()?.onVendas) return false;
     return !S.auto && carregado() && !!d && S.col.contas.has(F.conta) && F.arquivos(d).length > 0
       && !(d.atualizadoEm && d.atualizadoEm <= (auto[k + 'Em'] || ''));
   };
@@ -298,6 +300,8 @@ export function criarFluxo(ctx) {
     try {
       await carregarMotor();
       const { R, C } = motor();
+      // Vendas manda na classificação da cobrança da Pagar.me (venda da loja nunca vira adesão)
+      const vendasPg = S.vendas ? vendasLojaPorTransacao(S.vendas) : null;
       for (const k of fila) {
         const F = FONTES[k], d = F.dado(), agora = new Date().toISOString(), data = (d.atualizadoEm || agora).slice(0, 10);
         const docs0 = new Map(S.col.lancamentos), docs = new Map(docs0), porId = new Map(), analisarTodos = [];
@@ -307,7 +311,7 @@ export function criarFluxo(ctx) {
           // como faz o painel), não vira lançamento de novo
           const car = C ? C.carimbar(arq, new Map(docs), null).add : new Map();
           const antes = new Map(docs);
-          const r = R.processar(arq, { docs, contas: new Map(S.col.contas), R: cfg('regras'), planos: cfg('planos'), legado: car.size ? { lancamentos: Object.fromEntries(car) } : null, hoje: arq.hoje && arq.hoje < hoje() ? arq.hoje : hoje(), agora, nome: `${F.nome} pelo coletor (${dm(data)})` });
+          const r = R.processar(arq, { docs, contas: new Map(S.col.contas), R: cfg('regras'), planos: cfg('planos'), vendas: vendasPg, legado: car.size ? { lancamentos: Object.fromEntries(car) } : null, hoje: arq.hoje && arq.hoje < hoje() ? arq.hoje : hoje(), agora, nome: `${F.nome} pelo coletor (${dm(data)})` });
           if (r.imp?.saldoArquivo != null && r.imp?.saldoPainel != null) saldoConf = { conta: r.imp.saldoArquivo, fluxo: r.imp.saldoPainel, ate: arq.hoje || data };
           for (const [id, ks] of car) {
             const base = docs.get(id); if (!base) continue;
@@ -1069,7 +1073,7 @@ export function criarFluxo(ctx) {
       for (const x of lidos) {
         if (!x.arq) { res.push({ rotulo: x.nome, nota: `Não importado: ${x.falha || 'formato que o fluxo ainda não lê'}.`, ruim: true }); continue; }
         let r;
-        try { r = R.processar(x.arq, { docs, contas, R: cfg('regras'), planos: cfg('planos'), legado: null, hoje: hoje(), agora, nome: x.nome }); }
+        try { r = R.processar(x.arq, { docs, contas, R: cfg('regras'), planos: cfg('planos'), vendas: S.vendas ? vendasLojaPorTransacao(S.vendas) : null, legado: null, hoje: hoje(), agora, nome: x.nome }); }
         catch (e) { res.push({ rotulo: x.nome, nota: `Erro ao importar (${String(e?.message || e).slice(0, 80)}).`, ruim: true }); continue; }
         for (const it of r.itens) { const ja = porId.get(it.id); if (ja) ja.depois = it.depois; else porId.set(it.id, { id: it.id, antes: it.antes, depois: it.depois }); }
         if (r.extratoAte) { extratoAte = r.extratoAte; contaOfx = x.arq.conta; }

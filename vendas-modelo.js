@@ -224,6 +224,22 @@ export function vendasDe(docs = {}, diretas = [], { ate = '' } = {}) {
   return (ate ? lista.filter(v => v.data <= ate) : lista).sort((a, b) => a.data.localeCompare(b.data));
 }
 
+// Vendas manda na classificação da cobrança da Pagar.me no fluxo (Adriano, 15/12/2026: "no vendas está certo e não é clube").
+// Por transação da Pagar.me: a venda que casou com um pedido da Betalabs e que Vendas põe fora do Clube (canal loja) é venda,
+// nunca adesão, mesmo com valor de tabela ou tabela + frete. Pedido da loja do site = vendas-avulsas; lançado à mão = vendas-b2b.
+// Sem pedido da Betalabs ligado, ou venda do Clube: não entra aqui e o fluxo segue a regra do valor (chaves.js, proporPagarme).
+export function vendasLojaPorTransacao(docs = {}) {
+  const out = new Map(), bl = new Map();
+  for (const [id, doc] of Object.entries(docs || {})) if (/^betalabs_\d{4}-\d{2}$/.test(id)) for (const b of doc?.pedidos || []) if (b?.id != null) bl.set(String(b.id), b);
+  for (const v of vendasDe(docs)) {
+    if (v.canal !== 'loja' || !v.betalabs || !(v.transacoes || []).length) continue;
+    const b = bl.get(v.betalabs);
+    const x = { pedido: v.betalabs, categoria: b && pedidoManual(b) ? 'vendas-b2b' : 'vendas-avulsas', cliente: v.cliente?.nome || '' };
+    for (const t of v.transacoes) out.set(String(t), x);
+  }
+  return out;
+}
+
 // ---------- venda <-> lançamento do fluxo de caixa ----------
 // Adriano, 14/12/2026: "quando eu clico numa venda ou despesa o sistema levar para as informações ... tudo precisa estar
 // interligado". A venda e o lançamento se acham pelas mesmas marcas que a integração já grava no lançamento:
