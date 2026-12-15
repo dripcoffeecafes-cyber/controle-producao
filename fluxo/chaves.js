@@ -228,8 +228,10 @@ const ChavesBC = (() => {
   // valor de tabela = assinatura (criada no dia 5 = lote do mês, ligado ao orçamento; outro dia = adesão);
   // tabela + frete quebrado = adesão com frete (vai para a lista de análise); o resto = venda B2B, sem cliente;
   // cobrança e estorno que se anulam = só a taxa que sobra; estorno parcial = devolução.
+  // Antes de tudo isso vale Vendas: a transação que Vendas dá como venda da loja (pedido da Betalabs fora do Clube) é venda,
+  // nunca assinatura (ctx.vendas = vendasLojaPorTransacao, em vendas-modelo.js; Adriano, 15/12/2026).
   function proporPagarme(novo, inteiro, ctx) {
-    const { docs, hoje, agora, precos, arquivo } = ctx, out = [], analisar = [], ids = new Set(docs.keys());
+    const { docs, hoje, agora, precos, arquivo } = ctx, vendas = ctx.vendas || null, out = [], analisar = [], ids = new Set(docs.keys());
     const pId = (data) => { const dia = data.replace(/-/g, ""); for (let i = 1; i < 1000; i++) { const id = dia + "-p" + String(i).padStart(3, "0"); if (!ids.has(id)) { ids.add(id); return id; } } return dia + "-p" + Date.now(); };
     const brl = (c) => (c / 100).toFixed(2).replace(".", ",");
     const tabela = new Map(); for (const [pl, v] of Object.entries(precos || {})) if (!tabela.has(cent(v))) tabela.set(cent(v), pl);
@@ -276,16 +278,17 @@ const ChavesBC = (() => {
         }
         if (pTx.length + pV.length > 1) analisar.push("Pagar.me " + dm(g.data) + ": boleto de R$ " + brl(g.bruto) + " (transação " + g.t + ") pode ser mais de um pedido da Betalabs a receber; lançado como assinatura por boleto. Se for um pedido, ligue em Recebido > \"É este\".");
         const b = boletos.get(g.data) || { c: 0, n: 0, ks: [], ts: [], cri: g.criacao }; b.c += g.bruto; b.n++; b.ks.push(...ks); b.ts.push(g.t); boletos.set(g.data, b); continue; }
-      const plano = tabela.get(g.bruto);
+      const vd = vendaLoja(vendas, g.t), plano = vd ? null : tabela.get(g.bruto);
       if (plano && (g.criacao || "").slice(8) === "05") { const l = lotes.get(g.data) || { c: 0, n: 0, ks: [], cri: g.criacao }; l.c += g.bruto; l.n++; l.ks.push(...ks); lotes.set(g.data, l); continue; }
       let e;
-      if (plano) e = { categoria: "assinaturas", descricao: "Assinatura no cartão (" + plano + "), cobrança de " + dm(g.criacao) + ", a liberar na Pagar.me em " + dm(g.data), obs: "Valor de tabela fora do lote do dia 5: adesão ou cobrança refeita. Não liga ao orçamento do mês." };
+      if (vd) e = comoVenda(vd, g.metodo, clienteDe(g.rows), g.criacao, g.n);
+      else if (plano) e = { categoria: "assinaturas", descricao: "Assinatura no cartão (" + plano + "), cobrança de " + dm(g.criacao) + ", a liberar na Pagar.me em " + dm(g.data), obs: "Valor de tabela fora do lote do dia 5: adesão ou cobrança refeita. Não liga ao orçamento do mês." };
       else {
         const frete = [...tabela].map(([c, pl]) => [g.bruto - c, pl]).filter(([d]) => d >= 1000 && d <= 4500 && d % 100 !== 0).sort((a, b) => a[0] - b[0])[0];
         if (frete) { e = { categoria: "assinaturas", descricao: "Assinatura nova no cartão (" + frete[1] + "), adesão em " + dm(g.criacao) + ", com frete de R$ " + brl(frete[0]), obs: "Valor = tabela + frete: tratado como adesão de assinante. Conferir com o relatório de assinantes." }; analisar.push("Pagar.me " + dm(g.data) + ": R$ " + brl(g.bruto) + " lançado como adesão (" + frete[1] + " + frete R$ " + brl(frete[0]) + "); conferir se não é venda B2B. Transação " + g.t + "."); }
         else { const cli = clienteDe(g.rows); e = { categoria: "vendas-b2b", descricao: "Venda B2B no cartão (Pagar.me)" + (cli ? ": " + cli : "") + ", cobrança de " + dm(g.criacao) + (g.n > 1 ? " em " + g.n + "x" : ""), obs: "Valor fora da tabela de assinaturas: venda B2B (regra do dono, 19/11/2026). " + (cli ? "Cliente pelo pedido da Pagar.me." : "O pedido da Pagar.me não trouxe o cliente.") }; if (cli) e.contraparte = cli; }
       }
-      const d = base(g.data, Object.assign({ tipo: "entrada", forma: "cartao-credito", valor: g.bruto / 100, chaves: ks, extrato: marca("pagarme-" + g.t) }, e)); d.obs += " Transação " + g.t + " (" + arquivo + "). Valor bruto; taxas em lançamento próprio."; if (comp) d.competencia = comp;
+      const d = base(g.data, Object.assign({ tipo: "entrada", forma: g.metodo === "pix" ? "pix" : "cartao-credito", valor: g.bruto / 100, chaves: ks, extrato: marca("pagarme-" + g.t) }, e)); d.obs += " Transação " + g.t + " (" + arquivo + "). Valor bruto; taxas em lançamento próprio."; if (comp) d.competencia = comp;
       out.push({ id: pId(g.data), antes: null, depois: d });
     }
     for (const [data, l] of lotes) { const o = orc("asct", data.slice(0, 7)); const d = base(data, { tipo: "entrada", categoria: "assinaturas", forma: "cartao-credito", valor: l.c / 100, chaves: l.ks, descricao: "Assinaturas no cartão, lote do dia 5, a liberar na Pagar.me em " + dm(data) + " (" + l.n + ")", obs: "Extrato de recebíveis da Pagar.me (" + arquivo + "): " + l.n + " cobranças de " + dm(l.cri) + ". Valor bruto; taxas em lançamento próprio.", extrato: marca("pagarme-" + data) }); if (o) d.orcamentoDe = o; out.push({ id: pId(data), antes: null, depois: d }); }
@@ -297,6 +300,27 @@ const ChavesBC = (() => {
 
   // cliente da venda pelo pedido da Pagar.me (o coletor junta o nome do cliente à linha do recebível; só leitura na Pagar.me)
   const clienteDe = (rows) => String((rows.find((r) => r && r.cliente) || {}).cliente || "").replace(/\s+/g, " ").trim();
+  // venda da loja segundo Vendas, pela transação da Pagar.me (ctx.vendas: Map transação -> { pedido, categoria, cliente })
+  const vendaLoja = (vendas, t) => (vendas && t && vendas.get ? vendas.get(String(t)) || null : null);
+  function comoVenda(vd, metodo, cli0, criacao, n) {
+    const cli = vd.cliente || cli0, meio = metodo === "pix" ? "Pix" : "cartão", b2b = vd.categoria === "vendas-b2b";
+    const e = { categoria: vd.categoria, pedidoBetalabs: vd.pedido,
+      descricao: (b2b ? "Venda B2B no " : "Venda da loja no ") + meio + " (Pagar.me)" + (cli ? ": " + cli : "") + ", pedido " + vd.pedido + " da Betalabs" + (criacao ? ", de " + dm(criacao) : "") + (n > 1 ? " em " + n + "x" : ""),
+      obs: "Classificada como em Vendas: pedido " + vd.pedido + " da Betalabs, " + (b2b ? "lançado à mão" : "loja do site") + ", fora do Clube (regra do dono, 15/12/2026)." };
+    if (cli) e.contraparte = cli;
+    return e;
+  }
+  // lançamento que a regra do valor já tinha posto como assinatura e que Vendas dá como venda da loja: passa a venda
+  // (só o que o próprio fluxo criou para uma transação só; o lote do dia 5 e o que o dono editou ficam como estão)
+  function pelaVenda(d, rows, vendas) {
+    const r = rows.find((x) => x && x.transacao), t = r ? idNum(r.transacao) : "", vd = vendaLoja(vendas, t);
+    if (!vd || !d || d.origem !== "extrato" || d.conta !== "pagarme" || d.tipo !== "entrada" || d.categoria !== "assinaturas" || d.fixo === true) return null;
+    if (!d.extrato || d.extrato.id !== "pagarme-" + t || !/^Assinatura (nova )?no cartão \(/.test(d.descricao || "")) return null;
+    const crit = String(d.descricao).match(/(?:cobrança de|adesão em) (\d\d\/\d\d)/), e = comoVenda(vd, r.metodo, clienteDe(rows), "", 1);
+    if (crit) e.descricao += ", de " + crit[1];
+    const { orcamentoDe, ...resto } = d;
+    return Object.assign(resto, e, { forma: r.metodo === "pix" ? "pix" : d.forma, obs: e.obs + " Antes: " + d.descricao + ". " + String(d.obs || "").replace(/^.*?(Transação )/, "$1") });
+  }
   // venda B2B no cartão já lançada sem cliente: o nome entra quando a leitura da Pagar.me o traz (Adriano, 10/12/2026: automatizar)
   function comCliente(d, rows) {
     const cli = clienteDe(rows);
@@ -310,7 +334,7 @@ const ChavesBC = (() => {
     const { docs, hoje, agora } = ctx, out = [], f = arq.formato; if (f !== "pagarme-recebiveis" && f !== "mp-liberacao") return out;
     if (f === "pagarme-recebiveis") {
       const rowsDe = new Map(); for (const v of vistas) { if (!rowsDe.has(v.id)) rowsDe.set(v.id, []); rowsDe.get(v.id).push(v.row); }
-      for (const [id, rows] of rowsDe) { const a = docs.get(id), n = comCliente(a, rows); if (n) { n.alteradoEm = agora; out.push({ id, antes: a, depois: n }); } }
+      for (const [id, rows] of rowsDe) { const a = docs.get(id), n = pelaVenda(a, rows, ctx.vendas) || comCliente(a, rows); if (n) { n.alteradoEm = agora; out.push({ id, antes: a, depois: n }); } }
     }
     const feito = new Map(out.map((x) => [x.id, x])); // o nome e a baixa no mesmo lançamento saem numa mudança só
     const pega = (id) => (feito.has(id) ? feito.get(id).depois : docs.get(id));
