@@ -40,8 +40,8 @@ export const LINHAS = [
   { id: 'de-devol', bloco: 'de', nome: 'Devoluções e estornos' },
   // taxas de pagamento abertas por plataforma (v129, Adriano, 14/12/2026): linhaDaTaxa em fluxo/taxas.js
   { id: 'de-taxas', bloco: 'de', nome: 'Taxas de cartão, Pix e marketplace (abertas por plataforma)' },
-  { id: 'de-tx-pagarme', bloco: 'de', nome: 'Taxas da Pagar.me nas vendas (cartão e boleto)' },
-  { id: 'de-tx-pix', bloco: 'de', nome: 'Taxas do Pix da loja (Safe2Pay)' },
+  { id: 'de-tx-pagarme', bloco: 'de', nome: 'Taxas da Pagar.me nas vendas (cartão, boleto e Pix do site)' },
+  { id: 'de-tx-pix', bloco: 'de', nome: 'Taxas do Pix pela Safe2Pay' },
   { id: 'de-tx-ml', bloco: 'de', nome: 'Tarifas do Mercado Livre e Mercado Pago' },
   { id: 'de-tx-saques', bloco: 'de', nome: 'Saques e mensalidade da Pagar.me' },
   { id: 'de-tx-outras', bloco: 'de', nome: 'Outras taxas de pagamento' },

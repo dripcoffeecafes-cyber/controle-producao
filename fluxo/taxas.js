@@ -3,9 +3,9 @@
 // venda bruta, o que creditou na conta". Cada venda do mês com o bruto, cada taxa, o líquido e onde e quando o dinheiro cai,
 // e o resumo por canal. Nada aqui grava ou muda lançamento: o fluxo continua igual, esta é só outra forma de olhar.
 // Fontes (o que o coletor grava, só leitura):
-//  - Pagar.me (cartão e boleto da loja e do Clube): vendas/pagarme_AAAA-MM, cobrança paga com `taxas` (venda, antecipacao,
+//  - Pagar.me (cartão e boleto da loja e do Clube, e o Pix do site desde 08/12/2026): vendas/pagarme_AAAA-MM, cobrança paga com `taxas` (venda, antecipacao,
 //    antifraude), `liquido` e `liberacoes` (versão 3 do coletor, 14/12/2026). O mês é o do pagamento da cobrança.
-//  - Pix da loja (Safe2Pay, cai no Sicredi): os lançamentos de taxa que o fluxo já cria por pedido (id `<entrada>-taxa`).
+//  - Pix pela Safe2Pay (cai no Sicredi; era o Pix do site até 07/12/2026 e é o das assinaturas por Pix): os lançamentos de taxa que o fluxo já cria por pedido (id `<entrada>-taxa`).
 //  - Mercado Livre e Mercado Pago: vendas/mercadopago_AAAA-MM, venda com `taxas` por tipo (comissao, processamento,
 //    parcelamento, frete, outras; versão 4 do coletor). O mês é o da venda.
 // Cada venda leva os ids dos lançamentos do fluxo onde o dinheiro dela entrou (o bruto e a taxa do dia), para a tela abrir.
@@ -13,13 +13,14 @@
 export const CANAIS = [
   { id: 'cartao', nome: 'Cartão (Pagar.me)' },
   { id: 'boleto', nome: 'Boleto (Pagar.me)' },
-  { id: 'pix', nome: 'Pix da loja (Safe2Pay)' },
+  { id: 'pix-pagarme', nome: 'Pix do site (Pagar.me)' },
+  { id: 'pix', nome: 'Pix pela Safe2Pay (Sicredi)' },
   { id: 'ml', nome: 'Mercado Livre' },
   { id: 'mp', nome: 'Mercado Pago' },
 ];
 // tipos de taxa, na ordem das colunas
 export const TIPOS = [
-  { id: 'venda', nome: 'Taxa da venda', dica: 'Pagar.me: taxa da operação no cartão ou boleto. Pix: taxa da Safe2Pay.' },
+  { id: 'venda', nome: 'Taxa da venda', dica: 'Pagar.me: taxa da operação no cartão, boleto ou Pix do site. Pix pela Safe2Pay: taxa da Safe2Pay.' },
   { id: 'antecipacao', nome: 'Antecipação', dica: 'Pagar.me: custo de receber antes (a conta antecipa sozinha).' },
   { id: 'comissao', nome: 'Comissão ML', dica: 'Tarifa de venda do Mercado Livre.' },
   { id: 'frete', nome: 'Frete do envio', dica: 'Frete do Mercado Envios pago pela empresa, descontado da venda.' },
@@ -54,7 +55,7 @@ function indicePagarme(docs) {
 function formaPagarme(c) {
   const f = String(c.forma || '');
   if (/boleto/.test(f)) return { canal: 'boleto', forma: 'Boleto' };
-  if (/pix/.test(f)) return { canal: 'pix', forma: 'Pix (Pagar.me)' };
+  if (/pix/.test(f)) return { canal: 'pix-pagarme', forma: 'Pix' };
   const n = Number(c.parcelas) || 1;
   return { canal: 'cartao', forma: n > 1 ? `Cartão em ${n}x` : 'Cartão à vista' };
 }
@@ -78,7 +79,7 @@ export function vendasComTaxas({ V = {}, docs = new Map(), ym }) {
       lancs: [...new Set(libs.flatMap(l => pgDia.get(l.data) || []))], ref: c.transacao ? `transação ${c.transacao}` : '',
     });
   }
-  // Pix da loja pela Safe2Pay: a taxa que o fluxo já lançou por pedido, com a entrada (bruto) ao lado
+  // Pix pela Safe2Pay: a taxa que o fluxo já lançou por pedido, com a entrada (bruto) ao lado
   for (const [id, d] of docs || []) {
     if (!/-taxa$/.test(id) || d?.pulado || d?.tipo !== 'saida' || !/safe2pay/i.test(`${d.contraparte || ''} ${d.descricao || ''}`)) continue;
     if (mesDe(d.data) !== ym) continue;
@@ -142,7 +143,7 @@ function doDia(id, d) {
 
 // ---------- DRE ----------
 // Linha da DRE de um lançamento de taxa (categoria taxas-pagamento, quando ela vai para a linha padrão de taxas):
-// Pagar.me nas vendas, saques e mensalidade da Pagar.me, Pix da Safe2Pay, Mercado Livre e Mercado Pago, e o resto.
+// Pagar.me nas vendas (cartão, boleto e Pix do site), saques e mensalidade da Pagar.me, Pix da Safe2Pay, Mercado Livre e Mercado Pago, e o resto.
 export function linhaDaTaxa(l) {
   const d = l.raw || {}, txt = `${l.descricao || ''} ${l.contraparte || ''}`;
   if (/safe2pay/i.test(txt)) return 'de-tx-pix';
