@@ -59,6 +59,10 @@ test('fatura aberta: compra lançada à mão ou orçamento no mesmo vencimento n
   docs.set('c1b', { ...docs.get('c1') });
   const d = conferirNoApp({ contas: CONTAS(), categorias: new Map(), docs, hoje: HOJE });
   assert.equal(item(d, 'duplicados').estado, 'difere'); assert.equal(item(d, 'duplicados').tela, 1);
+  // o aviso diz quais são (Adriano, 16/12/2026: "não diz qual lançamento")
+  const lista = item(d, 'duplicados').lista; assert.equal(lista.length, 1); assert.deepEqual(lista[0].itens.map(x => x.id), ['c1', 'c1b']);
+  const html = htmlConferencia(juntar(null, d, HOJE), s => String(s).replace(/</g, '&lt;'));
+  const c1 = docs.get('c1'); assert.ok(html.includes(c1.descricao || 'Lançamento')); assert.match(html, /fx-conf-dobro/); assert.match(html, /Causa provável: A mesma linha/);
   // o coletor acusou dobro às 3h; apagado o dobro, o aviso some na hora
   const doc = { feitaEm: new Date().toISOString(), itens: [{ id: 'duplicados', grupo: 'duplicados', nome: 'Lançamentos em dobro', estado: 'difere', app: 1, fonte: 0, unidade: 'n', causa: 'x' }] };
   assert.equal(juntar(doc, rodar(), HOJE).difere, 0);
