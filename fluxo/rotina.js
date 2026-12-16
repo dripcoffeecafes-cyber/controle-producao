@@ -51,7 +51,7 @@ const RotinaBC = (() => {
     const { docs, contas, R, hoje, agora, nome } = ctx, legado = ctx.legado || null, esc = ctx.esc || {}, precos = (ctx.planos && ctx.planos.precos) || {};
     const originais = new Map(docs), escrever = [], perguntas = [], analisar = [];
     const aplica = (w) => { for (const x of w) { escrever.push(x); docs.set(x.id, x.depois); } };
-    const saldoPainel = (conta, ate) => { const c = contas.get(conta) || {}, lim = ate && ate < hoje ? ate : hoje; let s = cent(c.saldoInicial || 0); for (const [, d] of docs) { if (d.status !== "realizado" || d.data > lim || d.data < (c.dataSaldo || "1900-01-01")) continue; const v = cent(d.valor); if (d.conta === conta) s += d.tipo === "entrada" ? v : -v; if (d.tipo === "transferencia" && d.contaDestino === conta) s += v; } return s; };
+    const saldoPainel = (conta, ate) => { const c = contas.get(conta) || {}, lim = ate && ate < hoje ? ate : hoje; let s = cent(c.saldoInicial || 0); for (const [, d] of docs) { if (d.status !== "realizado" || d.pulado === true || d.data > lim || d.data < (c.dataSaldo || "1900-01-01")) continue; const v = cent(d.valor); if (d.conta === conta) s += d.tipo === "entrada" ? v : -v; if (d.tipo === "transferencia" && d.contaDestino === conta) s += v; } return s; };
     const poeChave = (id, ks) => { const a = docs.get(id); if (!a) return; const faltam = ks.filter((k) => !(a.chaves || []).includes(k)); if (faltam.length) aplica([{ id, antes: originais.get(id) || null, depois: Object.assign({}, a, { chaves: (a.chaves || []).concat(faltam) }) }]); };
     const f = CH.filtrar(arq, docs, legado), novo = f.resto, fmt = arq.formato;
     const imp = { arquivo: nome, formato: fmt, rotulo: NOMES[fmt] || fmt, conta: arq.conta || null, lidas: f.lidas, jaExistiam: f.jaExistiam, novas: f.novas.length, semEfeito: f.fora.length };
@@ -133,7 +133,7 @@ const RotinaBC = (() => {
       }
     } else if (fmt === "mp-conta") {
       const jaMp = new Set(); for (const [k, id] of CH.conhecidas(docs, legado)) if (k.startsWith("mpl|")) jaMp.add(id);
-      prop = CH.proporConta(novo, { docs, ligados: jaMp, classificar: (tipo, memo) => IMP.classificar(R, arq.conta, tipo, memo) });
+      prop = CH.proporConta(novo, { docs, ligados: jaMp, devolvidas: ctx.devolvidas || null, classificar: (tipo, memo) => IMP.classificar(R, arq.conta, tipo, memo) });
       prop.itens.forEach((it, i) => { const e = esc[i]; if (e) it.acao = e; else if (it.acao === "revisar") { perguntas.push({ indice: i, data: it.mov.data, resumo: fixo(it.mov), nota: it.nota, opcoes: "novo, ignorar" }); it.acao = "ignorar"; } });
       w = CH.montarConta(prop, { docs, agora, hoje }, nome); aplica(w);
       imp.saldoArquivo = arq.saldo; imp.saldoPainel = saldoPainel(arq.conta);

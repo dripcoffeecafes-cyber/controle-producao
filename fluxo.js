@@ -273,7 +273,7 @@ export function criarFluxo(ctx) {
   function avisosMercadoPago(d, docs) {
     const out = [];
     for (const c of d.canceladas || []) {
-      const achou = [...docs].filter(([, x]) => x && x.conta === 'mercado-pago' && x.tipo === 'entrada' && [x.obs, x.descricao, x.extrato?.id].some(t => String(t || '').includes(c.pagamentoId)));
+      const achou = [...docs].filter(([, x]) => x && x.pulado !== true && x.conta === 'mercado-pago' && x.tipo === 'entrada' && x.categoria !== 'devolucoes' && [x.obs, x.descricao, x.extrato?.id].some(t => String(t || '').includes(c.pagamentoId)));
       for (const [id, x] of achou) out.push(x.status === 'previsto'
         ? `Mercado Pago: a venda ${c.pagamentoId} de ${dm(c.dataVenda)} foi ${c.status === 'refunded' ? 'devolvida' : 'cancelada'}, mas ainda está prevista em ${id} (${x.descricao}). Tirar do previsto.`
         : `Mercado Pago: a venda ${c.pagamentoId} de ${dm(c.dataVenda)} foi ${c.status === 'refunded' ? 'devolvida' : 'cancelada'} depois de entrar em ${id}. Conferir se a devolução saiu do saldo.`);
@@ -305,13 +305,15 @@ export function criarFluxo(ctx) {
       for (const k of fila) {
         const F = FONTES[k], d = F.dado(), agora = new Date().toISOString(), data = (d.atualizadoEm || agora).slice(0, 10);
         const docs0 = new Map(S.col.lancamentos), docs = new Map(docs0), porId = new Map(), analisarTodos = [];
-        let lidas = 0, novas = 0, saldoConf = null;
+        let lidas = 0, novas = 0, saldoConf = null, devolvidas = null;
+        // Mercado Pago: venda devolvida sai do a liberar e previsto com vendas de dias diferentes se separa (v132, chaves.js acertarMP)
+        if (k === 'mercadopago' && C?.acertarMP) { const a = C.acertarMP(d, docs, { hoje: hoje(), agora }); devolvidas = a.devolvidas; for (const x of a.itens) porId.set(x.id, true); }
         for (const arq of F.arquivos(d)) {
           // rede de segurança: linha que já está no fluxo lançada à mão, sem chave (pelo id da transação ou do pagamento,
           // como faz o painel), não vira lançamento de novo
           const car = C ? C.carimbar(arq, new Map(docs), null).add : new Map();
           const antes = new Map(docs);
-          const r = R.processar(arq, { docs, contas: new Map(S.col.contas), R: cfg('regras'), planos: cfg('planos'), vendas: vendasPg, legado: car.size ? { lancamentos: Object.fromEntries(car) } : null, hoje: arq.hoje && arq.hoje < hoje() ? arq.hoje : hoje(), agora, nome: `${F.nome} pelo coletor (${dm(data)})` });
+          const r = R.processar(arq, { docs, contas: new Map(S.col.contas), R: cfg('regras'), planos: cfg('planos'), vendas: vendasPg, legado: car.size ? { lancamentos: Object.fromEntries(car) } : null, devolvidas, hoje: arq.hoje && arq.hoje < hoje() ? arq.hoje : hoje(), agora, nome: `${F.nome} pelo coletor (${dm(data)})` });
           if (r.imp?.saldoArquivo != null && r.imp?.saldoPainel != null) saldoConf = { conta: r.imp.saldoArquivo, fluxo: r.imp.saldoPainel, ate: arq.hoje || data };
           for (const [id, ks] of car) {
             const base = docs.get(id); if (!base) continue;
