@@ -16,7 +16,7 @@ import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturas
 import { diretasDe, CONTAS as CONTAS_VENDA, marcasDoLancamento, indicePorMarca, idsPorMarcas, vendasLojaPorTransacao } from './vendas-modelo.js';
 import { colunas, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
-import { conferirNoApp, juntar, htmlConferencia } from './fluxo/conferencia.js';
+import { conferirNoApp, juntar, htmlConferencia, notaResolvida } from './fluxo/conferencia.js';
 import { htmlTaxas } from './fluxo/taxas-tela.js';
 import * as ASSIN from './assinaturas-modelo.js';
 import { custoDoClube, mediasDoCafe } from './fluxo/projetado.js';
@@ -365,9 +365,18 @@ export function criarFluxo(ctx) {
     if (!carregado()) return { lista: [], notas: [], n: 0 };
     const lista = aClassificar(S.col.lancamentos);
     const notas = [];
-    for (const [id, r] of S.col.registro) if ((r.analisar || []).length && !r.conferido && !r.desfeito) notas.push({ id, r });
+    // o que já se resolveu sozinho (lançamento classificado, linha já lançada, saldo que já bate) sai da lista (v134)
+    const chaves = new Set(); for (const [, d] of S.col.lancamentos) for (const k of d?.chaves || []) chaves.add(k);
+    const ultima = new Map(); for (const [, r] of S.col.registro) if (r?.fonte && !r.desfeito && (!ultima.has(r.fonte) || r.em > ultima.get(r.fonte))) ultima.set(r.fonte, r.em);
+    const auto = cfg('auto');
+    for (const [id, r] of S.col.registro) {
+      if (!(r.analisar || []).length || r.conferido || r.desfeito) continue;
+      const sa = auto?.[r.fonte]?.saldo, ctxN = { docs: S.col.lancamentos, chaves, maisNova: !r.fonte || ultima.get(r.fonte) === r.em, saldoOk: !!sa && sa.conta === sa.fluxo };
+      const analisar = r.analisar.filter(a => !notaResolvida(a, ctxN));
+      if (analisar.length) notas.push({ id, r, analisar });
+    }
     notas.sort((a, b) => (a.r.em < b.r.em ? 1 : -1));
-    return { lista, notas, n: lista.length + notas.reduce((t, x) => t + x.r.analisar.length, 0) };
+    return { lista, notas, n: lista.length + notas.reduce((t, x) => t + x.analisar.length, 0) };
   }
 
   function abas() {
@@ -1166,7 +1175,7 @@ export function criarFluxo(ctx) {
       </li>`).join('');
     return `
       ${cartao('A classificar', lista.length ? `<ul class="fx-lista fx-pends">${itens}</ul>` : '<p class="ge-vazio">Tudo classificado.</p>', { sub: 'Lançamentos sem categoria e pagamentos a sócio que esperam a sua resposta.' })}
-      ${notas.length ? cartao('Para conferir', notas.map(({ id, r }) => `<div class="fx-nota-reg"><p><b>${esc(r.titulo)}</b> · ${esc(quando(r.em))}</p><ul class="fx-notas">${r.analisar.map(a => `<li>${esc(a)}</li>`).join('')}</ul>
+      ${notas.length ? cartao('Para conferir', notas.map(({ id, r, analisar }) => `<div class="fx-nota-reg"><p><b>${esc(r.titulo)}</b> · ${esc(quando(r.em))}</p><ul class="fx-notas">${analisar.map(a => `<li>${esc(a)}</li>`).join('')}</ul>
         <div class="vd-botoes"><span class="espaco"></span><button type="button" class="btn" data-fx-conferido="${esc(id)}">Conferido</button></div></div>`).join(''), { sub: 'Linhas dos extratos que o fluxo não conseguiu casar sozinho. Confira e lance pelo botão + Lançamento, se faltar.' }) : ''}
       ${regras ? cartao('Previstos das regras', (venc.length ? `<p class="ge-nota fx-nota-topo">${venc.length} ${venc.length === 1 ? 'previsto vencido precisa' : 'previstos vencidos precisam'} de ajuste pelas regras (assinaturas, contas fixas, orçamentos). Os de hoje em diante entram sozinhos; os vencidos esperam o seu toque. Nunca mexe em realizado.</p>
         <details class="fx-grupo"><summary><span>Ver os ajustes</span></summary><ul class="fx-lista">${venc.slice(0, 80).map(m => { const d = m.depois || m.antes; return `<li class="fx-item"><div class="fx-item-corpo"><span class="fx-data">${dm(d.data)}</span><span class="fx-desc">${esc(d.descricao || '')}<small>${m.op === 'criar' ? 'Novo' : m.op === 'apagar' ? 'Sai' : `Ajuste${m.antes && Number(m.antes.valor) !== Number(d.valor) ? ` de ${esc(money(cent(m.antes.valor)))}` : ''}`}</small></span>${sinal({ tipo: d.tipo }, cent(d.valor))}</div></li>`; }).join('')}</ul></details>
@@ -1229,6 +1238,9 @@ export function criarFluxo(ctx) {
   const regrasVencidas = p => { const auto = new Set(regrasAutoLista(p)); return (p?.mudancas || []).filter(m => !auto.has(m)); };
   async function regrasAuto() {
     if (S.regrasRodando || regrasAutoV === S.versao || !ctx.pode()) return false;
+    // espera Vendas chegar: sem as assinaturas da Betalabs as regras caem no cálculo antigo e regravam os previstos do Clube,
+    // que voltam na leitura seguinte (16/12/2026: 168 previstos gravados e desfeitos em 2 segundos ao abrir o Fluxo)
+    if (S.vendas === undefined && ctx.store()?.onVendas) return false;
     regrasAutoV = S.versao;
     try { await carregarMotor(); } catch { return false; }
     const agora = new Date().toISOString();
