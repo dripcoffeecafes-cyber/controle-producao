@@ -50,13 +50,16 @@ export function conferirNoApp({ contas, categorias, docs, config = {}, receb = n
   if (docs && docs.size) {
     const porChave = new Map(); let dobros = 0;
     for (const [id, d] of docs) { if (!d || d.pulado === true || !(cent(d.valor) > 0)) continue; for (const c of new Set(d.chaves || [])) { const a = porChave.get(c); if (a) { if (a.size === 1) dobros++; a.add(id); } else porChave.set(c, new Set([id])); } }
-    por({ id: 'duplicados', grupo: 'duplicados', nome: 'Lançamentos em dobro', tela: dobros, fonte: 0, unidade: 'n', fonteNome: 'nenhuma linha de extrato repetida' });
+    // quais são (Adriano, 16/12/2026: "não diz qual lançamento"): data, descrição, conta e valor de cada um
+    const lista = [...porChave].filter(([, ids]) => ids.size > 1).slice(0, 10).map(([chave, ids]) => ({ chave, itens: [...ids].slice(0, 4).map(id => { const d = docs.get(id); return { id, data: d.data || '', descricao: String(d.descricao || 'Lançamento').slice(0, 70), conta: nome(d.conta), valor: cent(d.valor), status: d.status || '' }; }) }));
+    por({ id: 'duplicados', grupo: 'duplicados', nome: 'Lançamentos em dobro', tela: dobros, fonte: 0, unidade: 'n', fonteNome: 'nenhuma linha de extrato repetida', lista });
   }
   if (ativasTela != null && ativasFonte != null) por({ id: 'assinaturas:ativas', grupo: 'assinaturas', nome: 'Assinaturas ativas', tela: ativasTela, fonte: ativasFonte, unidade: 'n', fonteNome: 'contagem da Betalabs' });
   return itens;
 }
 
 const CAUSA = {
+  duplicados: 'A mesma linha de extrato ou relatório está ligada a dois lançamentos: o mesmo dinheiro pode estar contado duas vezes. Abra os dois e apague o que sobra, ou confira se são movimentos diferentes.',
   saldo: 'Lançamento faltando, sobrando ou em dobro nessa conta.',
   fatura: 'Compra faltando, em dobro ou com valor diferente do arquivo do banco.',
   assinaturas: 'A tela está contando as assinaturas diferente da Betalabs.',
@@ -75,7 +78,7 @@ export function juntar(doc, vivos = [], hoje = '') {
     if (v.estado === 'ok') { j.causa = ''; j.pistas = []; if (d.estado !== 'difere') j.aviso = d.aviso || ''; else j.aviso = ''; }
     else if (v.estado === 'difere') {
       // o coletor somou os mesmos lançamentos por outro caminho: se ele bateu e a tela não, o erro é do cálculo da tela
-      if (v.grupo === 'duplicados') j.causa = d.causa || 'A mesma linha de extrato ou relatório está em dois lançamentos.';
+      if (v.grupo === 'duplicados') j.causa = CAUSA.duplicados;
       else if (d.estado === 'ok' && mesmaFonte && v.grupo === 'fatura') j.causa = 'Às 3h essa fatura batia; um lançamento dela mudou hoje. ' + CAUSA.fatura;
       else if (d.estado === 'ok' && mesmaFonte) j.causa = `Às 3h o coletor somou os lançamentos e bateu com a fonte; agora a tela mostra outro número. Ou um lançamento com data até ${dm(v.data || hoje)} mudou hoje, ou o cálculo da tela está errado.`;
       else if (d.estado === 'difere' && d.causa) j.causa = d.causa;
@@ -106,9 +109,12 @@ export function htmlConferencia(J, esc, { vazio = false } = {}) {
   const linhaSem = i => `<li>${esc(i.nome)}${i.app != null ? `: ${esc(valor(i, i.app))} no sistema` : ''}<br><small>${esc(i.falta || 'Sem número da fonte para comparar.')}</small></li>`;
   const linhaRuim = i => {
     const sis = i.tela ?? i.coletor ?? i.app, pistas = (i.pistas || []).map(p => `${p.data ? dm(p.data) + ' ' : ''}${p.descricao || ''}${p.status === 'previsto' ? ' (previsto)' : ''}`).join('; ');
-    const extra = (i.lista || []).map(x => `${x.data ? dm(x.data) + ' ' : ''}${x.valor ? money(x.valor) : ''} (${(x.ids || []).join(' e ')})`).join('; ') || (i.foraDoBanco || []).map(x => `${x.descricao} ${money(x.valor)}`).join('; ');
+    // em dobro: cada grupo numa linha, com data, descrição, conta e valor de cada lançamento (o do app); o do coletor só traz ids
+    const umLanc = x => `${x.data ? dm(x.data) + ' ' : ''}${x.descricao || x.id}${x.conta ? ` (${x.conta})` : ''}${x.valor ? ' ' + money(x.valor) : ''}${x.status === 'previsto' ? ', previsto' : ''}`;
+    const grupos = i.grupo === 'duplicados' ? (i.lista || []).map(x => x.itens ? x.itens.map(umLanc).join(' e ') : `${x.data ? dm(x.data) + ' ' : ''}${x.valor ? money(x.valor) + ' ' : ''}(${(x.ids || []).join(' e ')})`) : [];
+    const extra = grupos.length ? '' : (i.lista || []).map(x => `${x.data ? dm(x.data) + ' ' : ''}${x.valor ? money(x.valor) : ''} (${(x.ids || []).join(' e ')})`).join('; ') || (i.foraDoBanco || []).map(x => `${x.descricao} ${money(x.valor)}`).join('; ');
     return `<li><b>${esc(i.nome)}</b>${i.fonte != null && i.grupo !== 'duplicados' ? `: no sistema ${esc(valor(i, sis))}, ${naFonte(i)} ${esc(valor(i, i.fonte))}${i.data && i.grupo === 'saldo' ? ` (em ${esc(dm(i.data))})` : ''}. Diferença: ${esc(valor(i, Math.abs(sis - i.fonte)))}.` : '.'}
-      ${i.causa ? `<br><small>Causa provável: ${esc(i.causa)}</small>` : ''}${pistas ? `<br><small>Olhar: ${esc(pistas)}</small>` : ''}${extra ? `<br><small>${esc(extra)}</small>` : ''}</li>`;
+      ${i.causa ? `<br><small>Causa provável: ${esc(i.causa)}</small>` : ''}${pistas ? `<br><small>Olhar: ${esc(pistas)}</small>` : ''}${extra ? `<br><small>${esc(extra)}</small>` : ''}${grupos.length ? `<ul class="fx-conf-dobro">${grupos.map(g => `<li><small>${esc(g)}</small></li>`).join('')}</ul>` : ''}</li>`;
   };
   const detalhes = `${bons.length ? `<details class="fx-conf-det"><summary>${bons.length === 1 ? '1 item confere' : `${bons.length} itens conferem`}</summary><ul>${bons.map(linhaBoa).join('')}</ul></details>` : ''}
     ${sem.length ? `<details class="fx-conf-det"><summary>${sem.length === 1 ? '1 item que ainda não dá para conferir (falta o arquivo do banco)' : `${sem.length} itens que ainda não dá para conferir (falta o arquivo do banco)`}</summary><ul>${sem.map(linhaSem).join('')}</ul></details>` : ''}`;
