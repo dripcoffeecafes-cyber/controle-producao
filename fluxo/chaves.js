@@ -6,6 +6,7 @@ const ChavesBC = (() => {
   const brData = (t) => { const m = /(\d{2})[\/-](\d{2})[\/-](\d{4})/.exec(String(t || "")); if (m) return m[3] + "-" + m[2] + "-" + m[1]; const i = /(\d{4})-(\d{2})-(\d{2})/.exec(String(t || "")); return i ? i[1] + "-" + i[2] + "-" + i[3] : ""; };
   const valor = (v) => { if (v == null || v === "" || v === "-") return 0; if (typeof v === "number") return Math.round(v * 100); const s = String(v).replace(/R\$|\s/g, ""); const n = s.includes(",") ? parseFloat(s.replace(/\./g, "").replace(",", ".")) : parseFloat(s); return Number.isFinite(n) ? Math.round(n * 100) : 0; };
   const cent = (v) => Math.round(Number(v) * 100);
+  const brlM = (c) => (c / 100).toFixed(2).replace(".", ",");
   // data de célula de planilha: texto (dd/mm/aaaa ou aaaa-mm-dd) ou número de série do Excel
   const dataCel = (v) => { if (typeof v === "number" && v > 30000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10); return brData(v); };
   const idNum = (v) => String(v == null ? "" : v).replace(/\.0+$/, "").trim();
@@ -194,8 +195,11 @@ const ChavesBC = (() => {
   const dm = (t) => t.slice(8) + "/" + t.slice(5, 7);
   function proporConta(arq, ctx) {
     const { docs, classificar } = ctx, itens = [], usados = new Set(ctx.ligados || []); // ligados: lançamentos que já têm linha do Mercado Pago
+    const dev = ctx.devolvidas || null; // venda devolvida ou cancelada (acertarMP): as linhas dela são a devolução, não venda nem A classificar
     for (const r of arq.itens) {
       const it = { mov: r, conta: arq.conta, acao: "revisar", nota: "", alvo: null };
+      const dv = dev && r.liquido ? devolvidaDe(dev, r.id) : null;
+      if (dv) { it.acao = "novo"; it.devolvida = dv; itens.push(it); continue; }
       if (r.liquido < 0) {
         const c = Math.abs(r.liquido);
         const t = [...docs].find(([id, d]) => !usados.has(id) && d.tipo === "transferencia" && d.conta === arq.conta && cent(d.valor) === c && Math.abs(dif(d.data, r.data)) <= 3 && !(d.chaves || []).some((k) => k.startsWith("mpl|")));
@@ -217,11 +221,83 @@ const ChavesBC = (() => {
       if (it.acao === "ligar") { const a = docs.get(it.alvo); out.push({ id: it.alvo, antes: a, depois: Object.assign({}, a, { chaves: (a.chaves || []).concat([k]), alteradoEm: agora }) }); continue; }
       if (it.acao !== "novo") continue;
       const base = { data: r.data, valor: Math.abs(r.liquido) / 100, conta: prop.conta, status: r.data <= hoje ? "realizado" : "previsto", forma: "outro", origem: "extrato", criadoEm: agora, chaves: [k], extrato: { arquivo, em: agora, id: idNum(r.id) }, obs: "Extrato de conta do Mercado Pago (" + arquivo + "): " + r.tipo + "." };
-      if (it.transferencia) Object.assign(base, { tipo: "transferencia", contaDestino: "sicredi", forma: "pix", descricao: "Transferência do Mercado Pago para o Sicredi (Pix)" });
+      if (it.devolvida) {
+        const dv = it.devolvida, sai = r.liquido < 0;
+        Object.assign(base, { tipo: sai ? "saida" : "entrada", categoria: "devolucoes", contraparte: "Mercado Livre", descricao: "Venda devolvida (" + dv.rotulo + "): " + (sai ? "saída" : "entrada") + " de " + r.tipo.replace(/ \([^)]*\)$/, "").toLowerCase() });
+        if (dv.foraDoSaldo) { base.pulado = true; base.obs += " A venda foi devolvida antes de o dinheiro ficar livre: o que entrou e saiu no Mercado Pago se anula, então fica fora do saldo e da DRE."; }
+      } else if (it.transferencia) Object.assign(base, { tipo: "transferencia", contaDestino: "sicredi", forma: "pix", descricao: "Transferência do Mercado Pago para o Sicredi (Pix)" });
       else { const g = it.regra || {}; Object.assign(base, { tipo: "saida", categoria: g.categoria || "a-classificar-saida", descricao: g.descricao || r.tipo.slice(0, 80) }); if (g.contraparte) base.contraparte = g.contraparte; }
       out.push({ id: novoId(r.data), antes: null, depois: base });
     }
     return out;
+  }
+
+  // ----- Mercado Pago: venda devolvida ou cancelada, e venda que muda de dia dentro de um previsto agrupado -----
+  // Adriano, 16/12/2026: "Precisamos achar a diferença da conta do mercado livre". A venda de 13/12 (R$ 179,55) teve reclamação e
+  // foi devolvida: o Mercado Pago liberou R$ 123,69, reteve, devolveu a tarifa de R$ 55,86 e reteve de novo (soma zero). O fluxo
+  // lançou só as duas retenções (saídas, em A classificar) e deixou a venda no a liberar: R$ 179,55 a menos no saldo e R$ 123,69
+  // a mais no a liberar. Agora, a cada leitura do coletor, antes da conciliação:
+  //  - venda devolvida/cancelada sai do previsto (sozinha no previsto: ele e a tarifa viram `pulado`; com outras: diminuem);
+  //  - as linhas do extrato dessa venda viram "Venda devolvida", categoria Devoluções. Se a venda nunca entrou no saldo e as
+  //    linhas somam zero, ficam `pulado` (fora do saldo e da DRE, com as chaves); se a venda já tinha entrado, a saída é real;
+  //  - previsto que junta vendas que o Mercado Pago passou a liberar em dias diferentes é separado: cada dia fica com as suas
+  //    (até 16/12 o grupo esperava o último dia, e o saldo ficava abaixo do Mercado Pago entre um dia e o outro).
+  const mplIds = (d) => (d.chaves || []).filter((k) => /^mpl\|\d+$/.test(k)).map((k) => k.slice(4));
+  const devolvidaDe = (dev, id) => { const s = idNum(id); for (const [pid, v] of dev) if (s === pid || s.indexOf(pid + "-") === 0) return v; return null; };
+  function acertarMP(d, docs, ctx) {
+    const { hoje, agora } = ctx, out = [], devolvidas = new Map();
+    const poe = (id, depois) => { out.push({ id, antes: docs.get(id), depois }); docs.set(id, depois); };
+    const daConta = () => [...docs].filter(([, x]) => x && x.conta === "mercado-pago" && x.pulado !== true);
+    const nota = (x, t) => ((x.obs ? x.obs + " " : "") + t).trim();
+    const exSem = (e, pid) => { const m = /^(mp-\d{4}-\d{2}-\d{2}-)(.+)$/.exec(String(e || "")); return m ? m[1] + m[2].split("+").filter((x) => x !== pid).join("+") : e; };
+    const par = (id, a) => daConta().find(([tid, t]) => tid !== id && t.status === "previsto" && t.tipo === "saida" && t.categoria === "taxas-pagamento" && t.data === a.data
+      && ((a.extrato && a.extrato.id && t.extrato && (t.extrato.id === a.extrato.id || t.extrato.id === a.extrato.id + "-taxa")) || tid === id.replace(/-mpvd$/, "-mptx") || tid === id.replace(/-mpv(\d)$/, "-mpt$1")));
+    // tira a venda pid (bruto e tarifa em centavos; tarifa null = proporcional) do previsto id
+    function tirar(id, pid, bruto, tarifa, motivo) {
+      const a = docs.get(id), t = par(id, a), ids = mplIds(a), curto = "…" + pid.slice(-4);
+      if (ids.length <= 1 || cent(a.valor) <= bruto) {
+        poe(id, Object.assign({}, a, { pulado: true, alteradoEm: agora, obs: nota(a, motivo + " Saiu do a liberar.") }));
+        if (t) poe(t[0], Object.assign({}, t[1], { pulado: true, alteradoEm: agora, obs: nota(t[1], motivo + " A tarifa saiu junto.") }));
+        return;
+      }
+      const resto = ids.filter((x) => x !== pid), tx = tarifa != null ? tarifa : t ? Math.round(cent(t[1].valor) * bruto / cent(a.valor)) : 0;
+      const obs = String(a.obs || "").replace(new RegExp(pid + " venda \\d{2}/\\d{2} R\\$ [\\d.,]+(; )?"), "").split(pid).join(curto);
+      const ex = a.extrato ? Object.assign({}, a.extrato, { id: exSem(a.extrato.id, pid) }) : a.extrato;
+      poe(id, Object.assign({}, a, { valor: (cent(a.valor) - bruto) / 100, chaves: (a.chaves || []).filter((k) => k !== "mpl|" + pid), descricao: String(a.descricao || "").replace(/\(\d+\)$/, "(" + resto.length + ")"), extrato: ex, alteradoEm: agora, obs: (obs + " " + motivo + " Saiu deste previsto (R$ " + brlM(bruto) + ").").trim() }));
+      if (t) poe(t[0], Object.assign({}, t[1], { valor: Math.max(0, cent(t[1].valor) - tx) / 100, extrato: t[1].extrato ? Object.assign({}, t[1].extrato, { id: exSem(t[1].extrato.id, pid) }) : t[1].extrato, alteradoEm: agora, obs: nota(t[1], "Tarifa da venda " + curto + " (R$ " + brlM(tx) + ") saiu: " + motivo) }));
+    }
+    const linhas = (d.extrato && d.extrato.itens) || [];
+    for (const c of d.canceladas || []) {
+      const pid = idNum(c.pagamentoId); if (pid.length < 6) continue;
+      const comVenda = daConta().filter(([, x]) => x.tipo === "entrada" && (mplIds(x).includes(pid) || String((x.extrato && x.extrato.id) || "").split(/[-+]/).includes(pid)));
+      const realizada = comVenda.some(([, x]) => x.status === "realizado");
+      const soma = linhas.filter((l) => { const s = idNum(l.id); return s === pid || s.indexOf(pid + "-") === 0; }).reduce((s, l) => s + (l.liquido || 0), 0);
+      const rotulo = (c.status === "refunded" ? "devolvida" : c.status === "charged_back" ? "contestada" : "cancelada") + " no Mercado Pago, venda …" + pid.slice(-4) + " de " + dm(c.dataVenda || "");
+      const v = { realizada, foraDoSaldo: !realizada && soma === 0, rotulo };
+      devolvidas.set(pid, v);
+      const motivo = "Venda …" + pid.slice(-4) + " de " + dm(c.dataVenda || "") + " " + (c.status === "refunded" ? "devolvida ao comprador" : c.status === "charged_back" ? "contestada" : "cancelada") + " (Mercado Pago).";
+      for (const [id, x] of comVenda) if (x.status === "previsto") tirar(id, pid, c.bruto || 0, null, motivo);
+      // linhas desta venda lançadas antes desta regra (a retenção da reclamação caía em A classificar)
+      for (const [id, x] of daConta()) {
+        if (x.status !== "realizado" || x.origem !== "extrato" || x.tipo === "transferencia") continue;
+        const ks = (x.chaves || []).filter((k) => k.indexOf("mpl|") === 0);
+        if (!ks.length || !ks.every((k) => k.slice(4).indexOf(pid + "-") === 0)) continue;
+        if (!v.foraDoSaldo && !/^a-classificar/.test(x.categoria || "")) continue;
+        const n = Object.assign({}, x, { categoria: "devolucoes", contraparte: "Mercado Livre", descricao: "Venda devolvida (" + rotulo + "): " + (x.tipo === "saida" ? "saída" : "entrada") + " de " + String(x.descricao || "").replace(/ \([^)]*\)$/, "").toLowerCase(), alteradoEm: agora });
+        if (v.foraDoSaldo) { n.pulado = true; n.obs = nota(x, "A venda foi devolvida antes de o dinheiro ficar livre: o que entrou e saiu no Mercado Pago se anula, então fica fora do saldo e da DRE."); }
+        poe(id, n);
+      }
+    }
+    // previsto com vendas que agora liberam em dias diferentes: fica com as do último dia; as outras viram lançamento do seu dia
+    const rows = new Map(); for (const r of d.liberacoes || []) if (r.liberado || r.liberacao > hoje) rows.set(idNum(r.pagamentoId), r);
+    for (const [id, a] of daConta()) {
+      if (a.status !== "previsto" || a.tipo !== "entrada" || a.orcamento != null) continue;
+      const ids = mplIds(a); if (ids.length < 2) continue;
+      const rs = ids.map((x) => rows.get(x)); if (rs.some((r) => !r) || rs.reduce((s, r) => s + (r.bruto || 0), 0) !== cent(a.valor)) continue;
+      const ult = rs.reduce((m, r) => (r.liberacao > m ? r.liberacao : m), "");
+      for (const r of rs) if (r.liberacao !== ult) tirar(id, idNum(r.pagamentoId), r.bruto || 0, r.tarifas || 0, "A venda …" + idNum(r.pagamentoId).slice(-4) + " passou a liberar em " + dm(r.liberacao) + " (Mercado Pago) e virou lançamento do seu dia.");
+    }
+    return { itens: out, devolvidas };
   }
 
   // ----- Pagar.me, extrato de recebíveis: lançamentos das linhas novas, com as regras do dono -----
@@ -431,6 +507,6 @@ const ChavesBC = (() => {
     return out.sort((a, b) => a.nota - b.nota).slice(0, 2);
   }
 
-  return { lerItau, contaItau, lerMpConta, resumoFaturaSicredi, chavesDe, conhecidas, filtrar, carimbar, proporConta, montarConta, proporPagarme, realizarVistas, vencNoPainel, vencPrevisto, sumidos, totalFatura, brData, valor, parecidos, previstosParecidos };
+  return { lerItau, contaItau, lerMpConta, resumoFaturaSicredi, chavesDe, conhecidas, filtrar, carimbar, proporConta, montarConta, proporPagarme, acertarMP, realizarVistas, vencNoPainel, vencPrevisto, sumidos, totalFatura, brData, valor, parecidos, previstosParecidos };
 })();
 if (typeof module !== "undefined") module.exports = { ChavesBC };
