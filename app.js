@@ -295,7 +295,8 @@ const vendaDireta = criarVendaDireta({
 // Fluxo de caixa: saldo das contas, o que entra e sai, e o resultado do mês (mesma regra do Financeiro)
 const fluxo = criarFluxo({ store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a), quem: () => quem(),
   empresas: () => estado.config.empresas,
-  nomesClientes: () => (painel.dados()?.clientes || []).map(c => c.nome).sort((a, b) => a.localeCompare(b, 'pt-BR')),
+  // clientes do cadastro da Betalabs, para sugerir ao lançar a venda (o nome parecido aparece enquanto digita)
+  clientesParaVenda: () => (painel.dados()?.clientes || []).filter(c => c.cadastro && c.idBetalabs).map(c => ({ id: String(c.idBetalabs), nome: c.nome })),
   abrirPedido: id => abrirPedidoPorId(id),
   // lançamento -> a venda, as vendas ou a assinatura que ele traz (achadas pelo Painel, que tem as vendas ligadas)
   ligacoes: d => painel.ligacoesDoLancamento(d), abrirVenda: id => painel.abrirVenda(id),

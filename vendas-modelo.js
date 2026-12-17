@@ -38,9 +38,10 @@ export function diretasDe(lancamentos = []) {
       id, origem, data: x.data, mes: x.data.slice(0, 7), canal: 'direta', valor, liquido: valor,
       forma: `d_${x.conta}`, conta: x.conta, empresa: x.empresa || '',
       itens: [{ nome: primeiraLinha(x.descricao) || 'Venda direta', qtd: 1, valor }],
-      // a Betalabs é a única fonte do cadastro: a venda direta só ganha cliente se casar com um pedido da Betalabs.
-      // O nome digitado fica guardado só para reconhecer esse pedido.
-      cliente: null, nomeInformado: nomeCli,
+      // cadastro do cliente vem só da Betalabs: cliente escolhido na lista ao lançar (clienteBL = código na Betalabs) ou achado
+      // depois pelo pedido da Betalabs que casa com a venda. Sem cadastro, fica o nome digitado: "cliente sem dados" em Clientes
+      // (Adriano, 17/12/2026: "caso não tenha cadastro que salve apenas o nome, com uma classificação, cliente sem dados").
+      cliente: x.clienteBL ? { id: `bl:${x.clienteBL}`, nome: nomeCli || 'Cliente sem nome' } : null, nomeInformado: nomeCli,
       descricao: x.descricao || '', obs: x.obs || '',
       fonte: 'Venda direta', manual: true, situacao: 'Recebida',
       ...(x.noFluxo ? { noFluxo: true } : {}),
@@ -87,6 +88,22 @@ const dias = (a, b) => Math.abs((new Date(`${a}T12:00:00`) - new Date(`${b}T12:0
 // A venda direta que é este pedido da Betalabs (cada venda direta serve a um pedido só). Mesma regra em Vendas e no fluxo
 // (fluxo/integra.js): pedido cadastrado na Betalabs só para emitir a nota de uma venda já lançada no app conta uma vez, pela venda
 // direta (Adriano, 17/12/2026: pedido 741 da Empresa de Transportes Gaurama, R$ 235 em dinheiro, entrava de novo como previsto no Sicredi).
+// Clientes da Betalabs com nome parecido com o digitado (para sugerir ao lançar a venda): todas as palavras digitadas (sem acento,
+// maiúscula nem palavras genéricas como Ltda) começam uma palavra do nome; os que começam pelo digitado vêm primeiro.
+export function clientesParecidos(texto, clientes = [], max = 5) {
+  const q = palavrasDoNome(texto); if (!q.length) return [];
+  const alvo = semAcento(texto).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const out = [];
+  for (const c of clientes) {
+    const ws = palavrasDoNome(c?.nome); if (!ws.length) continue;
+    if (!q.every(w => ws.some(x => x.startsWith(w)))) continue;
+    const nome = semAcento(c.nome).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+    out.push({ c, nota: nome === alvo ? 0 : nome.startsWith(alvo) ? 1 : 2 });
+  }
+  return out.sort((a, b) => a.nota - b.nota || String(a.c.nome).localeCompare(String(b.c.nome), 'pt-BR')).slice(0, max).map(x => x.c);
+}
+// nome digitado igual (sem acento, maiúscula e pontuação) ao de um único cliente da Betalabs
+export const mesmoNome = (a, b) => { const f = t => semAcento(t).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); return !!f(a) && f(a) === f(b); };
 export function diretaDoPedido(b, diretas = [], usadas = new Set()) {
   return diretas.find(x => !usadas.has(x.id) && mesmaVendaDireta(x, b)) || null;
 }

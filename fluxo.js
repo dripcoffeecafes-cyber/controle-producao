@@ -13,7 +13,7 @@ import {
   diaNoMes, planoRepeticoes, repeticoesVirtuais, normLanc, vencendoAte, atrasadosDe, noMes, faturasDosCartoes, saldosPorGrupo, resumoDoMes,
 } from './fluxo/calculo.js';
 import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturasBetalabs, planoAssinaturasMes } from './fluxo/integra.js';
-import { diretasDe, CONTAS as CONTAS_VENDA, marcasDoLancamento, indicePorMarca, idsPorMarcas, vendasLojaPorTransacao } from './vendas-modelo.js';
+import { diretasDe, clientesParecidos, mesmoNome, CONTAS as CONTAS_VENDA, marcasDoLancamento, indicePorMarca, idsPorMarcas, vendasLojaPorTransacao } from './vendas-modelo.js';
 import { colunas, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
 import { conferirNoApp, juntar, htmlConferencia, notaResolvida } from './fluxo/conferencia.js';
@@ -144,7 +144,7 @@ export function graficoSaldo(serie, { largura = 640, altura = 220, reserva = 0, 
 
 // ---------- tela ----------
 export function criarFluxo(ctx) {
-  // ctx: { store, pode, toast, quem, hoje?, empresas?, nomesClientes?, abrirPedido? }
+  // ctx: { store, pode, toast, quem, hoje?, empresas?, clientesParaVenda? ([{ id: código na Betalabs, nome }]), abrirPedido? }
   const area = $('#areaFluxo');
   const S = { col: {}, pg: undefined, mp: undefined, receb: null, vendas: undefined, diretas: undefined, erro: null, aba: 'hoje', mes: '', mesLanc: '', filtroConta: '', filtroTipo: '', filtroStatus: '', filtroCat: '', fatAberta: '', agAbertos: null, busca: '', imp: null, ocupado: false, auto: '', armado: null, baixaPerg: null, versao: 0, soReal: false, horiz: lerHoriz(), horizFim: lerHorizFim(),
     rv: { tipo: 'entrada', per: 12, sit: 'conferir', origem: '', conta: '', busca: '', armado: '', abertos: new Set(), desde: {} } };
@@ -1401,8 +1401,9 @@ export function criarFluxo(ctx) {
         <div class="grid2"><label><span id="fxRotValor">Valor (R$)</span><input name="valor" inputmode="decimal" autocomplete="off" placeholder="0,00"></label><label><span id="fxRotData">Data</span><input type="date" name="data"></label></div>
         <div id="fxVenda" class="fx-venda" hidden>
           <fieldset id="fxVendaEmp"><legend>Empresa</legend><div class="segmentado" id="fxVendaEmpOp"></div></fieldset>
-          <label>Cliente<input name="vCliente" list="fxClientes" autocomplete="off" placeholder="Nome do cliente ou empresa"></label>
-          <datalist id="fxClientes"></datalist>
+          <label>Cliente<input name="vCliente" autocomplete="off" placeholder="Digite para buscar no cadastro da Betalabs"></label>
+          <div class="vd-botoes fx-sug" id="fxSugCli" hidden></div>
+          <p class="ge-nota" id="fxCliNota"></p>
           <label>O que vendeu<input name="vDescricao" autocomplete="off" placeholder="Ex.: 2 cafés 250 g, 50 drips"></label>
           <label class="fx-ehvenda"><input type="checkbox" name="vNotaBL"><span><b>Será emitida nota na Betalabs</b><small>O pedido que você cadastrar lá para a nota não conta de novo: o app acha pelo valor e pelo nome, em qualquer data.</small></span></label>
           <fieldset><legend>Onde o dinheiro caiu</legend><div class="segmentado quebra" id="fxVendaConta"></div></fieldset>
@@ -1429,11 +1430,38 @@ export function criarFluxo(ctx) {
     $$('[data-fechar]', dlg).forEach(b => b.addEventListener('click', () => dlg.close()));
     f.addEventListener('change', e => { if (e.target.name === 'tipo') { montarCats(); ajustar(); } if (['status', 'repete', 'ehVenda'].includes(e.target.name)) ajustar(); });
     f.addEventListener('submit', e => { e.preventDefault(); if (modoVenda()) salvarVenda(); else salvarForm(); });
+    // cliente da venda (Adriano, 17/12/2026): sugere os clientes da Betalabs de nome parecido enquanto digita; escolhido, a venda
+    // fica ligada ao cadastro; sem cadastro, salva só o nome como "cliente sem dados"
+    campo('vCliente').addEventListener('input', () => { cliEscolhido = null; sugerirCliente(); });
+    $('#fxSugCli', dlg).addEventListener('click', e => {
+      const b = e.target.closest('[data-cli]'); if (!b) return;
+      const c = clientesBL().find(x => x.id === b.dataset.cli); if (!c) return;
+      cliEscolhido = c; campo('vCliente').value = c.nome; sugerirCliente();
+    });
     $('[data-fx-origem]', dlg).addEventListener('click', () => { const o = origemAberta; if (!o) return; dlg.close(); o.abrir(); });
     $('[data-fx-apagar]', dlg).addEventListener('click', () => (modoVenda() ? apagarVenda() : apagarForm()));
     return dlg;
   }
   const campo = n => $('#formFluxo', dlg).elements.namedItem(n);
+  let cliEscolhido = null;
+  const clientesBL = () => ctx.clientesParaVenda?.() || [];
+  // escolhido na lista, ou nome igual ao de um único cliente da Betalabs
+  function clienteDoCampo() {
+    if (cliEscolhido && mesmoNome(cliEscolhido.nome, campo('vCliente').value)) return cliEscolhido;
+    const iguais = clientesBL().filter(c => mesmoNome(c.nome, campo('vCliente').value));
+    return iguais.length === 1 ? iguais[0] : null;
+  }
+  function sugerirCliente() {
+    const txt = campo('vCliente').value.trim(), achado = clienteDoCampo();
+    const sug = achado ? [] : clientesParecidos(txt, clientesBL());
+    const caixa = $('#fxSugCli', dlg);
+    caixa.innerHTML = sug.map(c => `<button type="button" class="btn" data-cli="${esc(c.id)}">${esc(c.nome)}</button>`).join('');
+    caixa.hidden = !sug.length;
+    $('#fxCliNota', dlg).textContent = !txt ? 'Digite o nome: o app mostra os clientes parecidos do cadastro da Betalabs.'
+      : achado ? 'Cliente do cadastro da Betalabs.'
+      : sug.length ? 'É um destes? Toque para escolher. Se não for, siga com o nome digitado: fica como cliente sem dados (só o nome).'
+      : 'Não está no cadastro da Betalabs: fica como cliente sem dados (só o nome).';
+  }
   const valorRadio = n => [...$('#formFluxo', dlg).querySelectorAll(`input[name="${n}"]`)].find(i => i.checked)?.value || '';
   const marcarRadio = (n, v) => $$(`#formFluxo input[name="${n}"]`, dlg).forEach(i => { i.checked = i.value === v; });
   function montarCats(atual = '') { const t = valorRadio('tipo'); if (t !== 'transferencia') campo('categoria').innerHTML = opcoesCat(t, atual).replace('Escolha a categoria', 'A classificar'); }
@@ -1560,8 +1588,7 @@ export function criarFluxo(ctx) {
     $('#fxVendaEmpOp', dlg).innerHTML = emp.map(e => `<label><input type="radio" name="vEmpresa" value="${esc(e)}"${e === empresa ? ' checked' : ''}><span>${esc(e)}</span></label>`).join('');
     const contaV = v?.conta || u.conta || 'sicredi';
     $('#fxVendaConta', dlg).innerHTML = CONTAS_VENDA.map(c => `<label><input type="radio" name="vConta" value="${esc(c.id)}"${c.id === contaV ? ' checked' : ''}><span>${esc(c.nome)}</span></label>`).join('');
-    $('#fxClientes', dlg).innerHTML = [...new Set((ctx.nomesClientes?.() || []).filter(Boolean))].slice(0, 3000).map(n => `<option value="${esc(n)}"></option>`).join('');
-    campo('vCliente').value = v?.cliente || ''; campo('vDescricao').value = v?.descricao || ''; campo('vNotaBL').checked = !!v?.notaBetalabs;
+    campo('vCliente').value = v?.cliente || ''; cliEscolhido = v?.clienteBL ? { id: String(v.clienteBL), nome: v.cliente || '' } : null; sugerirCliente(); campo('vDescricao').value = v?.descricao || ''; campo('vNotaBL').checked = !!v?.notaBetalabs;
     if (v) { campo('valor').value = String(v.valor).replace('.', ','); campo('data').value = v.data || hoje(); campo('obs').value = v.obs || ''; }
     $('#fxVendaNota', dlg).textContent = v && !v.noFluxo && !d ? 'Venda de antes do fluxo integrado: o fluxo já tem este dinheiro pelo extrato. Aqui muda só em Vendas.'
       : 'Grava a venda em Vendas e a entrada no fluxo de caixa de uma vez. Data depois de hoje entra como a receber.';
@@ -1593,6 +1620,7 @@ export function criarFluxo(ctx) {
       ...(!antes || antes.noFluxo || lancDaVenda(antes.id) ? { noFluxo: true } : {}),
     };
     if (campo('vNotaBL').checked) vd.notaBetalabs = true;
+    const cli = clienteDoCampo(); if (cli) vd.clienteBL = String(cli.id);
     if (!vd.empresa) delete vd.empresa;
     guardarVenda({ empresa: vd.empresa || '', conta });
     try { await ctx.store().salvarDoc('vendasDiretas', vd); }
