@@ -1265,8 +1265,9 @@ export function criarFluxo(ctx) {
     // pedidos da Betalabs (fora as assinaturas): a receber no Sicredi; cartão, boleto e o Pix do site (desde 08/12/2026) vêm pelo recebível da Pagar.me
     const V = S.vendas, pedidosBL = V ? Object.keys(V).filter(id => /^betalabs_\d{4}-\d{2}$/.test(id)).flatMap(id => V[id]?.pedidos || []) : [];
     const pedidosPG = V ? Object.keys(V).filter(id => /^pagarme_\d{4}-\d{2}$/.test(id)).flatMap(id => V[id]?.pedidos || []) : [];
-    const desejados = desejadosVendas({ diretas: diretasDe(diretas), hoje: hoje(), ...(cfg('auto').vendasDesde ? { desde: cfg('auto').vendasDesde } : {}) })
-      .concat(desejadosPedidosBetalabs({ pedidos: pedidosBL, pagarme: pedidosPG, ...(cfg('auto').pedidosBetalabsDesde ? { desde: cfg('auto').pedidosBetalabsDesde } : {}) }))
+    const vds = diretasDe(diretas);
+    const desejados = desejadosVendas({ diretas: vds, hoje: hoje(), ...(cfg('auto').vendasDesde ? { desde: cfg('auto').vendasDesde } : {}) })
+      .concat(desejadosPedidosBetalabs({ pedidos: pedidosBL, pagarme: pedidosPG, diretas: vds, ...(cfg('auto').pedidosBetalabsDesde ? { desde: cfg('auto').pedidosBetalabsDesde } : {}) }))
       .filter(x => S.col.contas.has(x.doc.conta)); // conta que não existe no fluxo: fica de fora
     // só apaga o que veio de uma fonte que foi lida de verdade (lista vazia pode ser leitura sem internet)
     // só mexe no que veio de venda direta ou da Betalabs lida de verdade; o que veio da Produção antes de 08/12/2026 fica como está

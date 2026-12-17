@@ -79,3 +79,18 @@ test('pedido manual pago pelo link da Pagar.me não vira a receber no Sicredi; s
   // um link paga um pedido só
   assert.equal(desejadosPedidosBetalabs({ pedidos: [p, { ...p, id: 737 }], pagarme: [link] }).length, 1);
 });
+
+// Adriano, 17/12/2026: venda lançada no app (venda direta) e cadastrada na Betalabs só para emitir a nota conta uma vez.
+test('pedido da Betalabs que já é uma venda direta não vira a receber no Sicredi (pedido 741 da Gaurama)', async () => {
+  const { diretasDe, vendasDe } = await import('../vendas-modelo.js');
+  const vds = diretasDe([{ id: 'abc', data: '2026-12-16', valor: 235, conta: 'dinheiro', cliente: 'Empresa de Transportes Gaurama Ltda', descricao: 'Kit Prensa Francesa', noFluxo: true }]);
+  const p = ped(741, { canal: null, data: '2026-12-16', pagoEm: '2026-12-15', total: 235, status: 'Entregue', formaTipo: 'payment on shipping', pagamento: 'Deposito', cliente: { id: 5, nome: 'Empresa de Transportes Gaurama Ltda' } });
+  assert.equal(desejadosPedidosBetalabs({ pedidos: [p], diretas: vds }).length, 0);
+  assert.equal(desejadosVendas({ diretas: vds, hoje: '2026-12-17' }).length, 1);
+  // sem a venda direta, segue previsto no Sicredi; uma venda direta serve a um pedido só
+  assert.equal(desejadosPedidosBetalabs({ pedidos: [p] }).length, 1);
+  assert.equal(desejadosPedidosBetalabs({ pedidos: [p, { ...p, id: 742 }], diretas: vds }).length, 1);
+  // Vendas mostra uma venda só, a direta, com o cliente da Betalabs
+  const v = vendasDe({ 'betalabs_2026-12': { pedidos: [p] } }, vds);
+  assert.equal(v.length, 1); assert.equal(v[0].id, 'vd-abc'); assert.equal(v[0].betalabs, '741');
+});
