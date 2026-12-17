@@ -155,12 +155,17 @@ export function criarPainel(ctx) {
     const chave = `${S.versao}|${hoje()}`;
     if (cacheLig && cacheLig.chave === chave) return cacheLig;
     const docs = S.docs || {};
-    const vendas = M.vendasDe(docs, M.diretasDe(S.lanc, S.pedidos), { ate: hoje() });
+    // venda com data por vir (venda direta com o pagamento marcado para depois): fica fora do faturamento, dos clientes e
+    // dos números até o dia chegar, mas já aparece na lista de Vendas como "A receber" (Adriano, 17/12/2026: lançou a venda
+    // com o pagamento para amanhã e não a achou em Vendas)
+    const todas = M.vendasDe(docs, M.diretasDe(S.lanc, S.pedidos)), h = hoje();
+    const vendas = todas.filter(v => v.data <= h);
+    const aReceber = todas.filter(v => v.data > h).map(v => ({ ...v, aReceber: true, situacao: 'A receber' }));
     const cadastro = C.lerCadastro(docs);
     const assinaturas = A.montar(A.lerAssinaturas(docs), A.pedidosDeAssinatura(docs), hoje());
     const U = C.unificar(vendas, cadastro, assinaturas);
     const ixMarcas = M.indicePorMarca(vendas.map(v => [v.id, v]), M.marcasDaVenda);
-    cacheLig = { chave, vendas, ixMarcas, cadastro, assinaturas, cadastroEm: docs.clientes_betalabs?.atualizado || '', assinaturasEm: docs.assinaturas_betalabs?.atualizado || '', ...U };
+    cacheLig = { chave, vendas, aReceber, naLista: [...vendas, ...aReceber], ixMarcas, cadastro, assinaturas, cadastroEm: docs.clientes_betalabs?.atualizado || '', assinaturasEm: docs.assinaturas_betalabs?.atualizado || '', ...U };
     return cacheLig;
   }
   const nomeForma = M.nomeForma;
@@ -171,7 +176,7 @@ export function criarPainel(ctx) {
 
   // ---------- Vendas ----------
   function defVendas() {
-    const { vendas, porId, deVenda } = ligados();
+    const { naLista: vendas, porId, deVenda } = ligados();
     return [
       { campo: 'busca', rotulo: 'Busca', tipo: 'busca', dica: 'Cliente, produto ou nº do pedido', de: v => [v.cliente?.nome, resumoItens(v), v.ref, v.betalabs, v.descricao, v.id].join(' ') },
       { campo: 'periodo', rotulo: 'Período', tipo: 'periodo', de: v => v.data },
@@ -208,16 +213,20 @@ export function criarPainel(ctx) {
     return { de: M.hojeISO(ini), ate: M.hojeISO(fim) };
   }
   function vendasFiltradas() {
-    const def = defVendas(), { vendas } = ligados();
+    const def = defVendas(), { vendas, aReceber } = ligados();
     const lista = U.aplicar(vendas, def, S.vf);
+    // a receber: aparece quando o período escolhido chega até hoje (o padrão), qualquer que seja a data do pagamento
+    const fut = !S.vf.ate || S.vf.ate >= hoje() ? U.aplicar(aReceber, def, { ...S.vf, ate: '' }) : [];
+    const tudo = [...lista, ...fut];
     const j = janelaAntes(S.vf);
     const antes = j ? U.aplicar(vendas, def, { ...S.vf, ...j }) : null;
-    return { def, lista, antes, vendas };
+    return { def, lista, tudo, antes, vendas };
   }
   const deltaDe = (agora, antes) => (antes == null ? '<small class="ge-delta neutro">escolha um período para comparar</small>' : delta(agora, antes, 'o mesmo tanto de dias antes'));
 
   function htmlVendas() {
-    const { def, lista, antes } = vendasFiltradas();
+    const { def, lista, tudo, antes } = vendasFiltradas();
+    const futuras = tudo.filter(v => v.aReceber), somaFut = futuras.reduce((s, v) => s + v.valor, 0);
     const r = M.resumo(lista), rc = antes ? M.resumo(antes) : null;
     const prods = M.produtos(lista);
     const fm = M.formas(lista);
@@ -237,9 +246,9 @@ export function criarPainel(ctx) {
         ${cartao('Formas de pagamento', fm.length ? `<ul class="ge-lista-canais ge-lista-clique">${fm.map(f => linhaClique('forma', f.nome, `<span>${esc(f.nome)}</span><b>${esc(realInteiro(f.valor))}</b>`, (S.vf.forma || []).includes(f.nome))).join('')}</ul>` : '<p class="ge-vazio">Sem vendas.</p>', { sub: 'Toque para filtrar.' })}
       </div>
       <section class="ge-cartao" id="listaVendas">
-        <header><div><h3>Vendas</h3><p>${lista.length.toLocaleString('pt-BR')} ${lista.length === 1 ? 'venda' : 'vendas'} · ${esc(real(r.valor))}. Toque numa venda para ver os detalhes; toque no cliente, canal, origem ou pagamento para filtrar.</p></div>
+        <header><div><h3>Vendas</h3><p>${lista.length.toLocaleString('pt-BR')} ${lista.length === 1 ? 'venda' : 'vendas'} · ${esc(real(r.valor))}.${futuras.length ? ` Mais ${futuras.length} a receber (${esc(real(somaFut))}), que ${futuras.length === 1 ? 'entra' : 'entram'} no faturamento quando chegar o dia do pagamento.` : ''} Toque numa venda para ver os detalhes; toque no cliente, canal, origem ou pagamento para filtrar.</p></div>
         <div class="ge-acoes-cartao"><button type="button" class="btn" data-csv="vendas">Baixar CSV</button></div></header>
-        ${U.tabela(colunasVendas(), lista, { ordem: S.vord, limite: S.vlim, selecionada: S.vsel, vazio: 'Nenhuma venda com esses filtros. Tire um filtro ou aumente o período.', totais: lista.length ? { valor: r.valor } : null })}
+        ${U.tabela(colunasVendas(), tudo, { ordem: S.vord, limite: S.vlim, selecionada: S.vsel, vazio: 'Nenhuma venda com esses filtros. Tire um filtro ou aumente o período.', totais: lista.length ? { valor: r.valor } : null })}
       </section>
       ${cartao('Produtos', prods.length ? `<ul class="ge-lista-canais ge-lista-clique">${prods.slice(0, 15).map(x => linhaClique('produto', x.nome, `<span>${esc(x.nome)}</span><small>${x.qtd.toLocaleString('pt-BR')} un.</small><b>${esc(realInteiro(x.valor))}</b>`, (S.vf.produto || []).includes(x.nome))).join('')}</ul>` : '<p class="ge-vazio">Sem vendas.</p>', { sub: `Do maior faturamento para o menor${prods.length > 15 ? ' (15 primeiros)' : ''}. Toque para filtrar.`, id: 'produtosVendas' })}
       <p class="ge-rodape">Atualizado ${esc(atualizado())}. ${desde(ligados().vendas)} Vendas pagas: loja e Clube pelo Pagar.me (com a Betalabs, sem contar duas vezes), Mercado Livre pelo Mercado Pago, vendas diretas e pedidos pagos da Produção. Só leitura: nada é alterado na Betalabs, no Pagar.me ou no Mercado Pago.</p>`;
@@ -248,8 +257,8 @@ export function criarPainel(ctx) {
 
   // detalhes de uma venda (painel lateral)
   function abrirVenda(id, { voltar = null } = {}) {
-    const { vendas, deVenda, porId } = ligados();
-    const v = vendas.find(x => x.id === id);
+    const { naLista, deVenda, porId } = ligados();
+    const v = naLista.find(x => x.id === id);
     if (!v) return;
     S.vsel = id;
     const cli = porId.get(deVenda.get(v.id));
@@ -262,6 +271,7 @@ export function criarPainel(ctx) {
     const html = `
       ${voltar ? '<button type="button" class="ge-link ge-voltar" data-voltar>← Voltar</button>' : ''}
       <div class="ge-lado-total"><span>Valor</span><strong>${esc(real(v.valor))}</strong>${v.liquido != null && v.liquido !== v.valor ? `<small>${esc(real(v.liquido))} caiu na conta, sem as taxas</small>` : ''}</div>
+      ${v.aReceber ? `<p class="ge-nota">A receber em ${esc(U.dataBR(v.data))}: entra no faturamento e nos números quando chegar esse dia.</p>` : ''}
       <dl class="ge-ficha">${campos.filter(([, x]) => x).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
       <h3 class="ge-lado-h">Cliente</h3>
       ${cli ? `<p class="ge-lado-cli"><b>${esc(cli.nome)}</b><small>${cli.pedidos} ${cli.pedidos === 1 ? 'pedido' : 'pedidos'} · ${esc(real(cli.total))} no total</small></p>
