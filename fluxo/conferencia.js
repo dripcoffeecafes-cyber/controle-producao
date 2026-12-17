@@ -124,3 +124,26 @@ export function htmlConferencia(J, esc, { vazio = false } = {}) {
   return `<section class="fx-conf fx-conf-ruim" aria-label="Conferência automática"><p><b>Conferência automática: ${ruins.length === 1 ? '1 número não bate' : `${ruins.length} números não batem`}.</b> ${esc(quando)}${atraso}</p>
     <ul class="fx-conf-lista">${ruins.map(linhaRuim).join('')}</ul>${detalhes}</section>`;
 }
+
+// "Para conferir" (Pendentes): o que a leitura automática anotou e que já se resolveu sozinho sai da lista
+// (Adriano, 16/12/2026: "por que isso ainda aparece pra mim conferir"). A nota fica no registro; só não aparece mais.
+//  - "A classificar | <id> | ...": o lançamento já tem categoria, foi apagado ou está fora do saldo;
+//  - "linha nova sem lançamento | <chave> | ..." e "Entrada no extrato de conta que não está no painel ... {"id":...}":
+//    a chave já está num lançamento;
+//  - "saldo do painel ... diferente do arquivo ...": a leitura mais nova da mesma fonte já bateu (ou não é a mais nova);
+//  - "Pagar.me dd/mm: ... lançado como adesão ... Transação N.": a transação já não está como adesão.
+// docs: Map dos lançamentos; chaves: Set de todas as chaves; maisNova: esta é a última leitura automática desta fonte;
+// saldoOk: a última leitura da fonte bateu o saldo.
+export function notaResolvida(a, { docs, chaves, maisNova = true, saldoOk = false }) {
+  const t = String(a || '');
+  let m = /^A classificar \| ([^ |]+) \|/.exec(t);
+  if (m) { const d = docs.get(m[1]); return !d || d.pulado === true || !/^a-classificar/.test(d.categoria || ''); }
+  m = /linha nova sem lançamento \| (\S+) \|/.exec(t);
+  if (m) return chaves.has(m[1]);
+  m = /não está no painel.*"id":"([^"]+)"/.exec(t);
+  if (m) return chaves.has('mpl|' + m[1]);
+  if (/saldo do painel .* diferente do arquivo/.test(t)) return !maisNova || saldoOk;
+  m = /lançado como adesão.*Transação (\d+)\./.exec(t);
+  if (m) { for (const [, d] of docs) if (d && d.pulado !== true && /adesão/i.test(d.descricao || '') && `${d.obs || ''} ${d.descricao || ''} ${(d.chaves || []).join(' ')} ${d.extrato?.id || ''}`.includes(m[1])) return false; return true; }
+  return false;
+}
