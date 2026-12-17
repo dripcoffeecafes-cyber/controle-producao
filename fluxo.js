@@ -1404,6 +1404,7 @@ export function criarFluxo(ctx) {
           <label>Cliente<input name="vCliente" list="fxClientes" autocomplete="off" placeholder="Nome do cliente ou empresa"></label>
           <datalist id="fxClientes"></datalist>
           <label>O que vendeu<input name="vDescricao" autocomplete="off" placeholder="Ex.: 2 cafés 250 g, 50 drips"></label>
+          <label class="fx-ehvenda"><input type="checkbox" name="vNotaBL"><span><b>Será emitida nota na Betalabs</b><small>O pedido que você cadastrar lá para a nota não conta de novo: o app acha pelo valor e pelo nome, em qualquer data.</small></span></label>
           <fieldset><legend>Onde o dinheiro caiu</legend><div class="segmentado quebra" id="fxVendaConta"></div></fieldset>
           <p class="ge-nota" id="fxVendaNota"></p>
         </div>
@@ -1560,7 +1561,7 @@ export function criarFluxo(ctx) {
     const contaV = v?.conta || u.conta || 'sicredi';
     $('#fxVendaConta', dlg).innerHTML = CONTAS_VENDA.map(c => `<label><input type="radio" name="vConta" value="${esc(c.id)}"${c.id === contaV ? ' checked' : ''}><span>${esc(c.nome)}</span></label>`).join('');
     $('#fxClientes', dlg).innerHTML = [...new Set((ctx.nomesClientes?.() || []).filter(Boolean))].slice(0, 3000).map(n => `<option value="${esc(n)}"></option>`).join('');
-    campo('vCliente').value = v?.cliente || ''; campo('vDescricao').value = v?.descricao || '';
+    campo('vCliente').value = v?.cliente || ''; campo('vDescricao').value = v?.descricao || ''; campo('vNotaBL').checked = !!v?.notaBetalabs;
     if (v) { campo('valor').value = String(v.valor).replace('.', ','); campo('data').value = v.data || hoje(); campo('obs').value = v.obs || ''; }
     $('#fxVendaNota', dlg).textContent = v && !v.noFluxo && !d ? 'Venda de antes do fluxo integrado: o fluxo já tem este dinheiro pelo extrato. Aqui muda só em Vendas.'
       : 'Grava a venda em Vendas e a entrada no fluxo de caixa de uma vez. Data depois de hoje entra como a receber.';
@@ -1591,6 +1592,7 @@ export function criarFluxo(ctx) {
       // nova venda (ou já lançada assim): entra no fluxo em qualquer data; venda antiga, de antes do fluxo integrado, não
       ...(!antes || antes.noFluxo || lancDaVenda(antes.id) ? { noFluxo: true } : {}),
     };
+    if (campo('vNotaBL').checked) vd.notaBetalabs = true;
     if (!vd.empresa) delete vd.empresa;
     guardarVenda({ empresa: vd.empresa || '', conta });
     try { await ctx.store().salvarDoc('vendasDiretas', vd); }
