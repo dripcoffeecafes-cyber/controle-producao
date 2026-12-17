@@ -77,6 +77,12 @@ export function mesmaVendaDireta(d, b) {
   return dias(d.data, b.data) <= 1;
 }
 const dias = (a, b) => Math.abs((new Date(`${a}T12:00:00`) - new Date(`${b}T12:00:00`)) / 864e5);
+// A venda direta que é este pedido da Betalabs (cada venda direta serve a um pedido só). Mesma regra em Vendas e no fluxo
+// (fluxo/integra.js): pedido cadastrado na Betalabs só para emitir a nota de uma venda já lançada no app conta uma vez, pela venda
+// direta (Adriano, 17/12/2026: pedido 741 da Empresa de Transportes Gaurama, R$ 235 em dinheiro, entrava de novo como previsto no Sicredi).
+export function diretaDoPedido(b, diretas = [], usadas = new Set()) {
+  return diretas.find(x => !usadas.has(x.id) && mesmaVendaDireta(x, b)) || null;
+}
 
 // Pedido lançado à mão na Betalabs (sem canal da loja, fora assinatura) pode ser pago por Pix, depósito ou TED no Sicredi
 // ou por um link de cartão gerado direto na Pagar.me (Adriano, 14/12/2026: o pedido 736 da Valéria Nieto, de 12/12, foi
@@ -101,7 +107,7 @@ export function linkDoPedidoManual(b, p) {
 // com `ate` (hoje), fica de fora de todos os números e gráficos; até lá ela é só um a receber no fluxo.
 // Uma regra só para o card do mês, o gráfico mês a mês, o Por canal, Vendas e Clientes (Adriano, 13/12/2026).
 export function vendasDe(docs = {}, diretas = [], { ate = '' } = {}) {
-  const lista = [...diretas];
+  const lista = [...diretas], diretasUsadas = new Set();
   const doPagarme = [], porTransacao = new Map(), betalabs = [], doMP = new Map();
   for (const [id, doc] of Object.entries(docs)) {
     if (/^pagarme_\d{4}-\d{2}$/.test(id)) {
@@ -207,8 +213,8 @@ export function vendasDe(docs = {}, diretas = [], { ate = '' } = {}) {
       .sort((x, y) => dias(x.data, b.data) - dias(y.data, b.data))[0] : null;
     if (link) { juntar(link, b); continue; }
     if (!betalabsPago(b) || total <= 0) continue;
-    const d = diretas.find(x => !x.betalabs && mesmaVendaDireta(x, b));
-    if (d) { d.betalabs = String(b.id); if (b.cliente?.id) d.cliente = { id: `bl:${b.cliente.id}`, nome: b.cliente.nome || 'Cliente sem nome' }; continue; }
+    const d = diretaDoPedido(b, diretas, diretasUsadas);
+    if (d) { diretasUsadas.add(d.id); d.betalabs = String(b.id); if (b.cliente?.id) d.cliente = { id: `bl:${b.cliente.id}`, nome: b.cliente.nome || 'Cliente sem nome' }; continue; }
     let itens = (b.itens || []).map((i, _, todos) => ({ nome: nomeItemBL(i, b, todos.length === 1), qtd: n(i.qtd) || 1, valor: (n(i.qtd) || 1) * n(i.preco) }));
     if (!itens.length) itens = [{ nome: 'Pedido da loja', qtd: 1, valor: total }];
     lista.push({

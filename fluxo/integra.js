@@ -11,7 +11,7 @@
 //    pela Betalabs): ver desejadosPedidosBetalabs(). Dono, 08/12/2026: "tudo que a gente fizer na Beta Labs ali conta";
 //    o dinheiro cai na Pagar.me se for cartão ou boleto, ou no Sicredi se for Pix, um pouco menor por causa da taxa.
 
-import { pedidoManual, linkDoPedidoManual } from '../vendas-modelo.js';
+import { pedidoManual, linkDoPedidoManual, diretaDoPedido } from '../vendas-modelo.js';
 
 export const CONTA_FLUXO = { sicredi: 'sicredi', itau: 'carteira', dinheiro: 'carteira', outra: 'carteira' };
 const FORMA_DA_CONTA = { sicredi: 'pix', itau: 'transferencia', dinheiro: 'dinheiro', outra: 'outro' };
@@ -66,6 +66,9 @@ export function desejadosVendas({ diretas = [], hoje, desde = INTEGRA_DESDE }) {
 // pela Pagar.me (antes ia pela Safe2Pay e caía no Sicredi). Pago: o recebível da Pagar.me (liberado no mesmo dia, taxa no
 // lançamento de taxas do dia) já é o dinheiro, então aqui não cria nada. Ainda não pago: previsto na Pagar.me até o Pix ser
 // pago (sai sozinho quando a Betalabs dá o pedido como negado, o que acontece quando o Pix vence).
+// Pedido cadastrado na Betalabs só para emitir a nota de uma venda já lançada no app (venda direta: mesmo valor, mesmo primeiro
+// nome, até 5 dias; regra diretaDoPedido em vendas-modelo.js, a mesma de Vendas): o dinheiro já está no lançamento da venda
+// direta, então o pedido não vira a receber (Adriano, 17/12/2026: pedido 741 da Gaurama entrava em dobro no saldo).
 // Pedido negado ou cancelado não entra; se sair da Betalabs ou for cancelado depois, o previsto criado aqui sai.
 export const BL_PEDIDOS_DESDE = '2026-12-01'; // os anteriores já estão no fluxo pelos extratos e pelo painel antigo
 // Medido em 15/12/2026 (vendas/pagarme e vendas/betalabs de jul a dez): a 1ª cobrança Pix do site na Pagar.me é de 08/12 (não
@@ -94,8 +97,8 @@ export function pixPagosPagarme(pedidosPG = []) {
 const NEGADO = /negad|cancel|reembols|estorn|devolv/i;
 const CARTAO = t => /credit|cr[eé]dito|card|cart/i.test(String(t || ''));
 const BOLETO = t => /slip|boleto/i.test(String(t || ''));
-export function desejadosPedidosBetalabs({ pedidos = [], pagarme = [], desde = BL_PEDIDOS_DESDE }) {
-  const out = [], vistos = new Set(), links = new Set(), pixUsados = new Set();
+export function desejadosPedidosBetalabs({ pedidos = [], pagarme = [], diretas = [], desde = BL_PEDIDOS_DESDE }) {
+  const out = [], vistos = new Set(), links = new Set(), pixUsados = new Set(), diretasUsadas = new Set();
   const pagos = pagarme.filter(x => x?.status === 'paid' && x.data), pixPg = pixPagosPagarme(pagarme);
   for (const p of pedidos) {
     if (!p?.id || vistos.has(String(p.id))) continue; vistos.add(String(p.id));
@@ -112,6 +115,8 @@ export function desejadosPedidosBetalabs({ pedidos = [], pagarme = [], desde = B
         .sort((x, y) => Math.abs(Date.parse(x.data) - Date.parse(p.data)) - Math.abs(Date.parse(y.data) - Date.parse(p.data)))[0];
       if (link) { links.add(link.id); continue; }
     }
+    const vd = diretaDoPedido(p, diretas, diretasUsadas);                 // já lançado como venda direta: conta uma vez, por ela
+    if (vd) { diretasUsadas.add(vd.id); continue; }
     const valor = Math.round(Number(p.total || 0) * 100) / 100; if (!(valor > 0)) continue;
     const quem = p.cliente?.nome ? String(p.cliente.nome).trim() : '';
     const itens = (p.itens || []).map(i => `${i.qtd || 1}x ${i.nome || 'item ' + (i.produto || '')}`.trim()).join(', ');
