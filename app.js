@@ -11,6 +11,7 @@ import { criarVendaDireta } from './vendas-diretas.js';
 import { criarFluxo } from './fluxo.js';
 import { criarDre } from './dre.js';
 import { criarAtendimento } from './atendimento.js';
+import { criarMarketing } from './marketing.js';
 import { criarKitsPainel } from './kits-painel.js';
 import { criarDashProducao } from './producao-dash.js';
 import { criarNavegacao } from './navegacao.js';
@@ -269,7 +270,7 @@ const painel = criarPainel({ store: () => estado.store, pode: podeFinanceiro, ir
   // venda -> lançamentos do fluxo que a trazem; número do Caixa -> a aba do Fluxo que o forma
   lancamentosDaVenda: marcas => fluxo.lancamentosDaVenda(marcas), abrirLancamento: id => fluxo.abrirForm(id), irFluxo: aba => irFluxo(aba),
   atalhos: () => atalhosDoPainel(), atalho: id => abrirAtalho(id),
-  aoDados: () => { if (estado.area === 'relatorios') relatorios.render(); if (estado.area === 'assinaturas') assinaturas.render(); if (estado.area === 'custos') custos.redesenhar(); } });
+  aoDados: () => { if (estado.area === 'relatorios') relatorios.render(); if (estado.area === 'assinaturas') assinaturas.render(); if (estado.area === 'marketing') marketing.render(); if (estado.area === 'custos') custos.redesenhar(); } });
 // Assinaturas: gestão do Clube com os mesmos dados ligados do painel (assinaturas da Betalabs, só leitura)
 const assinaturas = criarAssinaturas({
   pode: podeFinanceiro, dados: () => painel.dados(), estadoDados: () => painel.estadoDados(),
@@ -312,6 +313,10 @@ function irFluxo(aba, ym) { fluxo.irAba(aba, ym); if (estado.area === 'fluxo') f
 const atendimento = criarAtendimento({ store: () => estado.store, pode: podeFinanceiro, toast: (...a) => toast(...a),
   tokenLogin: () => estado.acesso?.tokenLogin?.() || Promise.resolve(''),
   aoDados: () => { if (estado.area === 'painel') painel.atualizar(); } });
+// Marketing: Blooming Club e Drip Coffee Label separados, com os mesmos dados ligados do painel (só leitura)
+const marketing = criarMarketing({ pode: podeFinanceiro, dados: () => painel.dados(), estadoDados: () => painel.estadoDados(),
+  abrirCliente: id => painel.abrirCliente(id), abrirAssinatura: sid => assinaturas.abrir(sid),
+  abrirVendasDe: (ids, rotulo) => painel.abrirVendasDe(ids, rotulo), toast: (...a) => toast(...a) });
 // Kits: o Painel dos kits da loja de presentes num quadro (o projeto Kits confere se a pessoa é membro ativo)
 const kitsPainel = criarKitsPainel({ pode: () => estado.modo === 'conta', voltar: () => nav.voltarTopo(),
   tokenLogin: () => estado.acesso?.tokenLogin?.() || Promise.resolve('') });
@@ -341,7 +346,7 @@ function abrirAtalho(id) {
   if (id === 'producao') return irPara('producao');
   if (id === 'atendimento') return irPara('atendimento');
 }
-const GESTAO = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'custos', 'direta', 'atendimento'];
+const GESTAO = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'custos', 'direta', 'atendimento', 'marketing'];
 function mostrarFinanceiro() {
   $$('[data-gestao]').forEach(el => { el.hidden = !podeFinanceiro(); });
   $('#blocoFinanceiro').hidden = !podeFinanceiro();
@@ -351,7 +356,7 @@ function mostrarFinanceiro() {
 
 // ---------------- Áreas do app (cabeçalho): Produção, Custos, Notas ----------------
 // No celular, o que não está na barra de baixo abre pela folha Mais
-const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'direta', 'atendimento', 'producao', 'painelkits', 'custos', 'notas', 'extracao'];
+const AREAS = ['painel', 'vendas', 'clientes', 'assinaturas', 'relatorios', 'financeiro', 'fluxo', 'dre', 'direta', 'atendimento', 'marketing', 'producao', 'painelkits', 'custos', 'notas', 'extracao'];
 // Título e frase de cada área (aparecem no computador, acima do conteúdo)
 const TITULOS = {
   producao: ['Produção', 'Os pedidos da equipe, do pedido à entrega.'],
@@ -368,6 +373,7 @@ const TITULOS = {
   dre: ['DRE', 'Resultado do mês a mês: receita, custos, despesas, lucro e margens.'],
   direta: ['Venda direta', 'Lance uma venda feita fora da loja: Pix, Itaú ou dinheiro.'],
   atendimento: ['Atendimento', 'O robô do WhatsApp e do Instagram: conversas, passagens para a equipe e erros.'],
+  marketing: ['Marketing', 'Com quem falar hoje: Blooming Club e Drip Coffee Label, cada um no seu lado.'],
   painelkits: ['Kits', 'O Painel dos kits da loja de presentes, o mesmo do endereço direto.'],
 };
 // modo: 'raiz' = barra de baixo ou abertura do app; 'mais' = folha Mais do celular; '' = de dentro de outra tela (empilha)
@@ -405,6 +411,7 @@ function irPara(area, { modo = '' } = {}) {
   $('#areaFluxo').hidden = area !== 'fluxo';
   $('#areaDre').hidden = area !== 'dre';
   $('#areaAtendimento').hidden = area !== 'atendimento';
+  $('#areaMarketing').hidden = area !== 'marketing';
   $('#areaPainelKits').hidden = area !== 'painelkits';
   if (area === 'custos') custos.render();
   if (area === 'notas') notas.render();
@@ -416,6 +423,7 @@ function irPara(area, { modo = '' } = {}) {
   if (area === 'fluxo') fluxo.render();
   if (area === 'dre') dre.render();
   if (area === 'atendimento') atendimento.render();
+  if (area === 'marketing') marketing.render();
   if (area === 'painelkits') kitsPainel.render();
   if (area === 'extracao') extracao.render(); else extracao.esconder();
   if (mudou) { window.scrollTo({ top: 0 }); if (modo !== 'raiz') animarTela('vai'); }
