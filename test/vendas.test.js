@@ -98,3 +98,17 @@ test('link da Pagar.me de outro cliente, de outro valor ou de mais de 30 dias n�
   const site = bl(741, 300, '2026-12-01', { canal: 'Loja', cliente: { id: 9, nome: 'Valéria Nieto' } });
   assert.equal(vendasDe({ 'pagarme_2026-12': { pedidos: [link('Valeria Nieto', 300, '2026-12-05')] }, 'betalabs_2026-12': { pedidos: [site] } }).length, 2);
 });
+
+// Adriano, 17/12/2026: nome de empresa muda entre a venda direta e a Betalabs; basta uma palavra importante em comum.
+test('venda direta casa com o pedido da Betalabs por uma palavra importante do nome', async () => {
+  const { mesmaVendaDireta } = await import('../vendas-modelo.js');
+  const b = { total: 235, data: '2026-12-16', cliente: { nome: 'Empresa de Transportes Gaurama Ltda' } };
+  const d = nome => ({ valor: 235, data: '2026-12-14', nomeInformado: nome });
+  assert.equal(mesmaVendaDireta(d('Gaurama Transportes'), b), true);
+  assert.equal(mesmaVendaDireta(d('GAURAMA'), b), true);
+  assert.equal(mesmaVendaDireta(d('Empresa Ltda'), b), false);          // só palavras genéricas: vale como sem nome (até 1 dia)
+  assert.equal(mesmaVendaDireta(d('Cafeteria Aurora'), b), false);      // outro cliente
+  assert.equal(mesmaVendaDireta({ ...d('Gaurama'), valor: 230 }, b), false);
+  assert.equal(mesmaVendaDireta({ ...d('Gaurama'), data: '2026-12-09' }, b), false);
+  assert.equal(mesmaVendaDireta({ valor: 235, data: '2026-12-16', nomeInformado: 'José' }, { total: 235, data: '2026-12-17', cliente: { nome: 'Jose Lima' } }), true);
+});

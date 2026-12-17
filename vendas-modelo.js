@@ -67,13 +67,17 @@ export function betalabsPago(b) {
   return b.pago === true || Boolean(b.pagoEm) || STATUS_PAGO.has(st);
 }
 const FORMA_BL = { credit_card: 'credit_card', debit_card: 'debit_card', pix: 'pix', bank_slip: 'boleto', boleto: 'boleto' };
-// Pedido da loja pago por pix (ou outra conta) que também foi lançado como venda direta: é a mesma venda. Reconhece pelo mesmo valor, data perto e, quando os dois têm, o mesmo
-// primeiro nome do cliente; a venda direta fica (é onde o dinheiro caiu) e o pedido da Betalabs não conta de novo.
-const primeiroNome = t => semAcento(t).split(/\s+/)[0] || '';
+// Pedido da loja pago por pix (ou outra conta) que também foi lançado como venda direta: é a mesma venda. Reconhece pelo mesmo valor, data perto e,
+// quando os dois têm nome, uma palavra importante em comum no nome (sem acento, maiúscula ou pontuação; palavras genéricas de empresa como
+// "Empresa", "Ltda", "ME", "Comércio" e ligações como "de" não contam). Adriano, 17/12/2026: nome de empresa muda entre a venda direta e a
+// Betalabs ("Gaurama Transportes" x "Empresa de Transportes Gaurama Ltda"); antes só o primeiro nome contava e esses não casavam.
+// A venda direta fica (é onde o dinheiro caiu) e o pedido da Betalabs não conta de novo.
+const GENERICAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'empresa', 'ltda', 'me', 'mei', 'epp', 'eireli', 'sa', 'cia', 'comercio', 'servicos', 'industria', 'grupo']);
+const palavrasDoNome = t => semAcento(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length >= 2 && !GENERICAS.has(w));
 export function mesmaVendaDireta(d, b) {
   if (Math.abs(n(d.valor) - n(b.total)) >= 0.01) return false;
-  const nd = primeiroNome(d.nomeInformado ?? d.cliente?.nome), nb = primeiroNome(b.cliente?.nome);
-  if (nd && nb) return nd === nb && dias(d.data, b.data) <= 5;
+  const nd = palavrasDoNome(d.nomeInformado ?? d.cliente?.nome), nb = new Set(palavrasDoNome(b.cliente?.nome));
+  if (nd.length && nb.size) return nd.some(w => nb.has(w)) && dias(d.data, b.data) <= 5;
   return dias(d.data, b.data) <= 1;
 }
 const dias = (a, b) => Math.abs((new Date(`${a}T12:00:00`) - new Date(`${b}T12:00:00`)) / 864e5);
