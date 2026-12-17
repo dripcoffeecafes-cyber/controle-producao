@@ -44,6 +44,7 @@ export function diretasDe(lancamentos = []) {
       descricao: x.descricao || '', obs: x.obs || '',
       fonte: 'Venda direta', manual: true, situacao: 'Recebida',
       ...(x.noFluxo ? { noFluxo: true } : {}),
+      ...(x.notaBetalabs ? { notaBetalabs: true } : {}),
     });
   };
   for (const l of lancamentos) {
@@ -71,13 +72,15 @@ const FORMA_BL = { credit_card: 'credit_card', debit_card: 'debit_card', pix: 'p
 // quando os dois têm nome, uma palavra importante em comum no nome (sem acento, maiúscula ou pontuação; palavras genéricas de empresa como
 // "Empresa", "Ltda", "ME", "Comércio" e ligações como "de" não contam). Adriano, 17/12/2026: nome de empresa muda entre a venda direta e a
 // Betalabs ("Gaurama Transportes" x "Empresa de Transportes Gaurama Ltda"); antes só o primeiro nome contava e esses não casavam.
+// Venda direta marcada "Será emitida nota na Betalabs" (Adriano, 17/12/2026: "o sistema compara valores e nomes sem data limite. Fica
+// valendo as duas regras"): com o mesmo valor e uma palavra importante do nome em comum, casa com o pedido cadastrado em qualquer data depois da venda.
 // A venda direta fica (é onde o dinheiro caiu) e o pedido da Betalabs não conta de novo.
 const GENERICAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'empresa', 'ltda', 'me', 'mei', 'epp', 'eireli', 'sa', 'cia', 'comercio', 'servicos', 'industria', 'grupo']);
 const palavrasDoNome = t => semAcento(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length >= 2 && !GENERICAS.has(w));
 export function mesmaVendaDireta(d, b) {
   if (Math.abs(n(d.valor) - n(b.total)) >= 0.01) return false;
   const nd = palavrasDoNome(d.nomeInformado ?? d.cliente?.nome), nb = new Set(palavrasDoNome(b.cliente?.nome));
-  if (nd.length && nb.size) return nd.some(w => nb.has(w)) && dias(d.data, b.data) <= 5;
+  if (nd.length && nb.size) return nd.some(w => nb.has(w)) && (dias(d.data, b.data) <= 5 || (d.notaBetalabs === true && b.data >= d.data));
   return dias(d.data, b.data) <= 1;
 }
 const dias = (a, b) => Math.abs((new Date(`${a}T12:00:00`) - new Date(`${b}T12:00:00`)) / 864e5);

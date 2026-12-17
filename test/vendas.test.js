@@ -112,3 +112,21 @@ test('venda direta casa com o pedido da Betalabs por uma palavra importante do n
   assert.equal(mesmaVendaDireta({ ...d('Gaurama'), data: '2026-12-09' }, b), false);
   assert.equal(mesmaVendaDireta({ valor: 235, data: '2026-12-16', nomeInformado: 'José' }, { total: 235, data: '2026-12-17', cliente: { nome: 'Jose Lima' } }), true);
 });
+
+// Adriano, 17/12/2026: venda direta marcada "Será emitida nota na Betalabs" casa por valor e nome em qualquer data.
+test('venda direta com nota na Betalabs casa por valor e nome sem limite de data', async () => {
+  const { mesmaVendaDireta, diretasDe } = await import('../vendas-modelo.js');
+  const b = { total: 235, data: '2027-01-20', cliente: { nome: 'Empresa de Transportes Gaurama Ltda' } };
+  const [d] = diretasDe([{ id: 'x', data: '2026-12-16', valor: 235, conta: 'dinheiro', cliente: 'Gaurama', notaBetalabs: true }]);
+  assert.equal(d.notaBetalabs, true);
+  assert.equal(mesmaVendaDireta(d, b), true);
+  assert.equal(mesmaVendaDireta({ ...d, notaBetalabs: false }, b), false);           // sem a marca: até 5 dias
+  assert.equal(mesmaVendaDireta({ ...d, nomeInformado: 'Aurora' }, b), false);         // nome diferente não casa
+  assert.equal(mesmaVendaDireta({ ...d, valor: 230 }, b), false);                      // valor diferente não casa
+});
+
+test('nota na Betalabs: pedido muito antes da venda não casa', async () => {
+  const { mesmaVendaDireta } = await import('../vendas-modelo.js');
+  const d = { valor: 235, data: '2026-12-16', nomeInformado: 'Gaurama', notaBetalabs: true };
+  assert.equal(mesmaVendaDireta(d, { total: 235, data: '2026-11-20', cliente: { nome: 'Gaurama Ltda' } }), false);
+});
