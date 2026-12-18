@@ -56,17 +56,21 @@ export function criarAssinaturas(ctx) {
   const S = { F: null, ord: { col: 'inicio', dir: 'desc' }, lim: 100, sel: '', periodo: 'mes' };
   const nomeMov = v => `${v.startsWith('n:') ? 'novas' : 'canceladas'} de ${M.nomeMes(v.slice(2), true)}`;
   const opsMes = (campo, nome = m => M.nomeMes(m, true)) => (S.F?.[campo] || []).map(m => ({ v: m, t: nome(m) }));
+  // todas as opções de moagem da loja, mesmo sem nenhuma assinatura, e as que só aparecem nos dados
+  const moagens = lista => [...new Set([...A.MOAGENS, ...lista.map(a => a.moagemNome)])];
+  const opsMoagem = lista => moagens(lista).map(m => ({ v: m, t: m }));
   const def = lista => {
     const ops = campo => A.distribuicao(lista.map(a => ({ ...a, viva: true })), campo).map(x => ({ v: x.nome, t: x.nome }));
     const meses12 = base()?.meses || [];
     return [
-      { campo: 'busca', rotulo: 'Busca', tipo: 'busca', dica: 'Cliente, plano ou nº da assinatura', de: a => [a.cliente?.nome, a.nomePlano, a.id, a.cancelamento?.motivo].join(' ') },
+      { campo: 'busca', rotulo: 'Busca', tipo: 'busca', dica: 'Cliente, plano ou nº da assinatura', de: a => [a.cliente?.nome, a.nomePlano, a.id, a.cancelamento?.motivo, a.moagemNome].join(' ') },
       { campo: 'status', rotulo: 'Status', tipo: 'opcoes', de: a => a.status || '', opcoes: A.ORDEM_STATUS.map(s => ({ v: s, t: A.nomeStatus(s) })) },
       { campo: 'situacao', rotulo: 'Situação', tipo: 'opcoes', de: situacoes, opcoes: [...SITUACOES.slice(0, 2), { v: 'aberto', t: `Ciclo de ${M.nomeMes(mesDe(hoje()))} em aberto` }, ...SITUACOES.slice(2)] },
       { campo: 'plano', rotulo: 'Plano', tipo: 'opcoes', de: a => a.nomePlano, opcoes: ops('nomePlano') },
       { campo: 'ciclo', rotulo: 'Ciclo', tipo: 'opcoes', de: a => String(cicloDe(a) || 'sem'), opcoes: opsCiclo(lista) },
       { campo: 'pagamento', rotulo: 'Pagamento', tipo: 'opcoes', de: a => a.pagamentoNome, opcoes: ops('pagamentoNome') },
       { campo: 'canal', rotulo: 'Origem', tipo: 'opcoes', de: a => a.canalNome, opcoes: ops('canalNome') },
+      { campo: 'moagem', rotulo: 'Moagem', tipo: 'opcoes', de: a => a.moagemNome, opcoes: opsMoagem(lista) },
       { campo: 'safra', rotulo: 'Começou em', tipo: 'opcoes', semLista: true, de: a => mesDe(a.inicio), opcoes: opsMes('safra') },
       { campo: 'terminou', rotulo: 'Terminou em', tipo: 'opcoes', semLista: true, de: a => mesDe(a.fimEm), opcoes: opsMes('terminou') },
       // gráfico "Novas e canceladas": um mês mostra as que começaram OU terminaram nele
@@ -141,6 +145,7 @@ export function criarAssinaturas(ctx) {
       { id: 'status', nome: 'Status', tipo: 'texto', valor: a => A.nomeStatus(a.status), html: a => selo(a.status), filtro: a => ({ campo: 'status', valor: a.status || '' }) },
       { id: 'plano', nome: 'Plano', tipo: 'texto', valor: a => a.nomePlano, filtro: a => ({ campo: 'plano', valor: a.nomePlano }) },
       { id: 'pagamento', nome: 'Pagamento', tipo: 'texto', valor: a => a.pagamentoNome, filtro: a => ({ campo: 'pagamento', valor: a.pagamentoNome }) },
+      { id: 'moagem', nome: 'Moagem', tipo: 'texto', valor: a => a.moagemNome, filtro: a => ({ campo: 'moagem', valor: a.moagemNome }) },
       { id: 'valor', nome: 'Valor/mês', tipo: 'moeda', valor: a => a.valorMes },
       { id: 'inicio', nome: 'Começou', tipo: 'data', valor: a => a.inicio },
       { id: 'meses', nome: 'Meses', tipo: 'numero', valor: a => (a.meses == null ? null : Math.round(a.meses * 10) / 10) },
@@ -211,6 +216,7 @@ export function criarAssinaturas(ctx) {
     const pausaram = lista.filter(a => (a.pausas || []).length).length;
     const COBRADAS = ['active', 'overdue'];
     const plano = A.distribuicao(lista, 'nomePlano'), pag = A.distribuicao(lista, 'pagamentoNome'), orig = A.distribuicao(lista, 'canalNome');
+    const moa = (() => { const d = new Map(A.distribuicao(lista, 'moagemNome').map(x => [x.nome, x])); return moagens(lista).map(m => d.get(m) || { nome: m, qtd: 0, valor: 0 }).filter(x => x.qtd || A.MOAGENS.includes(x.nome)); })();
     const mot = A.motivos(lista), saf = A.safras(lista, h, 12);
     const partes = A.ORDEM_STATUS.filter(s => r.porStatus[s]).map(s => ({ id: `st-${s}`, nome: A.nomeStatus(s), valor: r.porStatus[s] }));
     const qtdTxt = n => `${n.toLocaleString('pt-BR')} ${n === 1 ? 'assinatura' : 'assinaturas'}`;
@@ -245,6 +251,7 @@ export function criarAssinaturas(ctx) {
         ${cartao('Assinaturas vivas no fim de cada mês', `<div class="ge-g" data-g="vivas"></div>`, { sub: 'Ativas, pausadas e em atraso. O mês atual conta até hoje. Toque num mês para ver quem estava com a assinatura no fim dele.' })}
         ${cartao('Recebido do Clube', `<div class="ge-g" data-g="recebido"></div>`, { sub: 'Vendas pagas do Clube por mês (Pagar.me com a Betalabs, sem contar duas vezes). Toque num mês para ver as vendas.' })}
       </div>
+      ${cartao('Por moagem', `<ul class="ge-lista-canais ge-lista-clique">${moa.map(x => cliqueViva('moagem', x.nome, `<span>${esc(x.nome)}</span><small>${x.qtd} viva${x.qtd === 1 ? '' : 's'}</small><b>${esc(realInteiro(x.valor))}</b>`)).join('')}</ul>`, { sub: 'A moagem que cada assinante escolheu (vivas), com todas as opções da loja, mesmo as que ninguém escolheu. Nomes escritos de outro jeito na Betalabs entram na opção certa. Toque para ver essas assinaturas.' })}
       <div class="ge-grade ge-3">
         ${cartao('Por plano', plano.length ? `<ul class="ge-lista-canais ge-lista-clique">${plano.map(x => cliqueViva('plano', x.nome, `<span>${esc(x.nome)}</span><small>${x.qtd} viva${x.qtd === 1 ? '' : 's'}</small><b>${esc(realInteiro(x.valor))}</b>`)).join('')}</ul>` : '<p class="ge-vazio">Sem assinaturas vivas.</p>', { sub: 'Vivas e receita por mês. Toque para ver essas assinaturas.' })}
         ${cartao('Por forma de pagamento', pag.length ? `<ul class="ge-lista-canais ge-lista-clique">${pag.map(x => cliqueViva('pagamento', x.nome, `<span>${esc(x.nome)}</span><small>${x.qtd} viva${x.qtd === 1 ? '' : 's'}</small><b>${esc(realInteiro(x.valor))}</b>`)).join('')}</ul>` : '<p class="ge-vazio">Sem assinaturas vivas.</p>', { sub: 'Vivas e receita por mês. Toque para ver essas assinaturas.' })}
@@ -322,6 +329,7 @@ export function criarAssinaturas(ctx) {
         ['Desconto', a.desconto ? esc(real(a.desconto)) : ''],
         ['Frete', a.frete ? esc(real(a.frete)) : ''],
         ['Pagamento', esc(a.pagamentoNome)],
+        ['Moagem', `${esc(a.moagemNome)}${a.variacao && a.variacao !== a.moagemNome ? `<small class="ge-sub">na Betalabs: ${esc(a.variacao)}</small>` : ''}`],
         ['Origem', esc(a.canalNome)],
         ['Começou', esc(U.dataBR(a.inicio))],
         ['Terminou', esc(U.dataBR(a.fimEm))],

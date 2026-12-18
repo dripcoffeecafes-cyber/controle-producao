@@ -64,6 +64,23 @@ export function nuncaAprovada(a, pedidosDela = []) {
 
 // Cada assinatura com o que as telas usam: valor por mês, fim, meses de vida, pedidos, próxima cobrança e falhas.
 // As adesões nunca aprovadas não entram.
+// Moagem que o assinante escolheu (Adriano, 18/12/2026: "precisamos de todas as variações disponíveis").
+// Na Betalabs é texto livre (campo extra da assinatura) e já foi escrito de vários jeitos ("Moagem Média (Coado) ",
+// "Misto (Moagem média + Grãos)", "Em Grãos "): agrupa pelo sentido nas opções que a loja oferece hoje.
+// "Média Fina (Drip Coffee)" foi opção antiga e fica com o nome dela. O texto original continua na ficha.
+export const MOAGENS = ['Torrado em Grãos', 'Moagem Fina (Espresso e Moka)', 'Moagem Média (Coado, Filtro)', 'Moagem Grossa (Prensa Francesa)', 'Misto (Grãos + Moagem Média)'];
+export function moagemDe(texto) {
+  const t = semAcento(texto).replace(/\s+/g, ' ');
+  if (!t) return 'Não informada';
+  if (/misto/.test(t)) return MOAGENS[4];
+  if (/media fina|drip/.test(t)) return 'Média Fina (Drip Coffee)';
+  if (/grao|graos/.test(t)) return MOAGENS[0];
+  if (/fina|espresso|moka/.test(t)) return MOAGENS[1];
+  if (/grossa|prensa/.test(t)) return MOAGENS[3];
+  if (/media|coado|filtro/.test(t)) return MOAGENS[2];
+  return String(texto).trim();
+}
+
 export function montar(assinaturas = [], pedidos = [], hoje) {
   const porSub = new Map();
   for (const p of pedidos) { if (!porSub.has(p.sid)) porSub.set(p.sid, []); porSub.get(p.sid).push(p); }
@@ -92,7 +109,7 @@ export function montar(assinaturas = [], pedidos = [], hoje) {
       ...a, viva, fimEm: fim, inicio, meses, valorPlano, valorMes, pedidos: ped, pagos: pagos.length, recebido: pagos.reduce((s, p) => s + n(p.total), 0),
       ultimaCobranca: ped.at(-1)?.data || '', proxima, falhas,
       nomePlano: a.plano?.nome || (a.plano?.id ? `Plano ${a.plano.id}` : 'Sem plano'),
-      pagamentoNome: a.pagamento || 'Não informado', canalNome: a.canal || 'Não informado',
+      pagamentoNome: a.pagamento || 'Não informado', canalNome: a.canal || 'Não informado', moagemNome: moagemDe(a.variacao),
       pediuCancelamento: Boolean(a.cancelamento),
     };
   });
