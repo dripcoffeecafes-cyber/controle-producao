@@ -48,8 +48,9 @@ test('venda direta entra no fluxo na conta onde o dinheiro caiu; venda antiga s�
   assert.ok(INTEGRA_DESDE > '2026-11-01');
   assert.deepEqual(d.map(x => x.k), ['a', 'b', 'd']);
   assert.equal(d[0].doc.conta, 'sicredi');
-  assert.equal(d[0].doc.status, 'realizado');
+  assert.equal(d[0].doc.status, 'previsto'); // Sicredi: só o extrato passa a realizado (v142)
   assert.equal(d[1].doc.conta, 'carteira');
+  assert.equal(d[1].doc.status, 'realizado');
 });
 
 // Adriano, 09/12/2026: "ainda aparece essas duas assinaturas". O Pix em aberto na Betalabs entra pela integração; um previsto
@@ -93,4 +94,30 @@ test('pedido da Betalabs que já é uma venda direta não vira a receber no Sicr
   // Vendas mostra uma venda só, a direta, com o cliente da Betalabs
   const v = vendasDe({ 'betalabs_2026-12': { pedidos: [p] } }, vds);
   assert.equal(v.length, 1); assert.equal(v[0].id, 'vd-abc'); assert.equal(v[0].betalabs, '741');
+});
+
+// Adriano, 18/12/2026: "o lançamento virá realizado somente após conferência pelo arquivo, até lá ela fica como prevista".
+test('venda com Pix no Sicredi fica a receber até o extrato; dinheiro segue realizado; extrato já importado liga ao crédito', async () => {
+  const { planoIntegracao } = await import('../fluxo/integra.js');
+  const hoje = '2026-12-18';
+  const d = desejadosVendas({ hoje, diretas: [
+    { id: 'vd-1', conta: 'sicredi', data: '2026-12-18', valor: 1100, nomeInformado: 'Leonardo' },
+    { id: 'vd-2', conta: 'dinheiro', data: '2026-12-18', valor: 30 },
+  ] });
+  assert.equal(d[0].doc.status, 'previsto');
+  assert.equal(d[1].doc.status, 'realizado');
+  // lançamento que já tinha virado realizado sozinho volta a previsto
+  const ja = { ...d[0].doc, status: 'realizado', chaves: ['int|vd-1'], criadoEm: 'x' };
+  let p = planoIntegracao([d[0]], new Map([['int-vd-1', ja]]), { hoje, agora: 'z' });
+  assert.equal(p.itens.length, 1);
+  assert.equal(p.itens[0].depois.status, 'previsto');
+  // conciliado com o extrato: não mexe mais
+  p = planoIntegracao([d[0]], new Map([['int-vd-1', { ...ja, extrato: { id: '2026121800001' } }]]), { hoje, agora: 'z' });
+  assert.equal(p.itens.length, 0);
+  // OFX importado antes de lançar a venda: liga ao crédito do extrato, não cria outro a receber
+  const ofx = { tipo: 'entrada', status: 'realizado', conta: 'sicredi', valor: 1100, data: '2026-12-17', origem: 'extrato', chaves: ['ofx|123'], extrato: { id: '123' } };
+  p = planoIntegracao([d[0]], new Map([['20261217-x01', ofx]]), { hoje, agora: 'z' });
+  assert.equal(p.itens.length, 1);
+  assert.equal(p.itens[0].id, '20261217-x01');
+  assert.ok(p.itens[0].depois.chaves.includes('int|vd-1'));
 });

@@ -28,6 +28,13 @@ const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // desde: vendas recebidas antes desse dia já estão no fluxo pelo histórico (extratos e painel antigo) e ficam de fora,
 // menos as lançadas pela tela única de lançamento (noFluxo: true), que entram em qualquer data.
 export const INTEGRA_DESDE = '2026-12-07';
+// Conta conferida pelo arquivo do banco (OFX): a venda que cai nela fica a receber até o extrato mostrar o dinheiro, mesmo
+// com data de hoje ou de antes (Adriano, 18/12/2026: "o lançamento virá realizado somente após conferência pelo arquivo, até
+// lá ela fica como prevista"). Caso: venda direta de R$ 1.100 (Leonardo Casal, Pix no Sicredi, data 18/12) virou realizado
+// sozinha às 6h44 e a conferência do Sicredi deu R$ 1.100 de diferença. Quem passa a realizado é a importação do OFX
+// (conciliação: mesmo valor, até 10 dias); se o extrato já foi importado antes de a venda ser lançada, liga ao crédito do extrato.
+// Dinheiro, Itaú do sócio e outra conta (carteira) não têm arquivo: seguem realizado na data.
+export const CONTAS_POR_ARQUIVO = new Set(['sicredi']);
 export function desejadosVendas({ diretas = [], hoje, desde = INTEGRA_DESDE }) {
   const out = [];
   for (const v of diretas) {
@@ -37,11 +44,11 @@ export function desejadosVendas({ diretas = [], hoje, desde = INTEGRA_DESDE }) {
     const quem = v.nomeInformado || v.cliente?.nome || '';
     out.push({ k: v.id, doc: {
       tipo: 'entrada', categoria: 'vendas-avulsas', conta, valor: Math.round(v.valor * 100) / 100, data: v.data,
-      status: v.data <= hoje ? 'realizado' : 'previsto', forma: FORMA_DA_CONTA[v.conta] || 'outro',
+      status: v.data <= hoje && !CONTAS_POR_ARQUIVO.has(conta) ? 'realizado' : 'previsto', forma: FORMA_DA_CONTA[v.conta] || 'outro',
       ...(quem ? { contraparte: quem } : {}),
       descricao: 'Venda direta' + (quem ? `: ${quem}` : '') + (linha1(v.descricao) ? ` (${linha1(v.descricao)})` : ''),
       origem: 'integracao', fonte: 'venda-direta',
-      obs: `Entrou sozinho pela venda lançada (aparece também em Vendas), recebido em ${NOME_CONTA_VD[v.conta] || v.conta}${v.empresa ? `, ${v.empresa}` : ''}.`,
+      obs: `Entrou sozinho pela venda lançada (aparece também em Vendas), recebido em ${NOME_CONTA_VD[v.conta] || v.conta}${v.empresa ? `, ${v.empresa}` : ''}.${CONTAS_POR_ARQUIVO.has(conta) ? ' Fica a receber até o extrato do banco mostrar o dinheiro.' : ''}`,
     } });
   }
   return out;
@@ -192,8 +199,9 @@ export function planoIntegracao(desejados, docs, { hoje, agora, fontes = null, t
         }
       }
     }
-    // mesma entrada já lançada à mão (realizado: mesma conta e valor, até 3 dias): liga a ela
-    if (doc.status === 'realizado') {
+    // mesma entrada já lançada à mão ou já vinda do extrato (realizado: mesma conta e valor, até 3 dias): liga a ela. Venda em
+    // conta conferida pelo arquivo também procura aqui: o OFX pode ter sido importado antes de a venda ser lançada
+    if (doc.status === 'realizado' || (doc.fonte === 'venda-direta' && CONTAS_POR_ARQUIVO.has(doc.conta))) {
       const mao = [...docs].find(([id, d]) => d && !usados.has(id) && !nosso(d) && d.tipo === 'entrada' && d.status === 'realizado' && d.conta === doc.conta
         && cent(d.valor) === cent(doc.valor) && Math.abs(dias(d.data, doc.data)) <= 3 && !(d.chaves || []).some(c => c.startsWith('int|')));
       if (mao) { usados.add(mao[0]); itens.push({ id: mao[0], antes: mao[1], depois: { ...mao[1], chaves: [...(mao[1].chaves || []), CHAVE(k)], alteradoEm: agora } }); continue; }
