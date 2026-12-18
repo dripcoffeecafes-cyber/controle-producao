@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { montar, nuncaAprovada, resumo, porMes } from '../assinaturas-modelo.js';
+import { montar, nuncaAprovada, resumo, porMes, moagemDe, MOAGENS } from '../assinaturas-modelo.js';
 
 const h = (...st) => st.map((s, i) => ({ data: `2026-10-${String(10 + i).padStart(2, '0')}`, status: s }));
 const ped = (sid, status, data = '2026-10-10') => ({ id: `p${sid}${data}`, sid: String(sid), data, status, total: 99, assinatura: { id: String(sid), ciclo: 1 } });
@@ -40,4 +40,20 @@ test('montar deixa as nunca aprovadas fora da lista, das canceladas e das novas'
   assert.equal(r.total, 2); assert.equal(r.porStatus.inactive, 1); assert.equal(r.ativas, 1);
   const out = porMes(lista, ['2026-10'])[0];
   assert.equal(out.novas, 1); assert.equal(out.canceladas, 1);
+});
+
+test('moagem: os nomes escritos de vários jeitos na Betalabs caem nas opções da loja (dados reais de 18/12/2026)', () => {
+  const casos = {
+    'Torrado em Grãos ': MOAGENS[0], 'Em Grãos ': MOAGENS[0], 'Torrado em Grãos - Média ou Clara': MOAGENS[0],
+    'Moagem Fina (Espresso e Moka) ': MOAGENS[1],
+    'Moagem Média': MOAGENS[2], 'Moagem Média (Coado) ': MOAGENS[2], 'Moagem Média (Coado, Filtro)': MOAGENS[2],
+    'Moagem Grossa': MOAGENS[3], 'Moagem Grossa (Prensa Francesa) ': MOAGENS[3],
+    '\tMisto (Moagem média + Grãos)': MOAGENS[4], 'Misto (Grãos + Moagem Média) ': MOAGENS[4],
+    'Média Fina (Drip Coffee)': 'Média Fina (Drip Coffee)', '': 'Não informada', 'teste': 'teste',
+  };
+  for (const [txt, esperado] of Object.entries(casos)) assert.equal(moagemDe(txt), esperado, txt);
+  const [a] = montar([{ id: '160', status: 'active', inicio: '2026-12-17', variacao: 'Torrado em Grãos', plano: { id: '6', nome: 'Duo', valor: 139 } }], [], '2026-12-18');
+  assert.equal(a.moagemNome, 'Torrado em Grãos');
+  const [b] = montar([{ id: '1', status: 'active', inicio: '2026-12-01', plano: { id: '6', nome: 'Duo', valor: 139 } }], [], '2026-12-18');
+  assert.equal(b.moagemNome, 'Não informada');
 });
