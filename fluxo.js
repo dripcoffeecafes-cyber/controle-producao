@@ -1591,7 +1591,7 @@ export function criarFluxo(ctx) {
     campo('vCliente').value = v?.cliente || ''; cliEscolhido = v?.clienteBL ? { id: String(v.clienteBL), nome: v.cliente || '' } : null; sugerirCliente(); campo('vDescricao').value = v?.descricao || ''; campo('vNotaBL').checked = !!v?.notaBetalabs;
     if (v) { campo('valor').value = String(v.valor).replace('.', ','); campo('data').value = v.data || hoje(); campo('obs').value = v.obs || ''; }
     $('#fxVendaNota', dlg).textContent = v && !v.noFluxo && !d ? 'Venda de antes do fluxo integrado: o fluxo já tem este dinheiro pelo extrato. Aqui muda só em Vendas.'
-      : 'Grava a venda em Vendas e a entrada no fluxo de caixa de uma vez. Data depois de hoje entra como a receber.';
+      : 'Grava a venda em Vendas e a entrada no fluxo de caixa de uma vez. Data depois de hoje entra como a receber. Pix no Sicredi fica a receber até o extrato do banco mostrar o dinheiro.';
     ajustar();
     dlg.showModal();
   }
