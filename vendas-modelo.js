@@ -139,11 +139,15 @@ export function vendasDe(docs = {}, diretas = [], { ate = '' } = {}) {
         if (p.status !== 'paid' || !p.data) continue;
         const valor = n(p.pago) || n(p.total);
         const itens = (p.itens || []).map(i => ({ nome: i.nome || 'Item sem nome', qtd: n(i.qtd) || 1, valor: n(i.qtd || 1) * n(i.preco) }));
+        // Assinatura só vem da Betalabs (Adriano, 18/12/2026). Pedido criado pela Betalabs na Pagar.me leva o item do plano;
+        // link de pagamento criado direto na Pagar.me (código pl_...) nunca é Clube, qualquer que seja o nome do item.
+        const link = /^pl_/i.test(String(p.codigo || ''));
         const v = {
           id: `pg-${p.id}`, data: p.data, mes: p.data.slice(0, 7),
-          canal: itens.some(i => ehClube(i.nome)) ? 'clube' : 'loja',
+          canal: !link && itens.some(i => ehClube(i.nome)) ? 'clube' : 'loja',
           valor, liquido: null, forma: p.forma || null, itens,
-          cliente: null, // o cliente vem só da Betalabs (quando o pedido casa com ela)
+          cliente: null, // casou com a Betalabs: o cliente da Betalabs; senão o da Pagar.me (clientePg), ligado em clientes-modelo.js
+          ...(p.cliente?.id || p.cliente?.nome ? { clientePg: p.cliente } : {}), ...(link ? { link: true } : {}),
           fonte: 'Pagar.me', manual: false, situacao: 'Paga', ref: String(p.id), _pg: p,
           transacoes: (p.cobrancas || []).map(c => c.transacao).filter(Boolean).map(String), // liga ao lançamento do fluxo (pg|transação|...)
         };
@@ -254,17 +258,21 @@ export function vendasDe(docs = {}, diretas = [], { ate = '' } = {}) {
   return (ate ? lista.filter(v => v.data <= ate) : lista).sort((a, b) => a.data.localeCompare(b.data));
 }
 
-// Vendas manda na classificação da cobrança da Pagar.me no fluxo (Adriano, 15/12/2026: "no vendas está certo e não é clube").
-// Por transação da Pagar.me: a venda que casou com um pedido da Betalabs e que Vendas põe fora do Clube (canal loja) é venda,
-// nunca adesão, mesmo com valor de tabela ou tabela + frete. Pedido da loja do site = vendas-avulsas; lançado à mão = vendas-b2b.
-// Sem pedido da Betalabs ligado, ou venda do Clube: não entra aqui e o fluxo segue a regra do valor (chaves.js, proporPagarme).
-export function vendasLojaPorTransacao(docs = {}) {
+// Vendas manda na classificação da cobrança da Pagar.me no fluxo (Adriano, 15/12/2026: "no vendas está certo e não é clube";
+// 18/12/2026: "as assinaturas possuem como origem apenas o sistema da Betalabs"). Por transação da Pagar.me:
+// - Clube em Vendas (pedido de assinatura da Betalabs, ou pedido que a Betalabs criou na Pagar.me com o item do plano): clube,
+//   e o fluxo separa lote, adesão e cobrança refeita pela regra do valor (chaves.js, proporPagarme);
+// - fora do Clube é venda, nunca adesão, mesmo com valor de tabela ou tabela + frete: pedido da loja do site = vendas-avulsas;
+//   pedido lançado à mão na Betalabs ou link criado direto na Pagar.me sem pedido na Betalabs = vendas-b2b.
+// Transação que Vendas ainda não conhece não entra aqui: o fluxo usa a regra do valor e corrige quando Vendas a conhecer.
+export function pagarmePorTransacao(docs = {}) {
   const out = new Map(), bl = new Map();
   for (const [id, doc] of Object.entries(docs || {})) if (/^betalabs_\d{4}-\d{2}$/.test(id)) for (const b of doc?.pedidos || []) if (b?.id != null) bl.set(String(b.id), b);
   for (const v of vendasDe(docs)) {
-    if (v.canal !== 'loja' || !v.betalabs || !(v.transacoes || []).length) continue;
-    const b = bl.get(v.betalabs);
-    const x = { pedido: v.betalabs, categoria: b && pedidoManual(b) ? 'vendas-b2b' : 'vendas-avulsas', cliente: v.cliente?.nome || '' };
+    if (!/Pagar\.me/.test(v.fonte || '') || !(v.transacoes || []).length) continue;
+    const b = v.betalabs ? bl.get(v.betalabs) : null, clube = v.canal === 'clube';
+    const x = { clube, pedido: v.betalabs || '', categoria: clube ? 'assinaturas' : !v.betalabs || (b && pedidoManual(b)) ? 'vendas-b2b' : 'vendas-avulsas',
+      cliente: v.cliente?.nome || v.clientePg?.nome || '', ...(v.link ? { link: true } : {}) };
     for (const t of v.transacoes) out.set(String(t), x);
   }
   return out;

@@ -304,8 +304,10 @@ const ChavesBC = (() => {
   // valor de tabela = assinatura (criada no dia 5 = lote do mês, ligado ao orçamento; outro dia = adesão);
   // tabela + frete quebrado = adesão com frete (vai para a lista de análise); o resto = venda B2B, sem cliente;
   // cobrança e estorno que se anulam = só a taxa que sobra; estorno parcial = devolução.
-  // Antes de tudo isso vale Vendas: a transação que Vendas dá como venda da loja (pedido da Betalabs fora do Clube) é venda,
-  // nunca assinatura (ctx.vendas = vendasLojaPorTransacao, em vendas-modelo.js; Adriano, 15/12/2026).
+  // Antes de tudo isso vale Vendas (ctx.vendas = pagarmePorTransacao, em vendas-modelo.js): assinatura só vem da Betalabs.
+  // A transação que Vendas dá fora do Clube é venda, nunca assinatura: pedido da Betalabs fora do Clube (Adriano, 15/12/2026)
+  // e pagamento por link criado direto na Pagar.me, sem pedido nem assinatura na Betalabs (Adriano, 18/12/2026).
+  // A regra do valor só separa lote, adesão e cobrança refeita do que Vendas dá como Clube, ou da transação que Vendas ainda não conhece.
   function proporPagarme(novo, inteiro, ctx) {
     const { docs, hoje, agora, precos, arquivo } = ctx, vendas = ctx.vendas || null, out = [], analisar = [], ids = new Set(docs.keys());
     const pId = (data) => { const dia = data.replace(/-/g, ""); for (let i = 1; i < 1000; i++) { const id = dia + "-p" + String(i).padStart(3, "0"); if (!ids.has(id)) { ids.add(id); return id; } } return dia + "-p" + Date.now(); };
@@ -354,7 +356,7 @@ const ChavesBC = (() => {
         }
         if (pTx.length + pV.length > 1) analisar.push("Pagar.me " + dm(g.data) + ": boleto de R$ " + brl(g.bruto) + " (transação " + g.t + ") pode ser mais de um pedido da Betalabs a receber; lançado como assinatura por boleto. Se for um pedido, ligue em Recebido > \"É este\".");
         const b = boletos.get(g.data) || { c: 0, n: 0, ks: [], ts: [], cri: g.criacao }; b.c += g.bruto; b.n++; b.ks.push(...ks); b.ts.push(g.t); boletos.set(g.data, b); continue; }
-      const vd = vendaLoja(vendas, g.t), plano = vd ? null : tabela.get(g.bruto);
+      const vd = vendaLoja(vendas, g.t), plano = vd ? null : tabela.get(g.bruto); // vd = venda fora do Clube
       if (plano && (g.criacao || "").slice(8) === "05") { const l = lotes.get(g.data) || { c: 0, n: 0, ks: [], cri: g.criacao }; l.c += g.bruto; l.n++; l.ks.push(...ks); lotes.set(g.data, l); continue; }
       let e;
       if (vd) e = comoVenda(vd, g.metodo, clienteDe(g.rows), g.criacao, g.n);
@@ -376,17 +378,24 @@ const ChavesBC = (() => {
 
   // cliente da venda pelo pedido da Pagar.me (o coletor junta o nome do cliente à linha do recebível; só leitura na Pagar.me)
   const clienteDe = (rows) => String((rows.find((r) => r && r.cliente) || {}).cliente || "").replace(/\s+/g, " ").trim();
-  // venda da loja segundo Vendas, pela transação da Pagar.me (ctx.vendas: Map transação -> { pedido, categoria, cliente })
-  const vendaLoja = (vendas, t) => (vendas && t && vendas.get ? vendas.get(String(t)) || null : null);
+  // venda fora do Clube segundo Vendas, pela transação da Pagar.me (ctx.vendas: Map transação -> { clube, pedido, categoria, cliente, link });
+  // a transação que Vendas põe no Clube (pedido ou cobrança de assinatura da Betalabs) não é venda: segue a regra do valor
+  const vendaLoja = (vendas, t) => { const x = vendas && t && vendas.get ? vendas.get(String(t)) || null : null; return x && !x.clube ? x : null; };
   function comoVenda(vd, metodo, cli0, criacao, n) {
-    const cli = vd.cliente || cli0, meio = metodo === "pix" ? "Pix" : "cartão", b2b = vd.categoria === "vendas-b2b";
+    const cli = vd.cliente || cli0, meio = metodo === "pix" ? "Pix" : "cartão", b2b = vd.categoria === "vendas-b2b", quando = (criacao ? ", de " + dm(criacao) : "") + (n > 1 ? " em " + n + "x" : "");
+    if (!vd.pedido) { // pago por link criado direto na Pagar.me, sem pedido nem assinatura na Betalabs
+      const e = { categoria: vd.categoria || "vendas-b2b", descricao: "Venda por link da Pagar.me no " + meio + (cli ? ": " + cli : "") + quando,
+        obs: "Pagamento por link criado direto na Pagar.me, sem pedido nem assinatura na Betalabs: é venda, nunca assinatura (assinatura só vem da Betalabs; regra do dono, 18/12/2026). Cliente pelo pedido da Pagar.me." };
+      if (cli) e.contraparte = cli;
+      return e;
+    }
     const e = { categoria: vd.categoria, pedidoBetalabs: vd.pedido,
-      descricao: (b2b ? "Venda B2B no " : "Venda da loja no ") + meio + " (Pagar.me)" + (cli ? ": " + cli : "") + ", pedido " + vd.pedido + " da Betalabs" + (criacao ? ", de " + dm(criacao) : "") + (n > 1 ? " em " + n + "x" : ""),
+      descricao: (b2b ? "Venda B2B no " : "Venda da loja no ") + meio + " (Pagar.me)" + (cli ? ": " + cli : "") + ", pedido " + vd.pedido + " da Betalabs" + quando,
       obs: "Classificada como em Vendas: pedido " + vd.pedido + " da Betalabs, " + (b2b ? "lançado à mão" : "loja do site") + ", fora do Clube (regra do dono, 15/12/2026)." };
     if (cli) e.contraparte = cli;
     return e;
   }
-  // lançamento que a regra do valor já tinha posto como assinatura e que Vendas dá como venda da loja: passa a venda
+  // lançamento que a regra do valor já tinha posto como assinatura e que Vendas dá como venda (pedido da loja ou link da Pagar.me): passa a venda
   // (só o que o próprio fluxo criou para uma transação só; o lote do dia 5 e o que o dono editou ficam como estão)
   function pelaVenda(d, rows, vendas) {
     const r = rows.find((x) => x && x.transacao), t = r ? idNum(r.transacao) : "", vd = vendaLoja(vendas, t);

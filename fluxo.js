@@ -13,7 +13,7 @@ import {
   diaNoMes, planoRepeticoes, repeticoesVirtuais, normLanc, vencendoAte, atrasadosDe, noMes, faturasDosCartoes, saldosPorGrupo, resumoDoMes,
 } from './fluxo/calculo.js';
 import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturasBetalabs, planoAssinaturasMes } from './fluxo/integra.js';
-import { diretasDe, clientesParecidos, mesmoNome, CONTAS as CONTAS_VENDA, marcasDoLancamento, indicePorMarca, idsPorMarcas, vendasLojaPorTransacao } from './vendas-modelo.js';
+import { diretasDe, clientesParecidos, mesmoNome, CONTAS as CONTAS_VENDA, marcasDoLancamento, indicePorMarca, idsPorMarcas, pagarmePorTransacao } from './vendas-modelo.js';
 import { colunas, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
 import { conferirNoApp, juntar, htmlConferencia, notaResolvida } from './fluxo/conferencia.js';
@@ -301,7 +301,7 @@ export function criarFluxo(ctx) {
       await carregarMotor();
       const { R, C } = motor();
       // Vendas manda na classificação da cobrança da Pagar.me (venda da loja nunca vira adesão)
-      const vendasPg = S.vendas ? vendasLojaPorTransacao(S.vendas) : null;
+      const vendasPg = S.vendas ? pagarmePorTransacao(S.vendas) : null;
       for (const k of fila) {
         const F = FONTES[k], d = F.dado(), agora = new Date().toISOString(), data = (d.atualizadoEm || agora).slice(0, 10);
         const docs0 = new Map(S.col.lancamentos), docs = new Map(docs0), porId = new Map(), analisarTodos = [];
@@ -1084,7 +1084,7 @@ export function criarFluxo(ctx) {
       for (const x of lidos) {
         if (!x.arq) { res.push({ rotulo: x.nome, nota: `Não importado: ${x.falha || 'formato que o fluxo ainda não lê'}.`, ruim: true }); continue; }
         let r;
-        try { r = R.processar(x.arq, { docs, contas, R: cfg('regras'), planos: cfg('planos'), vendas: S.vendas ? vendasLojaPorTransacao(S.vendas) : null, legado: null, hoje: hoje(), agora, nome: x.nome }); }
+        try { r = R.processar(x.arq, { docs, contas, R: cfg('regras'), planos: cfg('planos'), vendas: S.vendas ? pagarmePorTransacao(S.vendas) : null, legado: null, hoje: hoje(), agora, nome: x.nome }); }
         catch (e) { res.push({ rotulo: x.nome, nota: `Erro ao importar (${String(e?.message || e).slice(0, 80)}).`, ruim: true }); continue; }
         for (const it of r.itens) { const ja = porId.get(it.id); if (ja) ja.depois = it.depois; else porId.set(it.id, { id: it.id, antes: it.antes, depois: it.depois }); }
         if (r.extratoAte) { extratoAte = r.extratoAte; contaOfx = x.arq.conta; }
