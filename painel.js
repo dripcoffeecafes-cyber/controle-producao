@@ -278,7 +278,7 @@ export function criarPainel(ctx) {
       <dl class="ge-ficha">${campos.filter(([, x]) => x).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
       <h3 class="ge-lado-h">Cliente</h3>
       ${cli ? `<p class="ge-lado-cli"><b>${esc(cli.nome)}</b><small>${cli.pedidos} ${cli.pedidos === 1 ? 'pedido' : 'pedidos'} · ${esc(real(cli.total))} no total</small></p>
-        <div class="vd-botoes"><button type="button" class="btn" data-lado-cli="${esc(cli.id)}">Ver cliente</button><button type="button" class="btn" data-lado-filtrar="${esc(cli.id)}">Só vendas deste cliente</button></div>` : `<p class="ge-vazio">${C.NAO_INFORMADO}. ${v.canal === 'ml' || v.canal === 'outros' ? 'O Mercado Pago não informa o cliente.' : 'O cadastro vem só da Betalabs, e esta venda não tem cliente lá.'}</p>`}
+        <div class="vd-botoes"><button type="button" class="btn" data-lado-cli="${esc(cli.id)}">Ver cliente</button><button type="button" class="btn" data-lado-filtrar="${esc(cli.id)}">Só vendas deste cliente</button></div>` : `<p class="ge-vazio">${C.NAO_INFORMADO}. ${v.canal === 'ml' || v.canal === 'outros' ? 'O Mercado Pago não informa o cliente.' : 'Esta venda não tem cliente na Betalabs nem na Pagar.me.'}</p>`}
       <h3 class="ge-lado-h">Itens</h3>
       ${U.tabela([{ id: 'nome', nome: 'Item', tipo: 'texto', valor: i => i.nome }, { id: 'qtd', nome: 'Qtd.', tipo: 'numero', valor: i => i.qtd }, { id: 'valor', nome: 'Valor', tipo: 'moeda', valor: i => i.valor }], (v.itens || []).map((i, k) => ({ ...i, id: String(k) })), { clicavel: false })}
       ${v.obs ? `<p class="ge-nota">${esc(v.obs)}</p>` : ''}
@@ -392,7 +392,7 @@ export function criarPainel(ctx) {
   };
   function colunasClientes() {
     return [
-      { id: 'nome', nome: 'Cliente', tipo: 'texto', valor: c => c.nome, html: c => `${esc(c.nome)}${c.semDados ? `<small class="ge-sub">${C.SEM_DADOS}</small>` : ''}${c.assinante ? ' <span class="ge-selo">Clube</span>' : ''}${c.cadastro?.pj ? '<small class="ge-sub">Empresa</small>' : ''}` },
+      { id: 'nome', nome: 'Cliente', tipo: 'texto', valor: c => c.nome, html: c => `${esc(c.nome)}${c.semDados ? `<small class="ge-sub">${C.SEM_DADOS}</small>` : ''}${c.doPagarme ? '<small class="ge-sub">Cadastro da Pagar.me</small>' : ''}${c.assinante ? ' <span class="ge-selo">Clube</span>' : ''}${c.cadastro?.pj ? '<small class="ge-sub">Empresa</small>' : ''}` },
       { id: 'email', nome: 'E-mail', tipo: 'texto', valor: c => c.email },
       { id: 'telefone', nome: 'Telefone', tipo: 'texto', valor: c => c.telefone },
       { id: 'cidade', nome: 'Cidade', tipo: 'texto', valor: c => [c.cidade, c.uf].filter(Boolean).join(' / ') },
@@ -444,14 +444,15 @@ export function criarPainel(ctx) {
       ['Nascimento', U.dataBR(d.nascimento)], ['Sexo', d.genero === 'f' ? 'Feminino' : d.genero === 'm' ? 'Masculino' : d.genero],
       ...(d.enderecos || []).map((e, k) => [d.enderecos.length > 1 ? `Endereço ${k + 1}` : 'Endereço', C.enderecoTexto(e)]),
       ['Consumidor final', d.consumidorFinal == null ? '' : d.consumidorFinal ? 'Sim' : 'Não (revenda)'], ['Etiquetas', (d.tags || []).join(', ')],
-      ['Cadastro na Betalabs', U.dataBR(d.criadoEm)], ['Última alteração lá', U.dataBR(d.atualizadoEm)], ['Código na Betalabs', d.id],
+      ...(c.doPagarme ? [['Código na Pagar.me', d.id]] : [['Cadastro na Betalabs', U.dataBR(d.criadoEm)], ['Última alteração lá', U.dataBR(d.atualizadoEm)], ['Código na Betalabs', d.id]]),
       ...Object.entries(d.outros || {}).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k.replace(/_/g, ' '), String(v)]),
     ].filter(([, x]) => x) : [];
     const subs = c.assinaturas.slice().sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)));
     const html = `
       ${voltar ? '<button type="button" class="ge-link ge-voltar" data-voltar>← Voltar</button>' : ''}
       <div class="ge-mini ge-mini-4"><div><strong>${esc(realInteiro(c.total))}</strong><span>total comprado</span></div><div><strong>${c.pedidos}</strong><span>${c.pedidos === 1 ? 'pedido' : 'pedidos'}</span></div><div><strong>${c.pedidos ? esc(realInteiro(c.ticket)) : '–'}</strong><span>ticket médio</span></div><div><strong>${c.ultima ? esc(U.dataBR(c.ultima)) : '–'}</strong><span>última compra</span></div></div>
-      <h3 class="ge-lado-h">Cadastro na Betalabs</h3>
+      <h3 class="ge-lado-h">${c.doPagarme ? 'Cadastro da Pagar.me' : 'Cadastro na Betalabs'}</h3>
+      ${c.doPagarme ? '<p class="ge-nota">Cliente de venda paga por link criado direto na Pagar.me, sem cadastro na Betalabs. Os dados vêm da Pagar.me e o cadastro fica só no app. Se ele for cadastrado na Betalabs com o mesmo CPF, e-mail ou nome, as vendas passam para o cadastro de lá sozinhas.</p>' : ''}
       ${ficha.length ? `<dl class="ge-ficha">${ficha.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>` : c.semDados ? `<p class="ge-vazio">${C.SEM_DADOS}: só o nome digitado na venda lançada no app, sem cadastro na Betalabs. Se ele for cadastrado lá com o mesmo nome, as vendas passam para o cadastro sozinhas.</p>` : '<p class="ge-vazio">O cadastro deste cliente chega da Betalabs na próxima coleta.</p>'}
       ${subs.length ? `<h3 class="ge-lado-h">Assinaturas</h3><div data-t-subs>${U.tabela([
         { id: 'plano', nome: 'Plano', tipo: 'texto', valor: a => a.nomePlano },
