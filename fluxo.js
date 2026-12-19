@@ -16,7 +16,7 @@ import { desejadosVendas, desejadosPedidosBetalabs, planoIntegracao, assinaturas
 import { diretasDe, clientesParecidos, mesmoNome, CONTAS as CONTAS_VENDA, marcasDoLancamento, indicePorMarca, idsPorMarcas, pagarmePorTransacao } from './vendas-modelo.js';
 import { colunas, legenda, ligarDicas, realCompacto, cliqueColunas } from './graficos.js';
 import { montarDre, mapaEfetivo } from './fluxo/dre.js';
-import { conferirNoApp, juntar, htmlConferencia, notaResolvida } from './fluxo/conferencia.js';
+import { conferirNoApp, juntar, htmlConferencia, notaResolvida, dataDoSaldo } from './fluxo/conferencia.js';
 import { htmlTaxas } from './fluxo/taxas-tela.js';
 import * as ASSIN from './assinaturas-modelo.js';
 import { custoDoClube, mediasDoCafe } from './fluxo/projetado.js';
@@ -1119,7 +1119,7 @@ export function criarFluxo(ctx) {
       if ((I.fontes || []).length) {
         const F = cfg('fontes'), saldos = { ...(F.saldos || {}) }, faturas = { ...(F.faturas || {}) }, em = new Date().toISOString();
         for (const f of I.fontes) {
-          if (f.tipo === 'saldo') { const a = saldos[f.conta]; if (!a || !(a.data > f.data)) saldos[f.conta] = { valor: f.valor, data: f.data, arquivo: f.arquivo, em }; }
+          if (f.tipo === 'saldo') { const a = saldos[f.conta]; if (!a || !(dataDoSaldo(a) > f.data)) saldos[f.conta] = { valor: f.valor, data: f.data, ate: f.ate || '', arquivo: f.arquivo, em }; }
           else if (f.tipo === 'fatura') faturas[`${f.conta}|${f.venc}`] = { total: f.total, impresso: f.impresso, linhas: f.linhas, situacao: f.situacao, vencArquivo: f.vencArquivo, arquivo: f.arquivo, em };
         }
         await gravarConfig('fontes', { ...F, saldos, faturas });

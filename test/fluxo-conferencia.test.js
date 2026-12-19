@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { conferirNoApp, juntar, htmlConferencia } from '../fluxo/conferencia.js';
+import { conferirNoApp, juntar, htmlConferencia, dataDoSaldo } from '../fluxo/conferencia.js';
 
 const HOJE = '2026-12-10';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -141,5 +141,21 @@ test('importação do extrato (OFX) guarda o saldo final e a data que o banco in
   const ofx = `OFXHEADER:100\n<OFX><BANKID>748<ACCTID>123\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261203<TRNAMT>50.00<FITID>20261203001<MEMO>PIX RECEBIDO</STMTTRN>\n<LEDGERBAL><BALAMT>-1040.09<DTASOF>20261207</LEDGERBAL></OFX>`;
   const arq = R.ler('extrato.ofx', new TextEncoder().encode(ofx), null, CARTOES());
   const r = importar(arq, new Map(), 'extrato.ofx');
-  assert.deepEqual(JSON.parse(JSON.stringify(r.imp.fonte)), { tipo: 'saldo', conta: 'sicredi', valor: -104009, data: '2026-12-07', arquivo: 'extrato.ofx' });
+  assert.deepEqual(JSON.parse(JSON.stringify(r.imp.fonte)), { tipo: 'saldo', conta: 'sicredi', valor: -104009, data: '2026-12-07', ate: '2026-12-03', arquivo: 'extrato.ofx' });
+  // Sicredi com DTASOF no fim do período: a data vai só até o dia da importação (HOJE)
+  const fim = R.ler('e.ofx', new TextEncoder().encode(ofx.replace('20261207', '20261231')), null, CARTOES());
+  assert.equal(importar(fim, new Map(), 'e.ofx').imp.fonte.data, HOJE);
+});
+
+test('Sicredi com DTASOF no fim do período (31/12): o saldo vale no dia da importação, e o arquivo novo substitui o antigo', () => {
+  const r = rodar({ config: { fontes: { saldos: { sicredi: { valor: 15990, data: '2026-12-31', em: '2026-12-03T18:00:00.000Z' } } } } });
+  assert.equal(item(r, 'saldo:sicredi').estado, 'ok'); assert.equal(item(r, 'saldo:sicredi').data, '2026-12-03');
+  // importado às 22h de Brasília (01h UTC do dia seguinte) vale no dia de Brasília
+  assert.equal(dataDoSaldo({ data: '2026-12-31', em: '2026-12-04T01:00:00.000Z' }), '2026-12-03');
+  assert.equal(dataDoSaldo({ data: '2026-12-02', em: '2026-12-03T18:00:00.000Z' }), '2026-12-02');
+  assert.equal(dataDoSaldo({ data: '2026-12-31' }), '2026-12-31');
+  // Pix de sábado (19/12) que o banco põe na segunda (21/12): o saldo vale até o último movimento do arquivo
+  assert.equal(dataDoSaldo({ data: '2026-12-31', ate: '2026-12-21', em: '2026-12-19T17:36:00.000Z' }), '2026-12-21');
+  // a regra de troca (fluxo.js): o guardado de 13/12 com data 31/12 não barra o arquivo de 19/12
+  assert.ok(!(dataDoSaldo({ data: '2026-12-31', em: '2026-12-13T15:35:48.886Z' }) > '2026-12-19'));
 });
