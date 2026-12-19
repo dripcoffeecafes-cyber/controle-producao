@@ -24,6 +24,7 @@ export function calcular(lista, h) {
   const producao = ativos.filter(p => p.status === 'producao').length;
   const prontos = ativos.filter(p => p.status === 'pronto');
   const atrasados = ativos.filter(h.atrasado);
+  const doSite = ativos.filter(p => p.status !== 'pronto' && p.origem === 'site').length;   // kits da loja do site (v143)
   const maisAntigo = atrasados.reduce((m, p) => Math.max(m, entre(p.prazo, h.hoje)), 0);
   const abertos = lista.filter(p => h.aReceber(p) > 0);
   const receber = abertos.reduce((s, p) => s + h.aReceber(p), 0);
@@ -49,7 +50,7 @@ export function calcular(lista, h) {
   const valorMes = entreguesMes.reduce((s, p) => s + (Number(p.valor) || 0), 0);
 
   return {
-    aProduzir: fila + producao, fila, producao, prontos: prontos.length, prontosLogo,
+    aProduzir: fila + producao, fila, producao, doSite, prontos: prontos.length, prontosLogo,
     atrasados: atrasados.length, maisAntigo, receber, abertos: abertos.length,
     dias, conta, semData, depois, entreguesMes: entreguesMes.length, valorMes,
   };
@@ -73,7 +74,7 @@ export function htmlDash(r, fmt) {
   return `
     <div class="ge-grade pd-topo">
       <div class="ge-hero"><span>A produzir</span><strong>${r.aProduzir.toLocaleString('pt-BR')}</strong>
-        <small class="ge-delta">${esc(`${r.fila.toLocaleString('pt-BR')} na fila · ${r.producao.toLocaleString('pt-BR')} em produção`)}</small></div>
+        <small class="ge-delta">${esc(`${r.fila.toLocaleString('pt-BR')} na fila · ${r.producao.toLocaleString('pt-BR')} em produção${r.doSite ? ` · ${r.doSite.toLocaleString('pt-BR')} do site` : ''}`)}</small></div>
       ${tile('Prontos', r.prontos.toLocaleString('pt-BR'), r.prontos ? esc(r.prontosLogo ? `${pedidos(r.prontosLogo)} para entregar até amanhã` : 'para entregar') : 'nenhum esperando entrega')}
       ${tile('Atrasados', r.atrasados.toLocaleString('pt-BR'), r.atrasados ? esc(`o mais antigo, há ${plural(r.maisAntigo, 'dia', 'dias')}`) : 'tudo em dia', r.atrasados ? 'pd-alerta' : '')}
       ${tile('A receber', `<span title="${esc(fmt.dinheiro(r.receber))}">${esc(fmt.dinheiroCurto(r.receber))}</span>`, r.abertos ? esc(`em ${pedidos(r.abertos)}`) : 'nada em aberto')}

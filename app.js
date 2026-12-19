@@ -74,6 +74,7 @@ const estado = {
   view: 'fila',
   empresa: '',
   pagamento: '',
+  origem: '',
   busca: '',
   editando: null,
 };
@@ -90,6 +91,22 @@ function ordenarFila(a, b) {
 }
 
 // Finalizado = produzido, entregue e pago. Até lá o pedido continua na fila.
+// Pedido que veio da loja de kits do site (criado pelo coletor; v143)
+const doSite = p => p.origem === 'site';
+const NOMES_PAG_SITE = { pago: 'pago no site', estornado: 'estornado no site', aguardando: 'esperando o pagamento', analise: 'em análise no Mercado Pago' };
+function chipSite(p) {
+  if (!doSite(p)) return '';
+  const s = p.site || {};
+  const estornado = s.pagSituacao === 'estornado';
+  return `<span class="chip site${estornado ? ' estornado' : ''}" title="Pedido da loja de kits do site">Site${estornado ? ' · estornado' : ''}</span>`;
+}
+function textoSite(p) {
+  const s = p.site || {};
+  const quando = s.criadoEm ? new Date(s.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+  const pag = !s.pagMetodo ? 'fechado pelo WhatsApp' : `${s.pagMetodo === 'pix' ? 'Pix' : 'cartão'} ${NOMES_PAG_SITE[s.pagSituacao] || s.pagSituacao || ''}`;
+  return `Pedido do site dos kits${quando ? ` em ${quando}` : ''} · ${pag}${s.atendido ? ' · atendido no painel dos kits' : ''}. CPF, e-mail e endereço para a nota ficam no painel dos kits (área Kits).`;
+}
+
 const finalizado = p => p.status === 'entregue' && p.pagamento === 'pago';
 const naFila = p => p.status !== 'cancelado' && !finalizado(p);
 
@@ -109,6 +126,8 @@ function filtrados() {
   return estado.pedidos.filter(p => {
     if (estado.pagamento === 'aberto' && !emAberto(p)) return false;
     if (estado.pagamento === 'pago' && p.pagamento !== 'pago') return false;
+    if (estado.origem === 'site' && !doSite(p)) return false;
+    if (estado.origem === 'equipe' && doSite(p)) return false;
     if (q) {
       const alvo = `${p.cliente} ${p.descricao} ${p.ref} ${p.obs} ${p.contato}`.toLowerCase();
       if (!alvo.includes(q)) return false;
@@ -174,7 +193,7 @@ function cartao(p, posicao) {
           ${textoValor(p)}
         </div>
         <p class="descricao">${esc(descricao)}</p>
-        <div class="chips">${etapaChip}${prioChip}${chipPrazo(p)}</div>
+        <div class="chips">${chipSite(p)}${etapaChip}${prioChip}${chipPrazo(p)}</div>
       </div>
       ${p.status !== 'cancelado' ? `
       <div class="marcadores" role="group" aria-label="Situação do pedido">
@@ -620,9 +639,9 @@ function abrirForm(p) {
   $(`input[name=prazoTipo][value="${d.prazoTipo === 'prevista' ? 'prevista' : 'confirmada'}"]`, form).checked = true;
   atualizarCamposCondicionais();
 
-  $('#formMeta').textContent = p?.atualizadoEm
+  $('#formMeta').textContent = [p && doSite(p) ? textoSite(p) : '', p?.atualizadoEm
     ? `Atualizado por ${p.atualizadoPor || '—'} em ${new Date(p.atualizadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`
-    : '';
+    : ''].filter(Boolean).join('\n');
   dlg.showModal();
   if (!p) form.cliente.focus();
 }
@@ -736,6 +755,7 @@ $$('.abas button').forEach(b => b.addEventListener('click', () => {
 }));
 $('#busca').addEventListener('input', e => { estado.busca = e.target.value; renderLista(); });
 $('#filtroPagamento').addEventListener('change', e => { estado.pagamento = e.target.value; renderLista(); });
+$('#filtroOrigem').addEventListener('change', e => { estado.origem = e.target.value; renderLista(); });
 
 // ---------------- Ajustes ----------------
 $('#abrirAjustes').addEventListener('click', () => {
@@ -793,13 +813,13 @@ function renderEquipe() {
   $('#listaEquipe').innerHTML = lista.length ? lista.map(p => `
     <li class="${p.ativo ? '' : 'inativo'}" data-uid="${esc(p.uid)}">
       <div class="pessoa">
-        <b>${esc(p.nome || p.email)}${p.papel === 'admin' ? '<span class="selo admin">Administrador</span>' : ''}${p.financeiro ? '<span class="selo">Gestão</span>' : ''}${p.ativo ? '' : '<span class="selo bloqueado">Bloqueado</span>'}</b>
+        <b>${esc(p.nome || p.email)}${p.robo ? '<span class="selo">Robô</span>' : ''}${p.papel === 'admin' ? '<span class="selo admin">Administrador</span>' : ''}${p.financeiro ? '<span class="selo">Gestão</span>' : ''}${p.ativo ? '' : '<span class="selo bloqueado">Bloqueado</span>'}</b>
         <small>${esc(p.email)}</small>
       </div>
-      <div class="acoes-pessoa">${p.ativo ? `<button class="btn-link" type="button" data-equipe="financeiro">${p.financeiro ? 'Tirar da Gestão' : 'Dar acesso à Gestão'}</button>` : ''}${p.uid === eu ? '<span class="selo">Você</span>'
+      <div class="acoes-pessoa">${p.robo ? (p.ativo ? '<button class="btn-link perigo" type="button" data-equipe="bloquear">Bloquear</button>' : '<button class="btn-link" type="button" data-equipe="liberar">Liberar</button>') : `${p.ativo ? `<button class="btn-link" type="button" data-equipe="financeiro">${p.financeiro ? 'Tirar da Gestão' : 'Dar acesso à Gestão'}</button>` : ''}${p.uid === eu ? '<span class="selo">Você</span>'
         : p.ativo
           ? '<button class="btn-link" type="button" data-equipe="senha">Reenviar e-mail</button><button class="btn-link perigo" type="button" data-equipe="bloquear">Bloquear</button>'
-          : '<button class="btn-link" type="button" data-equipe="liberar">Liberar</button>'}
+          : '<button class="btn-link" type="button" data-equipe="liberar">Liberar</button>'}`}
       </div>
     </li>`).join('') : '<li class="vazio-equipe">Ninguém cadastrado ainda.</li>';
 }
