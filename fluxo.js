@@ -1119,7 +1119,7 @@ export function criarFluxo(ctx) {
       if ((I.fontes || []).length) {
         const F = cfg('fontes'), saldos = { ...(F.saldos || {}) }, faturas = { ...(F.faturas || {}) }, em = new Date().toISOString();
         for (const f of I.fontes) {
-          if (f.tipo === 'saldo') { const a = saldos[f.conta]; if (!a || !(dataDoSaldo(a) > f.data)) saldos[f.conta] = { valor: f.valor, data: f.data, arquivo: f.arquivo, em }; }
+          if (f.tipo === 'saldo') { const a = saldos[f.conta]; if (!a || !(dataDoSaldo(a) > f.data)) saldos[f.conta] = { valor: f.valor, data: f.data, ate: f.ate || '', arquivo: f.arquivo, em }; }
           else if (f.tipo === 'fatura') faturas[`${f.conta}|${f.venc}`] = { total: f.total, impresso: f.impresso, linhas: f.linhas, situacao: f.situacao, vencArquivo: f.vencArquivo, arquivo: f.arquivo, em };
         }
         await gravarConfig('fontes', { ...F, saldos, faturas });
