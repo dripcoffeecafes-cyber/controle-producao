@@ -94,7 +94,10 @@ const RotinaBC = (() => {
           for (const it of prop.itens) if (it.dup && it.alvo && chaveDaLinha.has(it.mov)) poeChave(it.alvo, [chaveDaLinha.get(it.mov)]);
           extratoAte = arq.movs.reduce((a, m) => (m.data > a ? m.data : a), ""); const s = saldoPainel(prop.conta, arq.saldoData); imp.conta = prop.conta; imp.saldoArquivo = arq.saldo; imp.saldoPainel = s;
           // o número pronto do banco (LEDGERBAL do OFX), para a conferência automática comparar depois, sem passar por esta conta
-          if (arq.saldo != null && (arq.saldoData || extratoAte)) imp.fonte = { tipo: "saldo", conta: prop.conta, valor: arq.saldo, data: arq.saldoData || extratoAte, arquivo: nome };
+          // o Sicredi põe no DTASOF o fim do período pedido (ex.: 31/12), não o dia do saldo: data no futuro vira o dia da importação
+          // (Adriano, 19/12/2026: a diferença de R$ 557,65 era o saldo do arquivo de 13/12 comparado em 31/12)
+          const dataSaldo = arq.saldoData || extratoAte;
+          if (arq.saldo != null && dataSaldo) imp.fonte = { tipo: "saldo", conta: prop.conta, valor: arq.saldo, data: hoje && dataSaldo > hoje ? hoje : dataSaldo, arquivo: nome };
         } else {
           imp.sumiram = some.map((s) => [s.id, s.d.dataCompra || "", s.d.valor, s.d.descricao].join(" | "));
           for (const s of some) analisar.push((NOMES[fmt]) + ": a compra " + s.id + " (" + s.d.descricao + ", " + brl(cent(s.d.valor)) + ") não aparece mais no arquivo.");

@@ -8,6 +8,10 @@
 // Funções puras (sem tela e sem banco). Valores em centavos.
 import { montarEstado, calcular, faturasDosCartoes, cent, money, dm, validDate } from './calculo.js';
 
+// Dia em que o saldo do extrato vale. O Sicredi grava no DTASOF do OFX o fim do período pedido (ex.: 31/12), não o dia do
+// saldo; comparado nessa data, todo lançamento feito depois do arquivo entra na conta e a diferença aparece sem ser erro
+// (Adriano, 19/12/2026: "não deveria ter diferença"). O saldo nunca vale depois do dia em que o arquivo foi importado (em).
+export const dataDoSaldo = f => { const dia = f && f.em && Number.isFinite(Date.parse(f.em)) ? new Date(Date.parse(f.em) - 3 * 36e5).toISOString().slice(0, 10) : ''; return dia && f.data > dia ? dia : (f ? f.data : ''); };
 const diasEntre = (a, b) => Math.round((Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 864e5);
 
 // O número da tela contra a fonte, agora. `pronto` = as rotinas automáticas (Pagar.me e Mercado Pago) já rodaram nesta abertura.
@@ -23,7 +27,8 @@ export function conferirNoApp({ contas, categorias, docs, config = {}, receb = n
 
   for (const [id, f] of Object.entries(fontes.saldos || {})) {
     const c = contas.get(id); if (!c || c.ativa === false || f?.valor == null || !validDate(f.data)) continue;
-    por({ id: 'saldo:' + id, grupo: 'saldo', nome: nome(id), tela: saldosEm(f.data).get(id) ?? null, fonte: f.valor, data: f.data, fonteNome: 'saldo do extrato do banco' });
+    const dia = dataDoSaldo(f);
+    por({ id: 'saldo:' + id, grupo: 'saldo', nome: nome(id), tela: saldosEm(dia).get(id) ?? null, fonte: f.valor, data: dia, fonteNome: 'saldo do extrato do banco' });
   }
   const pg = receb?.fontes?.pagarme?.saldo?.disponivel;
   if (pronto && pg != null && contas.has('pagarme')) por({ id: 'saldo:pagarme', grupo: 'saldo', nome: nome('pagarme'), tela: saldosEm(hoje).get('pagarme') ?? null, fonte: cent(pg), data: hoje, fonteNome: 'saldo disponível na Pagar.me' });
